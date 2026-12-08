@@ -620,15 +620,34 @@ const V = (() => {
     </div>
   </form>`;
 
+  /* لو فيه أقساط متأخرة عليها غرامة لسه ماتضافتش، بتتعرض هنا مع الدفعة نفسها.
+     الغرامة بتتحط قبل الدفعة، فمش بتضيع لو سجل الدفع الأول. */
   const companyPayForm = (p) => {
     const left = Company.leftTotal(p);
     const nd = Company.nextDue(p);
-    return `<form id="companyPayForm" autocomplete="off">
+    const fines = Company.finesNeeded(p);
+    const finesSum = Math.round(fines.reduce((n, f) => n + (Number(f.amount) || 0), 0) * 100) / 100;
+    const total = Math.round((left + finesSum) * 100) / 100;
+    const fineBlock = fines.length ? `
+      <div class="field" style="margin-top:14px">
+        <label>غرامة المتأخر</label>
+        <div class="card" style="padding:4px 12px;margin-top:2px">
+          <div class="rows">
+            ${fines.map((f) => `<label class="row" style="cursor:pointer;gap:10px">
+              <input class="fine-check" type="checkbox" name="fine" value="${U.esc(f.dueId)}" data-amount="${f.amount}" checked style="width:20px;height:20px;flex:none;accent-color:var(--ink)">
+              <span class="row-body"><span class="row-title">قسط ${U.fmtShort(f.due)} · غرامة ${U.money(f.amount)}</span><span class="row-sub">هتتحسب مع الدفعة قبل ما تتسجل</span></span>
+            </label>`).join('')}
+          </div>
+        </div>
+      </div>
+      <p class="hint" id="payFineHint" style="margin-top:8px">الفاضل ${U.money(left)} + غرامة ${U.money(finesSum)} = <b>${U.money(total)}</b>. شيل العلامة لو مش هتحسبها.</p>` : '';
+    return `<form id="companyPayForm" autocomplete="off" data-left="${left}">
       <input type="hidden" name="planId" value="${U.esc(p.id)}">
       <p class="hint" style="margin-top:0">فاضل على العميل <b>${U.money(left)}</b>${nd ? ' · أقرب قسط ' + U.fmtDate(nd) : ''}</p>
+      ${fineBlock}
       <div class="field">
         <label for="cy-amount">المبلغ اللي دفعه</label>
-        <input class="input num" id="cy-amount" name="amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0" value="${U.esc(left)}">
+        <input class="input num" id="cy-amount" name="amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0" value="${U.esc(fines.length ? total : left)}">
       </div>
       <div class="field">
         <label for="cy-date">تاريخ الدفع</label>

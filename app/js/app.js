@@ -889,12 +889,20 @@ async function saveCompanyPayment(form) {
   if (!p) { toast('مش لاقي القسط'); return; }
   const amount = Number((fd.get('amount') || '').toString().replace(',', '.').trim()) || 0;
   if (!(amount > 0)) { toast('اكتب المبلغ اللي دفعه'); return; }
-  const next = Company.pay(p, amount, (fd.get('date') || '').toString() || U.todayISO());
+  const at = (fd.get('date') || '').toString() || U.todayISO();
+  /* الغرامة بتتحط الأول على الخطة، والدفعة بعدها، والكتابة على الموبايل مرة واحدة.
+     كده الغرامة مش بتضيع لو سجل الدفع قبل ما يدوس «ضيف الغرامة». */
+  const fineIds = Array.from(form.querySelectorAll('.fine-check')).filter((i) => i.checked).map((i) => i.value);
+  const fined = fineIds.length ? Company.withFines(p, fineIds, at) : { plan: p, added: [], skipped: [] };
+  const fineSum = Math.round(fined.added.reduce((n, f) => n + (Number(f.amount) || 0), 0) * 100) / 100;
+  const next = Company.pay(fined.plan, amount, at);
   if (await DB.put('companyPlans', next) === false) { toast('مقدرتش أسجل الدفعة، جرّب تاني'); return; }
   closeSheet();
   await load();
   render();
-  toast(`اتسجلت دفعة ${U.money(amount)}`);
+  toast(fineSum > 0
+    ? `اتسجلت دفعة ${U.money(amount)}، ومعاها غرامة ${U.money(fineSum)}`
+    : `اتسجلت دفعة ${U.money(amount)}`);
 }
 
 /* ---------- stock ---------- */
@@ -2100,6 +2108,7 @@ document.addEventListener('focusout', (ev) => {
 });
 
 document.addEventListener('input', (ev) => {
+  if (ev.target.id === 'cy-amount' && ev.target.form) ev.target.form.dataset.amtTouched = '1';
   if (ev.target.id === 'q') {
     S.q = ev.target.value;
     render({ focusSearch: true });
@@ -2108,6 +2117,23 @@ document.addEventListener('input', (ev) => {
 
 document.addEventListener('change', async (ev) => {
   const inp = ev.target;
+  if (inp.classList && inp.classList.contains('fine-check')) {
+    /* الغرامة المختارة بتتزود على المبلغ اللي مكتوب، لو هو لسه ماغيّرش الرقم بنفسه */
+    const form = inp.form;
+    if (form && form.id === 'companyPayForm') {
+      const left = Number(form.dataset.left) || 0;
+      const sum = Array.from(form.querySelectorAll('.fine-check')).filter((i) => i.checked)
+        .reduce((n, i) => n + (Number(i.dataset.amount) || 0), 0);
+      const total = Math.round((left + sum) * 100) / 100;
+      const amt = form.querySelector('#cy-amount');
+      if (amt && !form.dataset.amtTouched) amt.value = String(total);
+      const hint = form.querySelector('#payFineHint');
+      if (hint) hint.innerHTML = sum > 0
+        ? `الفاضل ${U.money(left)} + غرامة ${U.money(sum)} = <b>${U.money(total)}</b>. شيل العلامة لو مش هتحسبها.`
+        : `الغرامة اتشالت من الدفعة دي. الفاضل ${U.money(left)}، وهتفضل مسجلة على القسط.`;
+    }
+    return;
+  }
   if (inp.id === 'camInput' || inp.id === 'galInput') {
     const files = Array.from(inp.files || []);
     inp.value = '';

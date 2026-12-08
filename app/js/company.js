@@ -141,29 +141,58 @@ const Company = (() => {
       .filter((x) => x.amount > 0);
   };
 
-  /* «ضيف الغرامة»: بتتحط على القسط كرقم متخزن بتاريخه، وبعد كده بتبقى جزء من اللي عليه */
+  /* سبب رفض الغرامة على قسط معين، أو '' لو ينفع تتحط */
+  const fineWhy = (p, d, at) => {
+    if (!d) return 'due';
+    if (d.status === 'paid') return 'paid';
+    if (Number(d.fine) > 0) return 'has';
+    if (!(Number(p.penaltyPct) > 0)) return 'pct';
+    if (!(d.due < at)) return 'notlate';
+    const left = Math.max(0, (Number(d.amount) || 0) - (Number(d.paid) || 0));
+    const amount = Math.round(((left * (Number(p.penaltyPct) || 0)) / 100) * 100) / 100;
+    if (!(amount > 0)) return 'zero';
+    return '';
+  };
+
+  const fineAmount = (p, d) => {
+    const left = Math.max(0, (Number(d.amount) || 0) - (Number(d.paid) || 0));
+    return Math.round(((left * (Number(p.penaltyPct) || 0)) / 100) * 100) / 100;
+  };
+
+  /* الغرامة بتتحط على الخطة من غير كتابة، عشان تتحسب مع الدفعة في كتابة واحدة.
+     بيرجع الخطة الجديدة، والغرامات اللي اتحطت، واللي اترفضت وليه. */
+  const withFines = (p, dueIds, date) => {
+    const at = date || U.todayISO();
+    const ids = (dueIds || []).slice();
+    const dues = (p.dues || []).map((d) => Object.assign({}, d));
+    const added = [];
+    const skipped = [];
+    ids.forEach((dueId) => {
+      const d = dues.filter((x) => x.id === dueId)[0];
+      const why = fineWhy(p, d, at);
+      if (why) { skipped.push({ dueId, why }); return; }
+      const amount = fineAmount(p, d);
+      d.fine = amount;
+      d.fineAt = at;
+      added.push({ dueId, due: d.due, amount });
+    });
+    const next = Object.assign({}, p, { dues, updatedAt: new Date().toISOString() });
+    return { plan: next, added, skipped };
+  };
+
+  /* «ضيف الغرامة» لوحده: نفس الحساب، وبيكتب على الموبايل */
   const addFine = async (planId, dueId, date) => {
     const p = plan(planId);
     if (!p) throw new Error('plan');
-    const at = date || U.todayISO();
-    const dues = (p.dues || []).map((d) => Object.assign({}, d));
-    const d = dues.filter((x) => x.id === dueId)[0];
-    if (!d) throw new Error('due');
-    if (d.status === 'paid') throw new Error('paid');
-    if (Number(d.fine) > 0) throw new Error('has');
-    const pct = Number(p.penaltyPct) || 0;
-    if (!(pct > 0)) throw new Error('pct');
-    if (!(d.due < at)) throw new Error('notlate');
-    const left = Math.max(0, (Number(d.amount) || 0) - (Number(d.paid) || 0));
-    const amount = Math.round(((left * pct) / 100) * 100) / 100;
-    if (!(amount > 0)) throw new Error('zero');
-    d.fine = amount;
-    d.fineAt = at;
-    const next = Object.assign({}, p, { dues, updatedAt: new Date().toISOString() });
+    const res = withFines(p, [dueId], date);
+    const first = res.skipped[0];
+    if (first) throw new Error(first.why);
+    const next = res.plan;
     if (await DB.put('companyPlans', next) === false) throw new Error('save');
     const i = state.plans.findIndex((x) => x.id === p.id);
     if (i > -1) state.plans[i] = next;
-    return { plan: next, due: d, amount };
+    const d = (next.dues || []).filter((x) => x.id === dueId)[0];
+    return { plan: next, due: d, amount: res.added[0].amount };
   };
 
   /* paying part of a due is allowed: the money goes to the oldest unpaid first */
@@ -230,5 +259,5 @@ const Company = (() => {
     return { left: Math.round(left * 100) / 100, late, next };
   };
 
-  return { state, load, newCode, addCustomer, addPlan, checkPlan, addFine, finesNeeded, dueLeft, buildDues, plansOf, customer, plan, unpaidOf, paidOf, paidTotal, leftTotal, lateInfo, pay, nextDue, totals, customerSummary };
+  return { state, load, newCode, addCustomer, addPlan, checkPlan, addFine, withFines, fineWhy, fineAmount, finesNeeded, dueLeft, buildDues, plansOf, customer, plan, unpaidOf, paidOf, paidTotal, leftTotal, lateInfo, pay, nextDue, totals, customerSummary };
 })();
