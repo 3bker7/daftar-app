@@ -84,7 +84,9 @@ const Plans = (() => {
     const byId = {};
     const byDate = {};
     const used = {};
-    before.filter((d) => d.status === 'paid').forEach((d) => {
+    /* الخريطة من كل قسط ليه مدفوع، مش من المدفوع بالكامل بس: القسط اللي اتدفع جزء منه
+       لسه 'due'، وكان بيتوه ومعاه اللي اتدفع فيه. */
+    before.filter((d) => d.status === 'paid' || Number(d.paidSoFar) > 0).forEach((d) => {
       byId[d.id] = d;
       if (!byDate[d.due]) byDate[d.due] = d;
     });
@@ -92,11 +94,12 @@ const Plans = (() => {
       const old = byId[d.id] || byDate[d.due];
       if (!old || used[old.id]) return;
       used[old.id] = true;
-      d.status = 'paid';
       d.paidAt = old.paidAt;
       d.entryId = old.entryId;
-      /* المدفوع من القسط بيفضل معاه: تعديل المبلغ كان بيمسح اللي اتدفع */
-      if (old.paidSoFar != null) d.paidSoFar = Number(old.paidSoFar) || 0;
+      d.paidSoFar = Number(old.paidSoFar) || 0;
+      const dueAmt = Number(d.amount) || Number(next.amount) || 0;
+      /* المدفوع بالكامل بيفضل مدفوع؛ والمدفوع جزئيًا بيفضل مفتوح ومعه اللي اتدفع فيه */
+      d.status = (old.status === 'paid' || (dueAmt > 0 && d.paidSoFar >= dueAmt - 0.005)) ? 'paid' : 'due';
     });
     /* a payment whose due is no longer in the schedule is still money he paid:
        it stays as a paid row so the record is never silently dropped */
@@ -264,7 +267,8 @@ const Plans = (() => {
       nextDue: nd,
       daysToNext: nd ? U.dayDiff(t, nd) : null,
       lateCount: l.length,
-      lateTotal: l.reduce((s2, d) => s2 + total, 0),
+      /* المتأخر = الفاضل في كل قسط متأخر، مش مبلغ القسط كامل (كان بيقرا 2000 وفاضل 1700) */
+      lateTotal: Math.round(l.reduce((s2, d) => s2 + Math.max(0, dueLeft(p, d)), 0) * 100) / 100,
       left: unpaid(p).length,
       paid: paidCount(p),
       status: s.id,

@@ -538,6 +538,15 @@ async function saveEntry(form) {
     }
     const title = titleRaw || catName || U.fmtDate(date);
     const base = ctx.entry || {};
+    /* رقم صورة ملفها مش موجود مايتحفظش مع السجل: قبل كده السجل كان بيتسجل برقم
+       صورة مالهاش ملف، والرسالة تقول اتسجلت */
+    const goodPhotos = [];
+    let ghostPhotos = 0;
+    for (const pid of draftPhotos.slice()) {
+      let ok = false;
+      try { ok = !!(await Photos.toBase64(pid)); } catch (e) { ok = false; }
+      if (ok) goodPhotos.push(pid); else ghostPhotos++;
+    }
     const entry = {
       id: base.id || U.uid(),
       title,
@@ -548,7 +557,7 @@ async function saveEntry(form) {
       toFolderId: null,
       ref: (fd.get('ref') || '').toString().trim(),
       notes: (fd.get('notes') || '').toString().trim(),
-      photos: draftPhotos.slice(),
+      photos: goodPhotos,
       docs: draftDocs.map((d) => ({ ...d })),
       type: base.type && base.id ? base.type : (typeIn === 'income' ? 'income' : (ctx.pre && ctx.pre.planId ? 'installment' : 'payment')),
       planId: typeIn === 'expense' ? (base.planId || (ctx.pre && ctx.pre.planId) || null) : null,
@@ -619,7 +628,7 @@ async function saveEntry(form) {
     }
     await load();
     render();
-    toast(base.id ? 'اتحفظ التعديل' : 'اتسجلت الدفعة');
+    toast((base.id ? 'اتحفظ التعديل' : 'اتسجلت الدفعة') + (ghostPhotos ? ` · ${ghostPhotos} صورة مش موجودة اتشالت` : ''));
   } finally {
     savingEntry = false;
     if (submit) { submit.disabled = false; submit.textContent = submit.dataset.label || 'حفظ الحركة'; }
@@ -946,7 +955,8 @@ async function saveCompanyPlan(form) {
   const fd = new FormData(form);
   const c = Company.customer((fd.get('customerId') || '').toString());
   if (!c) { toast('مش لاقي العميل'); return; }
-  const num = (k) => Number((fd.get(k) || '').toString().replace(',', '.').trim()) || 0;
+  /* السالب مرفوض: خانة الرقم مابتمنعش كتابة -5، والصنف كان بيتحفظ بسعر سالب */
+  const num = (k) => Math.max(0, Number(U.digits((fd.get(k) || '').toString()).replace(',', '.').trim()) || 0);
   const total = num('total');
   const months = num('months');
   const down = num('downPayment');

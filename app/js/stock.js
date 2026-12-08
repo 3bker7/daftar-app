@@ -273,6 +273,10 @@ const Stock = (() => {
     ITEM_EDITABLE.forEach((k) => { if (Object.prototype.hasOwnProperty.call(next, k)) clean[k] = next[k]; });
     const row = Object.assign({}, it, clean, { updatedAt: new Date().toISOString() });
     BUCKETS.forEach((k) => { row[k] = Math.max(0, Math.floor(Number(row[k]) || 0)); });
+    /* الأسعار والحد الأدنى برضه مابياخدوش سالب، من أي مسار (شاشة أو استيراد) */
+    ['cost', 'price', 'minQty'].forEach((k) => {
+      if (row[k] != null) row[k] = Math.max(0, Number(row[k]) || 0);
+    });
     row.qty = row.available;
     const history = [];
     const hCost = priceChange(it, 'cost', it.cost, row.cost, next.reason);
