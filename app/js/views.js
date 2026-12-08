@@ -324,6 +324,76 @@ const V = (() => {
     return html;
   };
 
+  /* ---------------- أصدقائي: their money, never his ---------------- */
+  const friends = (S) => {
+    if (S.friend) return friendWallet(S, S.friend);
+    const list = Friends.list;
+    let html = `<div class="notice notice-info">${icon.users}<div>اللي هنا فلوس حد تاني، مش فلوسك. مش بتتحسب في مصاريفك ولا في أقساطك.</div></div>`;
+    if (!list.length) {
+      return html + `<div class="section"><div class="card" style="padding:18px 17px">
+        <h2 style="font-size:16px;font-weight:600">لسه محدش بعتلك حاجة</h2>
+        <p class="tiny" style="margin-top:6px">لما حد يبعتلك مصاريفه أو ملفاته، هتلاقيها هنا في «محفظة صديق» تقدر تتفرج عليها براحتك، من غير ما تلمس فلوسك.</p>
+        <button class="btn btn-quiet btn-block" type="button" data-act="openShare" style="margin-top:12px">${icon.share} ابعت انت الأول</button>
+      </div></div>`;
+    }
+    html += `<div class="section"><div class="section-head"><h2>محافظ الأصدقاء</h2><span class="tiny">${list.length}</span></div>
+      <div class="friendlist">${list.map((f) => {
+        const m = Friends.summary(f);
+        return `<button class="friendcard" type="button" data-act="openFriend" data-id="${esc(f.id)}">
+          <span class="friend-avatar">${esc((f.from || '؟').slice(0, 1))}</span>
+          <span class="friend-main">
+            <span class="friend-name">${esc(Friends.walletName(f))}</span>
+            <span class="friend-meta">${m.count} سجل${m.files ? ' · ' + m.files + ' ملف' : ''} · قراءة بس</span>
+          </span>
+          <span class="friend-amount num" dir="ltr">${moneyNum(m.out)}</span>
+        </button>`;
+      }).join('')}</div></div>`;
+    return html;
+  };
+
+  /* one friend's wallet, opened like the app inside the app: browse only */
+  const friendWallet = (S, id) => {
+    const f = Friends.byId(id);
+    if (!f) return friends(S);
+    const m = Friends.summary(f);
+    const list = (f.entries || []).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    const months = Array.from(new Set(list.map((e) => String(e.date || '').slice(0, 7)))).filter(Boolean).sort().reverse();
+    const key = S.friendMonth || (months[0] || 'all');
+    const shown = key === 'all' ? list : list.filter((e) => String(e.date || '').startsWith(key));
+    const out = shown.filter((e) => Reports.kindOf(e) !== 'income').reduce((s2, e) => s2 + (Number(e.amount) || 0), 0);
+    const income = shown.filter((e) => Reports.kindOf(e) === 'income').reduce((s2, e) => s2 + (Number(e.amount) || 0), 0);
+    return `<div class="friendbar">
+        <button class="btn btn-sm" type="button" data-act="backFriends">${icon.back} كل الأصدقاء</button>
+        <span class="friendbadge">قراءة بس</span>
+      </div>
+      <section class="summary friend">
+        <p class="eyebrow">${esc(Friends.walletName(f))}</p>
+        <div class="summary-net"><span>الفرق</span><b class="num" dir="ltr">${moneyNum(income - out)} <small>ج.م</small></b></div>
+        <div class="summary-grid">
+          <div class="sum-cell"><span>المصاريف</span><b class="num mv-out" dir="ltr">${moneyNum(out)}</b></div>
+          <div class="sum-cell"><span>الدخل</span><b class="num mv-in" dir="ltr">${moneyNum(income)}</b></div>
+        </div>
+      </section>
+      <div class="section" style="margin-top:12px">
+        <div class="chips" style="flex-wrap:wrap">
+          <button class="chip${key === 'all' ? ' on' : ''}" type="button" data-act="friendMonth" data-id="all">كل الشهور</button>
+          ${months.map((mk) => `<button class="chip${key === mk ? ' on' : ''}" type="button" data-act="friendMonth" data-id="${esc(mk)}">${esc(Reports.label(mk))}</button>`).join('')}
+        </div>
+      </div>
+      <div class="section">
+        <div class="card" style="padding:4px 16px"><div class="rows">
+          ${shown.length ? shown.map((e) => `<div class="row"><span class="row-main">
+              <span class="row-title">${esc(e.title || 'حركة')}</span>
+              <span class="row-sub">${esc(U.fmtDate(e.date))} · ${esc(Categories.kindLabel(Reports.kindOf(e)))}</span>
+            </span><span class="row-amount num" dir="ltr">${moneyNum(e.amount)}</span></div>`).join('')
+            : '<div class="row"><span class="row-main"><span class="row-title">مفيش حركات في الشهر ده</span></span></div>'}
+        </div></div>
+      </div>
+      ${(f.files || []).length ? `<div class="section"><div class="section-head"><h2>ملفات بعتها</h2><span class="tiny">${f.files.length}</span></div>
+        <div class="card" style="padding:6px 16px"><div class="rows">${f.files.map((x) => `<div class="row"><span class="row-main"><span class="row-title">${esc(x.name)}</span><span class="row-sub">${esc(x.kind === 'folder' ? 'فولدر' : 'ملف')}</span></span></div>`).join('')}</div></div></div>` : ''}
+      <p class="hint" style="text-align:center;margin-top:14px">محفظة صديق: للعرض بس. مفيش تعديل ولا مسح، ومش داخلة في حساباتك.</p>`;
+  };
+
   /* ---------------- archive ---------------- */
   const folderCard = (S, f) => {
     const list = S.entries.filter((e) => e.folderId === f.id);
@@ -710,5 +780,5 @@ const V = (() => {
       <p class="tiny" style="text-align:center">Ingobia — بياناتك على جهازك، بإثبات كل دفعة.</p>`;
   };
 
-  return { catIcon, home, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
+  return { catIcon, home, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
 })();

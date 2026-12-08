@@ -10,7 +10,9 @@ const Sharing = (() => {
   const backend = {
     ready: false,
     provider: '',
-    async send() { throw new Error('not-connected'); }
+    async send() { throw new Error('not-connected'); },
+    /* one seam for every kind of share: expenses over a range, or files and folders */
+    async sendShare() { throw new Error('not-connected'); }
   };
 
   const makeId = () => {
@@ -117,7 +119,27 @@ const Sharing = (() => {
     <p class="hint" style="margin-top:14px">${backend.ready ? 'الخدمة متوصلة.' : 'الخدمة لسه مش متوصلة، فالملفات بتتسجل هنا وتتبعت أول ما تتوصل. مش بتوصل لحد دلوقتي.'}</p>`;
   };
 
-  const shareSheet = (S, sel) => {
+  const RANGES = [
+    { id: 'month', label: 'الشهر ده' },
+    { id: '2', label: 'آخر شهرين' },
+    { id: '3', label: 'آخر تلاتة' },
+    { id: 'all', label: 'كل الشهور' }
+  ];
+
+  /* the months a range covers, newest first */
+  const rangeKeys = (S, range) => {
+    const keys = Array.from(new Set((S.entries || []).map((e) => String(e.date || '').slice(0, 7)))).filter(Boolean).sort().reverse();
+    if (range === 'all') return keys;
+    if (range === 'month') return keys.slice(0, 1);
+    return keys.slice(0, Number(range) || 1);
+  };
+
+  const shareSheet = (S, sel, opts) => {
+    const o = opts || {};
+    const mode = o.mode === 'files' ? 'files' : 'expenses';
+    const range = o.range || 'month';
+    const keys = rangeKeys(S, range);
+    const picked = (S.entries || []).filter((e) => keys.indexOf(String(e.date || '').slice(0, 7)) > -1);
     const { folders, files } = pickable(S);
     const chosen = (k) => (sel && sel.has(k) ? ' on' : '');
     const item = (it) => `<button class="shareitem${chosen(it.key)}" type="button" data-act="sharePick" data-id="${esc(it.key)}">
@@ -125,20 +147,32 @@ const Sharing = (() => {
         <span class="share-main"><span class="share-name">${esc(it.name)}</span><span class="share-meta">${esc(it.meta)}</span></span>
         <span class="share-check">${chosen(it.key) ? '✓' : ''}</span>
       </button>`;
-    const count = sel ? sel.size : 0;
+    const count = mode === 'files' ? (sel ? sel.size : 0) : picked.length;
+    const label = mode === 'files'
+      ? (count ? 'ابعت ' + count + (count === 1 ? ' حاجة' : ' حاجات') : 'اختار حاجة')
+      : (count ? 'ابعت مصاريف ' + count + (count === 1 ? ' سجل' : ' سجلات') : 'مفيش مصاريف في الفترة دي');
     return `<div class="field" style="margin-top:0">
       <label for="s-to">تبعت لمين؟</label>
       <input class="input" id="s-to" name="to" placeholder="الـID بتاعه، أو إيميله" autocomplete="off" dir="ltr">
       <p class="hint">اكتب ID زي ing-ABC12345 أو إيميل زي someone@gmail.com.</p>
     </div>
-    <div class="field"><label>اختار من اللي جوه التطبيق</label>
+    <div class="field"><label>تبعت إيه؟</label>
+      <div class="segmented">
+        <button class="seg${mode === 'expenses' ? ' on' : ''}" type="button" data-act="shareMode" data-id="expenses">مصاريف</button>
+        <button class="seg${mode === 'files' ? ' on' : ''}" type="button" data-act="shareMode" data-id="files">ملفات وفولدرات</button>
+      </div>
+    </div>
+    ${mode === 'expenses' ? `<div class="field"><label>أنهي فترة؟</label>
+      <div class="chips" style="flex-wrap:wrap">${RANGES.map((r) => `<button class="chip${range === r.id ? ' on' : ''}" type="button" data-act="shareRange" data-id="${r.id}">${r.label}</button>`).join('')}</div>
+      <p class="hint">${keys.length ? keys.map((k) => esc(Reports.label(k))).join(' · ') + ' — ' + picked.length + ' سجل' : 'مفيش سجلات في الفترة دي.'}</p>
+    </div>` : `<div class="field"><label>اختار من اللي جوه التطبيق</label>
       ${folders.length ? `<div class="sharegroup"><span class="tiny">فولدرات</span>${folders.map(item).join('')}</div>` : ''}
       ${files.length ? `<div class="sharegroup"><span class="tiny">ملفات</span>${files.map(item).join('')}</div>` : ''}
       ${!folders.length && !files.length ? `<p class="hint">لسه مفيش ملفات ولا فولدرات. سجّل فاتورة وصوّرها الأول.</p>` : ''}
-    </div>
-    <div class="savebar"><button class="btn btn-primary btn-save" type="button" data-act="shareSend" ${count ? '' : 'disabled'}>${count ? 'ابعت ' + count + (count === 1 ? ' حاجة' : ' حاجات') : 'اختار حاجة'}</button></div>
+    </div>`}
+    <div class="savebar"><button class="btn btn-primary btn-save" type="button" data-act="shareSend" ${count ? '' : 'disabled'}>${label}</button></div>
     <p class="hint">${backend.ready ? '' : 'الخدمة لسه مش متوصلة: البعثة بتتسجل ومش بتوصل لحد ما تتوصل.'}</p>`;
   };
 
-  return { store, backend, load, save, copyText, pickable, recipientOk, makeId, accountSheet, shareSheet };
+  return { store, backend, load, save, copyText, pickable, recipientOk, makeId, accountSheet, shareSheet, rangeKeys, RANGES };
 })();

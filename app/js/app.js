@@ -123,6 +123,7 @@ function applyFont() {
 const HEAD = {
   home: ['Ingobia', 'Follow where my money'],
   archive: ['الأرشيف', 'كل دفعة بصورتها وتاريخها.'],
+  friends: ['أصدقائي', 'فلوس حد تاني، للعرض بس'],
   plans: ['الأقساط', 'مواعيدها قدامك على طول.'],
   settings: ['الإعدادات', 'نسخة احتياطية وتثبيت وتنبيهات.']
 };
@@ -143,6 +144,10 @@ function render(opts = {}) {
 
 /* ---------- sheet ---------- */
 let sheetCloseTimer = 0;
+
+function openShareSheet() {
+  openSheet('شارك', Sharing.shareSheet(S, shareSel, { mode: shareMode, range: shareRange }));
+}
 
 function openSheet(title, html) {
   if (sheetCloseTimer) { clearTimeout(sheetCloseTimer); sheetCloseTimer = 0; }
@@ -360,6 +365,8 @@ function openEntryForm(pre = {}, entry = null) {
 
 let savingEntry = false;
 let shareSel = new Set();
+let shareMode = 'expenses';
+let shareRange = 'month';
 
 /* things a browser tab cannot do: say so in words, never fail silently */
 const NEED_APP = 'دي بتحتاج تطبيق الموبايل';
@@ -1204,22 +1211,37 @@ document.addEventListener('click', async (ev) => {
       toast(ok ? 'اتنسخ الـID' : 'مقدرتش أنسخه');
       break;
     }
-    case 'openShare': shareSel = new Set(); openSheet('شارك ملف أو فولدر', Sharing.shareSheet(S, shareSel)); break;
+    case 'openFriend': S.friend = id; S.friendMonth = 'all'; S.tab = 'friends'; render(); break;
+    case 'backFriends': S.friend = null; S.friendMonth = 'all'; render(); break;
+    case 'friendMonth': S.friendMonth = id || 'all'; render(); break;
+    case 'openShare': shareSel = new Set(); shareMode = 'expenses'; shareRange = 'month'; openShareSheet(); break;
+    case 'shareMode': shareMode = id === 'files' ? 'files' : 'expenses'; openShareSheet(); break;
+    case 'shareRange': shareRange = id || 'month'; openShareSheet(); break;
     case 'sharePick': {
       if (shareSel.has(id)) shareSel.delete(id); else shareSel.add(id);
-      openSheet('شارك ملف أو فولدر', Sharing.shareSheet(S, shareSel));
+      openShareSheet();
       break;
     }
     case 'shareSend': {
       const to = (($('#s-to') || {}).value || '').trim();
       if (!Sharing.recipientOk(to)) { toast('اكتب ID أو إيميل صحيح'); break; }
-      if (!shareSel.size) { toast('اختار حاجة تبعتلها'); break; }
       await Sharing.load();
-      const { folders, files } = Sharing.pickable(S);
-      const all = folders.concat(files).filter((it) => shareSel.has(it.key));
-      const batch = all.map((it) => ({ name: it.name, key: it.key, kind: it.kind, to, at: new Date().toISOString(), status: 'queued' }));
+      const at = new Date().toISOString();
+      let batch = [];
+      if (shareMode === 'files') {
+        if (!shareSel.size) { toast('اختار حاجة تبعتلها'); break; }
+        const { folders, files } = Sharing.pickable(S);
+        batch = folders.concat(files).filter((it) => shareSel.has(it.key))
+          .map((it) => ({ name: it.name, key: it.key, kind: it.kind, to, at, status: 'queued' }));
+      } else {
+        const keys = Sharing.rangeKeys(S, shareRange);
+        const rows = (S.entries || []).filter((e) => keys.indexOf(String(e.date || '').slice(0, 7)) > -1);
+        if (!rows.length) { toast('مفيش مصاريف في الفترة دي'); break; }
+        const rl = (Sharing.RANGES.filter((r) => r.id === shareRange)[0] || {}).label || '';
+        batch = [{ name: 'مصاريف ' + rl, kind: 'expenses', to, at, status: 'queued', months: keys, count: rows.length }];
+      }
       try {
-        await Sharing.backend.send(batch);
+        await Sharing.backend.sendShare({ to, mode: shareMode, range: shareRange, items: batch });
         batch.forEach((b) => { b.status = 'sent'; });
         toast('اتبعت');
       } catch (err) {
