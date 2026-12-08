@@ -346,17 +346,178 @@ const V = (() => {
   };
 
   /* the two sections that come after this: shell now, contents once he answers */
-  const company = (S) => `<div class="section"><div class="card" style="padding:18px 17px">
-      <h2 style="font-size:16px;font-weight:600">أقساط الشركة</h2>
-      <p class="tiny" style="margin-top:6px">القسم ده متفتح ومستني تفاصيله: العملاء اللي عليهم أقساط، القسط الشهري، المدفوع والمتأخر.</p>
-      <p class="hint" style="margin-top:10px">لسه مش مبني. محتاج منك: العميل بيتسجل بأيه، والقسط بيتقسم إزاي، وإيه اللي يحصل لو اتأخر.</p>
+  /* ---------------- أقساط الشركة: the company's money, apart from his own ---------------- */
+  const companyEmpty = () => `<div class="section"><div class="card" style="padding:18px 17px">
+      <h2 style="font-size:16px;font-weight:600">لسه مفيش عملاء</h2>
+      <p class="tiny" style="margin-top:6px">ضيف عميل، وبعدها اعملله قسط: المبلغ، عدد الشهور، ومقدم لو فيه.</p>
+      <div style="margin-top:12px"><button class="btn btn-primary btn-sm" type="button" data-act="newCompanyCustomer">${icon.plus} عميل جديد</button></div>
     </div></div>`;
+
+  const companyRow = (c) => {
+    const sum = Company.customerSummary(c.id);
+    const bits = [sum.left ? 'فاضل ' + U.money(sum.left) : 'خلص', sum.late ? 'متأخر ' + sum.late : ''].filter(Boolean).join(' · ');
+    return `<button class="row" type="button" data-act="openCustomer" data-id="${U.esc(c.id)}">
+      <span class="row-body"><span class="row-title">${U.esc(c.name)}</span><span class="row-sub">${U.esc(c.code)}${bits ? ' · ' + bits : ''}</span></span>
+      ${sum.late ? `<span class="pill pill-red">متأخر</span>` : sum.next ? `<span class="tiny">${U.fmtShort(sum.next)}</span>` : ''}
+    </button>`;
+  };
+
+  const company = (S) => {
+    const t = Company.totals();
+    const list = Company.state.customers.slice().sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+    return `<div class="section">
+      <div class="summary">
+        <div class="eyebrow">أقساط الشركة · ${U.fmtMonth(U.todayISO())}</div>
+        <div class="summary-net"><b>${U.moneyNum(t.left)}</b><span>فاضل عند العملاء</span></div>
+        <div class="summary-grid">
+          <div class="sum-cell"><span>مستحق الشهر</span><b>${U.moneyNum(t.monthDue)}</b></div>
+          <div class="sum-cell"><span>متأخر</span><b>${U.moneyNum(t.latePenalty)}</b></div>
+        </div>
+      </div>
+      <div class="section-head" style="margin-top:18px"><h2>العملاء</h2><span class="tiny">${list.length ? list.length + ' عميل' : ''}</span></div>
+      ${list.length ? `<div class="card" style="padding:6px 16px"><div class="rows">${list.map(companyRow).join('')}</div></div>` : companyEmpty()}
+      ${list.length ? `<div style="margin-top:12px"><button class="btn btn-primary btn-sm" type="button" data-act="newCompanyCustomer">${icon.plus} عميل جديد</button></div>` : ''}
+      <p class="hint" style="margin-top:14px">فلوس الشركة هنا لوحدها، مش داخلة في مصاريفك ولا في حسابك الشخصي.</p>
+    </div>`;
+  };
+
+  const companyPlanCard = (p) => {
+    const left = Company.leftTotal(p);
+    const li = Company.lateInfo(p);
+    const nd = Company.nextDue(p);
+    const paid = Company.paidTotal(p);
+    const pct = p.total ? Math.min(100, Math.round((paid / p.total) * 100)) : 0;
+    return `<div class="card" style="padding:14px 15px;margin-top:10px">
+      <div class="row-body">
+        <span class="row-title">${U.money(p.total)} على ${p.months} شهر${p.downPayment ? ' · مقدم ' + U.moneyNum(p.downPayment) : ''}</span>
+        <span class="row-sub">${paid ? 'دفع ' + U.moneyNum(paid) : 'لسه مدفعش'} · فاضل ${U.moneyNum(left)}${nd ? ' · الجاي ' + U.fmtShort(nd) : ''}</span>
+      </div>
+      <div class="progress" style="margin-top:10px"><i style="width:${pct}%"></i></div>
+      ${li.count ? `<p class="tiny" style="color:#b3453c;margin-top:8px">متأخر ${li.count}${li.penalty ? ' · غرامة ' + U.money(li.penalty) : ''}${p.graceDays ? ' · سماح ' + p.graceDays + ' يوم' : ''}</p>` : ''}
+      <div class="actiongrid" style="margin-top:10px">
+        <button class="btn btn-sm btn-primary" type="button" data-act="companyPay" data-id="${U.esc(p.id)}">${icon.check} سجّل دفعة</button>
+      </div>
+    </div>`;
+  };
+
+  const customerSheet = (S, c) => {
+    const plans = Company.plansOf(c.id);
+    const sum = Company.customerSummary(c.id);
+    return `<div class="section">
+      <div class="card" style="padding:16px">
+        <div class="row-body">
+          <span class="row-title">${U.esc(c.name)}</span>
+          <span class="row-sub">${U.esc(c.phone || 'من غير رقم')}</span>
+        </div>
+        <div class="actiongrid" style="margin-top:12px">
+          <button class="btn btn-sm" type="button" data-act="copyCustomerCode" data-id="${U.esc(c.id)}">${icon.copy} ${U.esc(c.code)}</button>
+        </div>
+        <p class="hint" style="margin-top:8px">الكود ده تقدر تقوله للعميل على التليفون.</p>
+      </div>
+      <div class="section-head" style="margin-top:16px"><h2>الأقساط</h2><span class="tiny">${sum.left ? 'فاضل ' + U.moneyNum(sum.left) : 'خلص'}</span></div>
+      ${plans.length ? plans.map(companyPlanCard).join('') : `<p class="hint">لسه مفيش أقساط للعميل ده.</p>`}
+      <div style="margin-top:14px"><button class="btn btn-primary btn-block" type="button" data-act="newCompanyPlan" data-id="${U.esc(c.id)}">${icon.plus} قسط جديد</button></div>
+    </div>`;
+  };
+
+  const companyCustomerForm = () => `<form id="companyCustomerForm" autocomplete="off">
+    <div class="field">
+      <label for="cc-name">اسم العميل</label>
+      <input class="input" id="cc-name" name="name" placeholder="مثال: محمود السيد">
+    </div>
+    <div class="field">
+      <label for="cc-phone">رقم التليفون <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+      <input class="input num" id="cc-phone" name="phone" type="tel" inputmode="tel" placeholder="01xxxxxxxxx">
+    </div>
+    <div class="field">
+      <label for="cc-note">ملاحظات <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+      <input class="input" id="cc-note" name="note" placeholder="مثال: جاره">
+    </div>
+    <p class="hint">Ingobia هيعمل للعميل كود من نفسه تقدر تقوله له.</p>
+    <div class="formfoot">
+      <button class="btn btn-primary" type="submit">ضيف العميل</button>
+      <button class="btn btn-ghost" type="button" data-act="closeSheet">إلغاء</button>
+    </div>
+  </form>`;
+
+  const companyPlanForm = (c) => `<form id="companyPlanForm" autocomplete="off">
+    <input type="hidden" name="customerId" value="${U.esc(c.id)}">
+    <p class="hint" style="margin-top:0">العميل: <b>${U.esc(c.name)}</b></p>
+    <div class="field">
+      <label for="cp-total">المبلغ الكلي</label>
+      <input class="input num" id="cp-total" name="total" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0">
+    </div>
+    <div class="field-row">
+      <div class="field" style="margin-top:0">
+        <label for="cp-months">عدد الشهور</label>
+        <input class="input num" id="cp-months" name="months" type="number" inputmode="numeric" min="1" placeholder="6">
+      </div>
+      <div class="field" style="margin-top:0">
+        <label for="cp-down">مقدم <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+        <input class="input num" id="cp-down" name="downPayment" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0">
+      </div>
+    </div>
+    <div class="field">
+      <label for="cp-start">أول قسط</label>
+      <input class="input num" id="cp-start" name="start" type="date" value="${U.todayISO()}">
+    </div>
+    <div class="field-row">
+      <div class="field" style="margin-top:0">
+        <label for="cp-grace">أيام السماح</label>
+        <input class="input num" id="cp-grace" name="graceDays" type="number" inputmode="numeric" min="0" placeholder="0">
+      </div>
+      <div class="field" style="margin-top:0">
+        <label for="cp-penalty">غرامة التأخير %</label>
+        <input class="input num" id="cp-penalty" name="penaltyPct" type="number" inputmode="decimal" step="0.5" min="0" placeholder="0">
+      </div>
+    </div>
+    <p class="hint" style="margin-top:-4px">الغرامة بتتحسب على اللي فاضل من القسط بعد أيام السماح.</p>
+    <div class="field">
+      <label for="cp-note">ملاحظات <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+      <input class="input" id="cp-note" name="note" placeholder="مثال: بيدفع أول الشهر">
+    </div>
+    <div class="formfoot">
+      <button class="btn btn-primary" type="submit">اعمل القسط</button>
+      <button class="btn btn-ghost" type="button" data-act="closeSheet">إلغاء</button>
+    </div>
+  </form>`;
+
+  const companyPayForm = (p) => {
+    const left = Company.leftTotal(p);
+    const nd = Company.nextDue(p);
+    return `<form id="companyPayForm" autocomplete="off">
+      <input type="hidden" name="planId" value="${U.esc(p.id)}">
+      <p class="hint" style="margin-top:0">فاضل على العميل <b>${U.money(left)}</b>${nd ? ' · أقرب قسط ' + U.fmtDate(nd) : ''}</p>
+      <div class="field">
+        <label for="cy-amount">المبلغ اللي دفعه</label>
+        <input class="input num" id="cy-amount" name="amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0" value="${U.esc(left)}">
+      </div>
+      <div class="field">
+        <label for="cy-date">تاريخ الدفع</label>
+        <input class="input num" id="cy-date" name="date" type="date" value="${U.todayISO()}">
+      </div>
+      <p class="hint">الدفع الجزئي مقبول: الفلوس بتتحسب على أقدم قسط فاضل.</p>
+      <div class="formfoot">
+        <button class="btn btn-primary" type="submit">سجّل الدفعة</button>
+        <button class="btn btn-ghost" type="button" data-act="closeSheet">إلغاء</button>
+      </div>
+    </form>`;
+  };
 
   const store = (S) => `<div class="section"><div class="card" style="padding:18px 17px">
       <h2 style="font-size:16px;font-weight:600">المخزن</h2>
       <p class="tiny" style="margin-top:6px">القسم ده متفتح ومستني تفاصيله: الأصناف، اللي داخل، اللي خارج، واللي فاضل.</p>
       <p class="hint" style="margin-top:10px">لسه مش مبني. محتاج منك: بتتابع أصناف ولا كميات بس، والبيع بيتسجل إزاي.</p>
     </div></div>`;
+
+  /* the sections that do not fit in the bottom bar */
+  const TAB_LABEL = { home: 'الرئيسية', archive: 'الأرشيف', friends: 'أصدقائي', plans: 'الأقساط', company: 'شركة', store: 'مخزن', settings: 'الإعدادات' };
+  const moreSheet = (S) => {
+    const rest = Profile.bar().more;
+    return `<div class="rows">${rest.map((t) => `<button class="row" type="button" data-tab="${t}">
+        <span class="row-body"><span class="row-title">${U.esc(TAB_LABEL[t] || t)}</span></span>
+      </button>`).join('')}</div>`;
+  };
 
   /* ---------------- أصدقائي: their money, never his ---------------- */
   const friends = (S) => {
@@ -823,5 +984,5 @@ const V = (() => {
       <p class="tiny" style="text-align:center">Ingobia — بياناتك على جهازك، بإثبات كل دفعة.</p>`;
   };
 
-  return { catIcon, home, onboarding, company, store, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
+  return { catIcon, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
 })();

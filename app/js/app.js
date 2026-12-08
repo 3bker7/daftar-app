@@ -35,6 +35,7 @@ async function load() {
   S.entries = entries;
   S.folders = folders.sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
   S.plans = plans.map((p) => Plans.migrate(p));
+  await Company.load();
   await Profile.load();
   S.purposeDraft = Profile.state.chosen.slice();
   S.onboard = Profile.state.firstRun || !Profile.any();
@@ -151,10 +152,16 @@ function render(opts = {}) {
   $('#screenSub').textContent = sub;
   view.innerHTML = V[S.tab](S);
   if (bar) bar.classList.toggle('many', allowed.length >= 6);
+  const slots = Profile.bar();
   document.querySelectorAll('.tab[data-tab]').forEach((b) => {
-    b.hidden = allowed.indexOf(b.dataset.tab) < 0;
+    b.hidden = slots.show.indexOf(b.dataset.tab) < 0;
     b.classList.toggle('on', b.dataset.tab === S.tab);
   });
+  const moreBtn = document.querySelector('[data-act="openMore"]');
+  if (moreBtn) {
+    moreBtn.hidden = slots.more.length === 0;
+    moreBtn.classList.toggle('on', slots.more.indexOf(S.tab) > -1);
+  }
   Photos.hydrate();
   if (opts.focusSearch) {
     const q = $('#q');
@@ -754,10 +761,75 @@ async function saveSalary(form) {
   toast('اتحفظ الراتب');
 }
 
+/* ---------- company installments ---------- */
+async function saveCompanyCustomer(form) {
+  const fd = new FormData(form);
+  const name = (fd.get('name') || '').toString().trim();
+  if (!name) { toast('اكتب اسم العميل'); return; }
+  try {
+    const c = await Company.addCustomer({ name, phone: fd.get('phone'), note: fd.get('note') });
+    closeSheet();
+    await load();
+    render();
+    toast(`اتضاف ${c.name} · كوده ${c.code}`);
+  } catch (e) {
+    toast('مقدرتش أضيف العميل، جرّب تاني');
+  }
+}
+
+async function saveCompanyPlan(form) {
+  const fd = new FormData(form);
+  const c = Company.customer((fd.get('customerId') || '').toString());
+  if (!c) { toast('مش لاقي العميل'); return; }
+  const num = (k) => Number((fd.get(k) || '').toString().replace(',', '.').trim()) || 0;
+  const total = num('total');
+  const months = num('months');
+  const down = num('downPayment');
+  if (!(total > 0)) { toast('اكتب المبلغ الكلي'); return; }
+  if (!(months >= 1)) { toast('اكتب عدد الشهور'); return; }
+  if (down >= total) { toast('المقدم لازم يكون أقل من المبلغ الكلي'); return; }
+  try {
+    const plan = await Company.addPlan(c.id, {
+      total,
+      months: Math.round(months),
+      downPayment: down,
+      start: (fd.get('start') || '').toString() || U.todayISO(),
+      graceDays: num('graceDays'),
+      penaltyPct: num('penaltyPct'),
+      note: fd.get('note')
+    });
+    closeSheet();
+    await load();
+    render();
+    toast(`اتعمل قسط ${U.money(plan.total)} على ${plan.months} شهر`);
+  } catch (e) {
+    toast('مقدرتش أعمل القسط، جرّب تاني');
+  }
+}
+
+async function saveCompanyPayment(form) {
+  const fd = new FormData(form);
+  const p = Company.plan((fd.get('planId') || '').toString());
+  if (!p) { toast('مش لاقي القسط'); return; }
+  const amount = Number((fd.get('amount') || '').toString().replace(',', '.').trim()) || 0;
+  if (!(amount > 0)) { toast('اكتب المبلغ اللي دفعه'); return; }
+  const next = Company.pay(p, amount, (fd.get('date') || '').toString() || U.todayISO());
+  if (await DB.put('companyPlans', next) === false) { toast('مقدرتش أسجل الدفعة، جرّب تاني'); return; }
+  closeSheet();
+  await load();
+  render();
+  toast(`اتسجلت دفعة ${U.money(amount)}`);
+}
+
 /* ---------- backup ---------- */
 async function doExport() {
   toast('بجهز النسخة…');
-  const out = { app: 'daftar', version: 2, exportedAt: new Date().toISOString(), folders: S.folders, plans: S.plans, entries: [] };
+  const out = {
+    app: 'daftar', version: 2, exportedAt: new Date().toISOString(),
+    folders: S.folders, plans: S.plans,
+    customers: Company.state.customers, companyPlans: Company.state.plans,
+    entries: []
+  };
   let unreadable = 0;
   for (const e of S.entries) {
     const photos = [];
@@ -829,6 +901,8 @@ async function doImportText(text) {
   const newFolders = (data.folders || []).filter((f) => !S.folders.some((x) => x.id === f.id));
   const newPlans = (data.plans || []).filter((p) => !S.plans.some((x) => x.id === p.id));
   const newEntries = data.entries.filter((e) => !S.entries.some((x) => x.id === e.id));
+  const newCustomers = (data.customers || []).filter((c) => c && c.id && !Company.state.customers.some((x) => x.id === c.id));
+  const newCompanyPlans = (data.companyPlans || []).filter((p) => p && p.id && !Company.state.plans.some((x) => x.id === p.id));
 
   /* stage 1: the files. Nothing in the database is touched until every one is in. */
   const madePhotos = [];
@@ -881,6 +955,8 @@ async function doImportText(text) {
   let failed = false;
   try {
     for (const f of newFolders) { if (await DB.put('folders', f) === false) throw new Error('save'); made.push(['folders', f.id]); }
+    for (const c of newCustomers) { if (await DB.put('customers', c) === false) throw new Error('save'); made.push(['customers', c.id]); }
+    for (const cp of newCompanyPlans) { if (await DB.put('companyPlans', cp) === false) throw new Error('save'); made.push(['companyPlans', cp.id]); }
     for (const p of newPlans) { if (await DB.put('plans', p) === false) throw new Error('save'); made.push(['plans', p.id]); }
     for (const r of rows) { if (await DB.put('entries', r) === false) throw new Error('save'); made.push(['entries', r.id]); }
   } catch (err) {
@@ -1053,6 +1129,8 @@ async function wipeAll() {
   await DB.clear('plans');
   await DB.clear('photos');
   await DB.clear('meta');
+  await DB.clear('customers');
+  await DB.clear('companyPlans');
   Sharing.reset();
   Friends.reset();
   if (Native && Native.wipeFiles) { try { Native.wipeFiles(); } catch (e) { /* ignore */ } }
@@ -1065,10 +1143,11 @@ async function wipeAll() {
 
 /* ---------- events ---------- */
 document.addEventListener('click', async (ev) => {
-  const nav = ev.target.closest('.tab[data-tab]');
-  if (nav) {
+  const nav = ev.target.closest('[data-tab]');
+  if (nav && (nav.classList.contains('tab') || nav.classList.contains('row'))) {
     S.tab = nav.dataset.tab;
     if (S.tab !== 'archive') { S.folder = null; S.q = ''; }
+    if (document.getElementById('sheet') && !document.getElementById('sheet').hidden) closeSheet();
     render();
     return;
   }
@@ -1401,6 +1480,30 @@ document.addEventListener('click', async (ev) => {
       S.onboard = true;
       render();
       break;
+    case 'newCompanyCustomer': openSheet('عميل جديد', V.companyCustomerForm()); break;
+    case 'openCustomer': {
+      const c = Company.customer(id);
+      if (c) openSheet(c.name, V.customerSheet(S, c));
+      break;
+    }
+    case 'copyCustomerCode': {
+      const c = Company.customer(id);
+      if (!c) break;
+      if (Sharing.copyText(c.code)) toast('اتنسخ الكود: ' + c.code);
+      else toast(c.code);
+      break;
+    }
+    case 'newCompanyPlan': {
+      const c = Company.customer(id);
+      if (c) openSheet('قسط جديد لـ' + c.name, V.companyPlanForm(c));
+      break;
+    }
+    case 'companyPay': {
+      const cp = Company.plan(id);
+      if (cp) openSheet('دفعة من العميل', V.companyPayForm(cp));
+      break;
+    }
+    case 'openMore': openSheet('المزيد', V.moreSheet(S)); break;
     case 'openSalary': openSheet('الراتب', V.salarySheet(S)); break;
     case 'openReports': S.reportKey = S.reportKey || Reports.thisKey(); openSheet('تقرير الشهر', V.reportSheet(S, S.reportKey)); break;
     case 'repPrev': S.reportKey = Reports.shift(S.reportKey || Reports.thisKey(), -1); openSheet('تقرير الشهر', V.reportSheet(S, S.reportKey)); break;
@@ -1483,6 +1586,9 @@ document.addEventListener('submit', async (ev) => {
   if (form.id === 'entryForm') { ev.preventDefault(); await saveEntry(form); }
   else if (form.id === 'planForm') { ev.preventDefault(); await savePlan(form); }
   else if (form.id === 'salaryForm') { ev.preventDefault(); await saveSalary(form); }
+  else if (form.id === 'companyCustomerForm') { ev.preventDefault(); await saveCompanyCustomer(form); }
+  else if (form.id === 'companyPlanForm') { ev.preventDefault(); await saveCompanyPlan(form); }
+  else if (form.id === 'companyPayForm') { ev.preventDefault(); await saveCompanyPayment(form); }
   else if (form.id === 'budgetForm') { ev.preventDefault(); await saveBudget(form); }
 });
 

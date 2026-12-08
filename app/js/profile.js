@@ -50,6 +50,16 @@ const Profile = (() => {
     return list;
   };
 
+  /* The bottom bar holds at most four sections next to the add button. The rest
+     sit under «المزيد» so the bar stays usable whichever options he picks. */
+  const BAR_ORDER = ['home', 'archive', 'plans', 'friends', 'settings', 'company', 'store'];
+  const bar = () => {
+    const all = tabs();
+    const ordered = BAR_ORDER.filter((t) => all.indexOf(t) > -1);
+    if (ordered.length <= 4) return { show: ordered, more: [] };
+    return { show: ordered.slice(0, 3), more: ordered.slice(3) };
+  };
+
   /* which home cards exist */
   const cards = () => ({
     summary: has('daily') || has('invoices'),
@@ -74,5 +84,5 @@ const Profile = (() => {
     return has(use) || (use === 'installments' && has('company'));
   };
 
-  return { PURPOSES, state, load, save, has, any, tabs, cards, categoryAllowed };
+  return { PURPOSES, state, load, save, has, any, tabs, bar, cards, categoryAllowed };
 })();

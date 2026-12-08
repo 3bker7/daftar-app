@@ -78,7 +78,7 @@ const Lim = (() => {
 const LocalDB = (() => {
   /* --- inside the Android app: files owned by the app, through the bridge --- */
   if (Native) {
-    const mem = { entries: [], folders: [], plans: [], meta: [] };
+    const mem = { entries: [], folders: [], plans: [], meta: [], customers: [], companyPlans: [] };
     let ready = null;
     const keyOf = (store) => (store === 'meta' ? 'k' : 'id');
     const loadAll = () => {
@@ -136,7 +136,7 @@ const LocalDB = (() => {
   const open = () => {
     if (dbp) return dbp;
     dbp = new Promise((res, rej) => {
-      const req = indexedDB.open('daftar', 1);
+      const req = indexedDB.open('daftar', 2);
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains('entries')) db.createObjectStore('entries', { keyPath: 'id' });
@@ -144,6 +144,8 @@ const LocalDB = (() => {
         if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('plans')) db.createObjectStore('plans', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'k' });
+        if (!db.objectStoreNames.contains('customers')) db.createObjectStore('customers', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('companyPlans')) db.createObjectStore('companyPlans', { keyPath: 'id' });
       };
       req.onsuccess = () => res(req.result);
       req.onerror = () => rej(req.error);
