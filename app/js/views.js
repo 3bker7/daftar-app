@@ -58,6 +58,7 @@ const V = (() => {
     trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9L17.5 7"/></svg>',
     edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5h4L20 8l-4-4L4.5 15.5v4Z"/><path d="M14.5 5.5 18.5 9.5"/></svg>',
     copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/></svg>',
+    scan: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M4 12h16"/></svg>',
     move: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5A1.5 1.5 0 0 1 5.5 6H9l2 2.5h7.5A1.5 1.5 0 0 1 20 10v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18V7.5Z"/><path d="M12 16.5v-5M9.5 13.5 12 11l2.5 2.5"/></svg>'
   };
 
@@ -504,11 +505,364 @@ const V = (() => {
     </form>`;
   };
 
-  const store = (S) => `<div class="section"><div class="card" style="padding:18px 17px">
-      <h2 style="font-size:16px;font-weight:600">المخزن</h2>
-      <p class="tiny" style="margin-top:6px">القسم ده متفتح ومستني تفاصيله: الأصناف، اللي داخل، اللي خارج، واللي فاضل.</p>
-      <p class="hint" style="margin-top:10px">لسه مش مبني. محتاج منك: بتتابع أصناف ولا كميات بس، والبيع بيتسجل إزاي.</p>
+  /* ---------------- المخزن: goods he buys and sells, apart from his own money ---------------- */
+  const storeEmpty = () => `<div class="section"><div class="card" style="padding:18px 17px">
+      <h2 style="font-size:16px;font-weight:600">لسه مفيش أصناف</h2>
+      <p class="tiny" style="margin-top:6px">ضيف صنف: اسمه، الكمية اللي عندك، سعر الشراء، سعر البيع، والرقم اللي لما توصله يبقى قليل. ولو عنده باركود امسحه بالكاميرا واتسجل لوحده.</p>
+      <div style="margin-top:12px"><button class="btn btn-primary btn-sm" type="button" data-act="newStockItem">${icon.plus} صنف جديد</button></div>
     </div></div>`;
+
+  /* العهدة على السطر: المتاح هو الرقم اللي بيبيع بيه، والباقي مكتوب جنبه */
+  const custodyLine = (it) => {
+    const bits = [];
+    Stock.BUCKETS.forEach((k) => {
+      const n = Number(it[k]) || 0;
+      if (k === 'available' || n > 0) bits.push(`${U.moneyNum(n)} ${Stock.BUCKET_LABEL[k]}`);
+    });
+    return bits.join(' · ');
+  };
+
+  const stockRow = (it) => {
+    const low = Number(it.minQty) > 0 && (Number(it.available) || 0) <= Number(it.minQty);
+    const worth = (Number(it.available) || 0) * (Number(it.cost) || 0);
+    const bits = [];
+    if (it.code) bits.push(U.esc(it.code));
+    bits.push(`${U.moneyNum(it.available)} ${U.esc(it.unit || 'قطعة')}`);
+    if (worth) bits.push(U.money(worth));
+    const hidden = Stock.BUCKETS.filter((k) => k !== 'available' && (Number(it[k]) || 0) > 0).length;
+    return `<button class="row" type="button" data-act="openStockItem" data-id="${U.esc(it.id)}">
+      <span class="row-body"><span class="row-title">${U.esc(it.name)}</span><span class="row-sub">${bits.join(' · ')}${hidden ? ' · و' + hidden + ' حاجة في العهدة' : ''}</span></span>
+      ${low ? `<span class="pill pill-amber">قليل</span>` : ''}
+    </button>`;
+  };
+
+  const store = (S) => {
+    const t = Stock.totals();
+    const list = Stock.state.items.slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
+    const low = Stock.lowList();
+    const open = Stock.openReturns();
+    return `<div class="section">
+      <div class="summary">
+        <div class="eyebrow">المخزن · ${U.fmtMonth(U.todayISO())}</div>
+        <div class="summary-net"><b>${U.moneyNum(t.value)}</b><span>قيمة اللي في المخزن</span></div>
+        <div class="summary-grid">
+          <div class="sum-cell"><span>مبيعات الشهر</span><b>${U.moneyNum(t.sales)}</b></div>
+          <div class="sum-cell"><span>أصناف قليلة</span><b>${U.moneyNum(t.low)}</b></div>
+        </div>
+        ${t.damaged ? `<p class="tiny" style="margin-top:8px;color:#8a5f1e">تالف عندك بقيمة ${U.money(t.damaged)}، مش محسوب في قيمة المخزن.</p>` : ''}
+      </div>
+      <div class="actiongrid" style="margin-top:12px">
+        <button class="btn btn-sm" type="button" data-act="stockScan">${icon.scan} امسح باركود</button>
+        <button class="btn btn-sm" type="button" data-act="stockSheets">${icon.folder} قوالب واستيراد</button>
+        <button class="btn btn-sm" type="button" data-act="stockExport">${icon.share} صدّر Excel</button>
+      </div>
+      ${low.length ? `<div class="card" style="padding:12px 15px;margin-top:12px">
+        <p class="tiny" style="color:#8a5f1e">${icon.alert} ${low.length === 1 ? 'صنف وصل للرقم اللي حددته: ' + U.esc(low[0].name) : low.length + ' أصناف وصلت للرقم اللي حددته'}</p>
+      </div>` : ''}
+      ${open.length ? `<div class="card" style="padding:12px 15px;margin-top:12px">
+        <p class="tiny">${icon.receipt} ${open.length === 1 ? 'مرتجع واحد لسه مفتوح' : open.length + ' مرتجعات لسه مفتوحين'} · افتح الصنف وشوف المرحلة الجاية</p>
+        <div class="rows" style="margin-top:6px">${open.slice(0, 3).map((r) => `<button class="row" type="button" data-act="openStockItem" data-id="${U.esc(r.itemId)}">
+          <span class="row-body"><span class="row-title">${U.esc((Stock.item(r.itemId) || {}).name || 'صنف')} · ${U.moneyNum(r.qty)}</span><span class="row-sub">${U.esc(Stock.RETURN_STAGE[r.status] || '')}</span></span>
+        </button>`).join('')}</div>
+      </div>` : ''}
+      <div class="section-head" style="margin-top:18px"><h2>الأصناف</h2><span class="tiny">${list.length ? list.length + ' صنف' : ''}</span></div>
+      ${list.length ? `<div class="card" style="padding:6px 16px"><div class="rows">${list.map(stockRow).join('')}</div></div>` : storeEmpty()}
+      ${list.length ? `<div style="margin-top:12px"><button class="btn btn-primary btn-sm" type="button" data-act="newStockItem">${icon.plus} صنف جديد</button></div>` : ''}
+      <p class="hint" style="margin-top:14px">قيمة المخزن ومبيعاته هنا لوحدها، مش داخلة في مصاريفك ولا في حسابك الشخصي. والمتاح للبيع هو اللي بيبيع بيه، مش مجموع اللي في العهدة.</p>
+    </div>`;
+  };
+
+  const stockMoveRow = (m) => {
+    const kindText = Stock.KIND_LABEL[m.kind] || 'حركة';
+    const bits = [`${kindText} ${U.moneyNum(m.qty)}`];
+    if (m.party) bits.push(m.party);
+    if (m.invoice) bits.push('فاتورة ' + m.invoice);
+    if (m.amount) bits.push(U.money(m.amount));
+    const sub = [U.fmtDate(m.date)];
+    if (m.kind === 'count' && m.expectedQty != null) {
+      const diff = (Number(m.qty) || 0) - (Number(m.expectedQty) || 0);
+      sub.push(diff === 0 ? 'مطابق للمتوقع' : `المتوقع كان ${U.moneyNum(m.expectedQty)} · الفرق ${diff > 0 ? '+' : ''}${U.moneyNum(diff)}`);
+    }
+    if (m.kind === 'return' && m.note) sub.push(m.note);
+    else if (m.reason) sub.push(m.reason);
+    if (m.note && m.kind !== 'return') sub.push(m.note);
+    return `<div class="row">
+      <span class="row-body"><span class="row-title">${U.esc(bits.join(' · '))}</span><span class="row-sub">${U.esc(sub.join(' · '))}</span></span>
+    </div>`;
+  };
+
+  const returnRow = (r) => {
+    const open = r.status !== 'closed';
+    const nextTo = r.status === 'received_at_warehouse' || r.status === 'under_inspection' ? '' : 'received_at_warehouse';
+    const label = r.returnType === 'supplier' ? 'رجع للمورد' : (Stock.RETURN_STAGE[r.status] || '');
+    const bits = [`${U.moneyNum(r.qty)} مرتجع`];
+    if (r.party) bits.push(r.party);
+    if (r.reason) bits.push(r.reason);
+    return `<div class="row" style="align-items:flex-start">
+      <span class="row-body"><span class="row-title">${U.esc(bits.join(' · '))}</span><span class="row-sub">${U.esc(label)}${r.outcome ? ' · ' + U.esc(Stock.OUTCOME_LABEL[r.outcome] || '') : ''} · ${U.fmtDate(r.date)}</span></span>
+      ${open ? `<span style="display:flex;flex-direction:column;gap:6px">
+        ${nextTo ? `<button class="btn btn-sm" type="button" data-act="stockReturnAdvance" data-id="${U.esc(r.id)}" data-to="${nextTo}">وصل المخزن</button>` : ''}
+        <button class="btn btn-sm" type="button" data-act="stockReturnInspect" data-id="${U.esc(r.id)}" data-outcome="restockable">سليم</button>
+        <button class="btn btn-sm" type="button" data-act="stockReturnInspect" data-id="${U.esc(r.id)}" data-outcome="damaged">تالف</button>
+        <button class="btn btn-ghost btn-sm" type="button" data-act="stockReturnInspect" data-id="${U.esc(r.id)}" data-outcome="missing">مفقود</button>
+      </span>` : ''}
+    </div>`;
+  };
+
+  const priceRow = (p) => {
+    const up = p.changeType === 'increase';
+    const field = p.field === 'cost' ? 'سعر الشراء' : 'سعر البيع';
+    return `<div class="row">
+      <span class="row-body"><span class="row-title">${field}: ${U.moneyNum(p.previousPrice)} ← ${U.moneyNum(p.newPrice)}</span>
+      <span class="row-sub">${up ? 'زوّد' : 'قلّل'} ${U.moneyNum(Math.abs(p.percentageDiff))}٪${p.reason ? ' · ' + U.esc(p.reason) : ''} · ${U.fmtDate(String(p.at).slice(0, 10))}</span></span>
+    </div>`;
+  };
+
+  const stockItemSheet = (S, it) => {
+    const moves = Stock.movesOf(it.id).slice(0, 8);
+    const rets = Stock.returnsOf(it.id).slice(0, 6);
+    const prices = Stock.pricesOf(it.id).slice(0, 4);
+    const worth = (Number(it.available) || 0) * (Number(it.cost) || 0);
+    const ids = [];
+    if (it.code) ids.push('كود ' + U.esc(it.code));
+    if (it.barcode) ids.push('باركود ' + U.esc(it.barcode));
+    const custody = Stock.BUCKETS.filter((k) => k !== 'available' && (Number(it[k]) || 0) > 0);
+    return `<div class="section">
+      <div class="card" style="padding:16px">
+        <div class="row-body">
+          <span class="row-title">${U.esc(it.name)}</span>
+          <span class="row-sub">متاح للبيع ${U.moneyNum(it.available)} ${U.esc(it.unit || 'قطعة')} · قيمة ${U.money(worth)}</span>
+        </div>
+        ${ids.length ? `<p class="tiny" style="margin-top:6px">${ids.join(' · ')}</p>` : ''}
+        ${custody.length ? `<p class="tiny" style="margin-top:4px">${custody.map((k) => `${Stock.BUCKET_LABEL[k]} ${U.moneyNum(it[k])}`).join(' · ')}</p>` : ''}
+        <p class="tiny" style="margin-top:4px">العدد الفعلي ${U.moneyNum(Stock.physicalOf(it))}</p>
+        <div class="actiongrid" style="margin-top:12px">
+          <button class="btn btn-sm" type="button" data-act="stockIn" data-id="${U.esc(it.id)}">${icon.down} داخل</button>
+          <button class="btn btn-sm" type="button" data-act="stockOut" data-id="${U.esc(it.id)}">${icon.up} خارج</button>
+          <button class="btn btn-sm" type="button" data-act="stockCount" data-id="${U.esc(it.id)}">${icon.check} جرد</button>
+          <button class="btn btn-sm" type="button" data-act="stockReturn" data-id="${U.esc(it.id)}">${icon.receipt} مرتجع</button>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+          <button class="btn btn-ghost btn-sm" type="button" data-act="stockEdit" data-id="${U.esc(it.id)}">${icon.edit} تعديل الصنف</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-act="stockReserve" data-id="${U.esc(it.id)}">حجز</button>
+          ${Number(it.reserved) ? `<button class="btn btn-ghost btn-sm" type="button" data-act="stockRelease" data-id="${U.esc(it.id)}">تحرير حجز</button>` : ''}
+          ${it.barcode ? `<button class="btn btn-ghost btn-sm" type="button" data-act="copyBarcode" data-id="${U.esc(it.id)}">${icon.copy} انسخ الباركود</button>` : ''}
+        </div>
+        <p class="hint" style="margin-top:10px">سعر الشراء ${U.money(it.cost)} · سعر البيع ${U.money(it.price)}${it.minQty ? ' · ينبهك عند ' + U.moneyNum(it.minQty) : ''}</p>
+      </div>
+      ${rets.length ? `<div class="section-head" style="margin-top:16px"><h2>المرتجعات</h2><span class="tiny">${Stock.returnsOf(it.id).filter((r) => r.status !== 'closed').length ? 'فيه مفتوح' : ''}</span></div>
+      <div class="card" style="padding:6px 16px"><div class="rows">${rets.map(returnRow).join('')}</div></div>` : ''}
+      <div class="section-head" style="margin-top:16px"><h2>الحركات</h2><span class="tiny">${moves.length ? '' : 'لسه مفيش'}</span></div>
+      ${moves.length ? `<div class="card" style="padding:6px 16px"><div class="rows">${moves.map(stockMoveRow).join('')}</div></div>` : `<p class="hint">أول حركة تظهر هنا.</p>`}
+      ${prices.length ? `<div class="section-head" style="margin-top:16px"><h2>تغيّر السعر</h2></div>
+      <div class="card" style="padding:6px 16px"><div class="rows">${prices.map(priceRow).join('')}</div></div>` : ''}
+    </div>`;
+  };
+
+  const stockItemForm = (it) => {
+    const edit = !!it;
+    const v = it || {};
+    return `<form id="stockItemForm" autocomplete="off" data-id="${edit ? U.esc(it.id) : ''}">
+      <div class="field">
+        <label for="si-name">اسم الصنف</label>
+        <input class="input" id="si-name" name="name" placeholder="مثال: كرتونة شاي" value="${U.esc(v.name || '')}">
+      </div>
+      <div class="field-row">
+        <div class="field" style="margin-top:0">
+          <label for="si-code">كود الصنف</label>
+          <input class="input" id="si-code" name="code" placeholder="${U.esc(Stock.newCode())}" value="${U.esc(v.code || '')}">
+        </div>
+        <div class="field" style="margin-top:0">
+          <label for="si-unit">الوحدة</label>
+          <input class="input" id="si-unit" name="unit" list="stockUnitList" placeholder="قطعة" value="${U.esc(v.unit || '')}">
+          <datalist id="stockUnitList">${Stock.UNITS.map((u) => `<option value="${U.esc(u)}"></option>`).join('')}</datalist>
+        </div>
+      </div>
+      <div class="field">
+        <label for="si-barcode">الباركود <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+        <div style="display:flex;gap:8px">
+          <input class="input" id="si-barcode" name="barcode" inputmode="numeric" placeholder="امسحه أو اكتبه" value="${U.esc(v.barcode || '')}" style="flex:1">
+          <button class="btn btn-sm" type="button" data-act="scanBarcode">${icon.scan} امسح</button>
+        </div>
+      </div>
+      <div class="field-row">
+        ${edit ? '' : `<div class="field" style="margin-top:0">
+          <label for="si-qty">الكمية اللي عندك</label>
+          <input class="input num" id="si-qty" name="qty" type="number" inputmode="decimal" step="1" min="0" placeholder="0">
+        </div>`}
+        <div class="field" style="margin-top:0">
+          <label for="si-min">ينبهك عند</label>
+          <input class="input num" id="si-min" name="minQty" type="number" inputmode="decimal" step="1" min="0" placeholder="اختياري" value="${v.minQty ? U.moneyNum(v.minQty) : ''}">
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field" style="margin-top:0">
+          <label for="si-cost">سعر الشراء</label>
+          <input class="input num" id="si-cost" name="cost" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0" value="${v.cost ? U.moneyNum(v.cost) : ''}">
+        </div>
+        <div class="field" style="margin-top:0">
+          <label for="si-price">سعر البيع</label>
+          <input class="input num" id="si-price" name="price" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0" value="${v.price ? U.moneyNum(v.price) : ''}">
+        </div>
+      </div>
+      ${edit ? `<div class="field">
+        <label for="si-reason">سبب تغيير السعر <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+        <input class="input" id="si-reason" name="reason" placeholder="مثال: غلاوة من المورد">
+      </div>
+      <p class="hint" style="margin-top:0">الكمية مش بتتعدل من هنا. لو العدد اتغير، سجّل حركة أو جرد.</p>` : ''}
+      <div class="field">
+        <label for="si-note">ملاحظات <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+        <input class="input" id="si-note" name="note" placeholder="مثال: من تاجر الجملة" value="${U.esc(v.note || '')}">
+      </div>
+      <div class="formfoot">
+        <button class="btn btn-primary" type="submit">${edit ? 'حفظ التعديل' : 'ضيف الصنف'}</button>
+        <button class="btn btn-ghost" type="button" data-act="closeSheet">إلغاء</button>
+      </div>
+    </form>`;
+  };
+
+  /* one form for the movements: what came in, what went out, what the count says */
+  const stockMoveForm = (it, kind) => {
+    const titles = { in: 'داخل للمخزن', out: 'خارج من المخزن', count: 'جرد', reserve: 'حجز', release: 'تحرير حجز' };
+    const qtyLabel = kind === 'count' ? 'العدد اللي عدّيته'
+      : kind === 'in' ? 'الكمية اللي دخلت'
+        : kind === 'out' ? 'الكمية اللي خرجت'
+          : kind === 'reserve' ? 'الكمية اللي بتحجزها' : 'الكمية اللي بتفكها';
+    return `<form id="stockMoveForm" autocomplete="off">
+      <input type="hidden" name="itemId" value="${U.esc(it.id)}">
+      <input type="hidden" name="kind" value="${kind}">
+      <p class="hint" style="margin-top:0">${U.esc(it.name)} · متاح للبيع <b>${U.moneyNum(it.available)}</b> ${U.esc(it.unit || '')}${kind === 'release' ? ' · محجوز ' + U.moneyNum(it.reserved) : ''}</p>
+      <div class="field">
+        <label for="sm-qty">${qtyLabel}</label>
+        <input class="input num" id="sm-qty" name="qty" type="number" inputmode="decimal" step="1" min="0" placeholder="0">
+      </div>
+      ${kind === 'in' ? `<div class="field">
+        <label for="sm-price">سعر الشراء للوحدة</label>
+        <input class="input num" id="sm-price" name="unitPrice" type="number" inputmode="decimal" step="0.01" min="0" value="${it.cost ? U.moneyNum(it.cost) : ''}" placeholder="0">
+      </div>` : ''}
+      ${kind === 'out' ? `<div class="field">
+        <label for="sm-price">سعر البيع للوحدة</label>
+        <input class="input num" id="sm-price" name="unitPrice" type="number" inputmode="decimal" step="0.01" min="0" value="${it.price ? U.moneyNum(it.price) : ''}" placeholder="0">
+      </div>` : ''}
+      ${kind === 'in' || kind === 'out' ? `<div class="field">
+        <label for="sm-party">${kind === 'in' ? 'المورد' : 'العميل'} <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+        <input class="input" id="sm-party" name="party" list="stockPartyList" placeholder="${kind === 'in' ? 'المورد' : 'العميل'}">
+        <datalist id="stockPartyList">${Company.state.customers.map((c) => `<option value="${U.esc(c.name)}"></option>`).join('')}</datalist>
+      </div>
+      <div class="field">
+        <label for="sm-invoice">رقم الفاتورة <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+        <input class="input" id="sm-invoice" name="invoice" placeholder="مثال: 1024">
+      </div>` : ''}
+      <div class="field">
+        <label for="sm-date">التاريخ</label>
+        <input class="input num" id="sm-date" name="date" type="date" value="${U.todayISO()}">
+      </div>
+      <div class="field">
+        <label for="sm-note">ملاحظات <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+        <input class="input" id="sm-note" name="note" placeholder="">
+      </div>
+      <div class="formfoot">
+        <button class="btn btn-primary" type="submit">${titles[kind]}</button>
+        <button class="btn btn-ghost" type="button" data-act="closeSheet">إلغاء</button>
+      </div>
+    </form>`;
+  };
+
+  /* المرتجع: من عميل (بيرجع للمخزن بمراحله) أو لمورد (بيخرج ومش بيرجع) */
+  const stockReturnForm = (it) => {
+    const left = Stock.returnableQty(it.id);
+    const sold = Stock.soldQty(it.id);
+    return `<form id="stockReturnForm" autocomplete="off">
+      <input type="hidden" name="itemId" value="${U.esc(it.id)}">
+      <p class="hint" style="margin-top:0">${U.esc(it.name)} · اتباع ${U.moneyNum(sold)} · باقي يقدر يرجع ${U.moneyNum(left)}</p>
+      <div class="field">
+        <label for="sr-type">المرتجع من مين</label>
+        <select class="input" id="sr-type" name="returnType">
+          <option value="customer">من عميل (البضاعة بترجع)</option>
+          <option value="supplier">لمورد (البضاعة بتخرج)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="sr-qty">الكمية</label>
+        <input class="input num" id="sr-qty" name="qty" type="number" inputmode="decimal" step="1" min="0" placeholder="0" value="${left ? U.moneyNum(left) : ''}">
+      </div>
+      <div class="field">
+        <label for="sr-stage">البضاعة فين دلوقتي</label>
+        <select class="input" id="sr-stage" name="stage">
+          <option value="closed_ok">رجعت سليمة، تتحسب في المتاح</option>
+          <option value="closed_bad">رجعت تالفة، مش تتحسب في المتاح</option>
+          <option value="open">لسه في الطريق</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="sr-party">العميل أو المورد <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+        <input class="input" id="sr-party" name="party" list="stockPartyList" placeholder="الاسم">
+        <datalist id="stockPartyList">${Company.state.customers.map((c) => `<option value="${U.esc(c.name)}"></option>`).join('')}</datalist>
+      </div>
+      <div class="field">
+        <label for="sr-reason">السبب <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+        <input class="input" id="sr-reason" name="reason" placeholder="مثال: مقاس غلط">
+      </div>
+      <div class="field">
+        <label for="sr-invoice">رقم الفاتورة <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+        <input class="input" id="sr-invoice" name="invoice" placeholder="">
+      </div>
+      <div class="field">
+        <label for="sr-date">التاريخ</label>
+        <input class="input num" id="sr-date" name="date" type="date" value="${U.todayISO()}">
+      </div>
+      <div class="formfoot">
+        <button class="btn btn-primary" type="submit">سجّل المرتجع</button>
+        <button class="btn btn-ghost" type="button" data-act="closeSheet">إلغاء</button>
+      </div>
+    </form>`;
+  };
+
+  /* the four templates: he downloads one, fills it, and brings it back */
+  const TEMPLATE_NOTE = {
+    count: 'كل الأصناف في الملف، اكتب العدد اللي عدّيته في عمود الكمية.',
+    in: 'المورد ورقم فاتورة الشراء وسعر الشراء.',
+    out: 'العميل ورقم الفاتورة وسعر البيع.',
+    return: 'النوع، والسبب، والعميل أو المورد، وهل رجعت ولا تالفة.'
+  };
+  const stockSheets = () => `<div class="section">
+    <p class="hint" style="margin-top:0">نزّل القالب، املا فيه في Excel، وارجع استورده. الأعمدة هي هي في الأربع قوالب وفي التصدير، والاستيراد بيقراها بالاسم مش بالترتيب.</p>
+    <div class="card" style="padding:6px 16px"><div class="rows">
+      ${['count', 'in', 'out', 'return'].map((k) => `<div class="row" style="align-items:flex-start">
+        <span class="row-body"><span class="row-title">${Stock.KIND_LABEL[k]}</span><span class="row-sub" style="white-space:normal;overflow:visible;text-overflow:clip;line-height:1.7">${TEMPLATE_NOTE[k]}</span></span>
+        <span style="display:flex;flex-direction:column;gap:6px">
+          <button class="btn btn-sm" type="button" data-act="stockTemplate" data-kind="${k}">${icon.down} القالب</button>
+          <button class="btn btn-sm" type="button" data-act="stockImport" data-kind="${k}">${icon.up} استيراد</button>
+        </span>
+      </div>`).join('')}
+    </div></div>
+    <p class="hint" style="margin-top:12px">لو صف فيه مشكلة، الاستيراد بيقولك رقم السطر والسبب، ومش بيسجل ولا صف. زي النسخة الاحتياطية بالظبط.</p>
+  </div>`;
+
+  /* what came back from an import: either it all went in, or the lines that stopped it */
+  const stockImportResult = (res) => {
+    if (!res) return `<p class="hint">مفيش حاجة اتقريت.</p>`;
+    if (res.ok) {
+      return `<div class="section">
+        <div class="card" style="padding:16px">
+          <h2 style="font-size:16px;font-weight:600">اتسجل ${U.moneyNum(res.applied)} صف</h2>
+          <p class="tiny" style="margin-top:6px">${res.kind ? Stock.KIND_LABEL[res.kind] + ' · ' : ''}${res.created ? res.created + ' صنف جديد اتضاف' : 'كله على أصناف موجودة'}</p>
+        </div>
+        <p class="hint" style="margin-top:12px">الحركات اتسجلت في المخزن، والكميات اتظبطت على اللي في الملف.</p>
+      </div>`;
+    }
+    const lines = (res.errors || []).slice(0, 40);
+    return `<div class="section">
+      <div class="card" style="padding:16px">
+        <h2 style="font-size:16px;font-weight:600;color:#a4341f">مفيش حاجة اتسجلت</h2>
+        <p class="tiny" style="margin-top:6px">${U.esc(res.fatal || 'في صفوف مش مظبوطة، صحّحها واستورد تاني.')}</p>
+      </div>
+      ${lines.length ? `<div class="card" style="padding:6px 16px;margin-top:12px"><div class="rows">
+        ${lines.map((e) => `<div class="row"><span class="row-body"><span class="row-title">سطر ${U.moneyNum(e.line)}</span><span class="row-sub">${U.esc(e.why)}</span></span></div>`).join('')}
+      </div></div>` : ''}
+      ${(res.errors || []).length > lines.length ? `<p class="hint">وفيه ${U.moneyNum(res.errors.length - lines.length)} سطر كمان فيهم نفس المشاكل.</p>` : ''}
+    </div>`;
+  };
 
   /* the sections that do not fit in the bottom bar */
   const TAB_LABEL = { home: 'الرئيسية', archive: 'الأرشيف', friends: 'أصدقائي', plans: 'الأقساط', company: 'شركة', store: 'مخزن', settings: 'الإعدادات' };
@@ -984,5 +1338,5 @@ const V = (() => {
       <p class="tiny" style="text-align:center">Ingobia — بياناتك على جهازك، بإثبات كل دفعة.</p>`;
   };
 
-  return { catIcon, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
+  return { catIcon, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockImportResult, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
 })();

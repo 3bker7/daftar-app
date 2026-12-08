@@ -36,6 +36,7 @@ async function load() {
   S.folders = folders.sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
   S.plans = plans.map((p) => Plans.migrate(p));
   await Company.load();
+  await Stock.load();
   await Profile.load();
   S.purposeDraft = Profile.state.chosen.slice();
   S.onboard = Profile.state.firstRun || !Profile.any();
@@ -821,6 +822,232 @@ async function saveCompanyPayment(form) {
   toast(`اتسجلت دفعة ${U.money(amount)}`);
 }
 
+/* ---------- stock ---------- */
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+let stockSheetKind = 'count';
+
+function needPhoneForScan() {
+  toast('المسح بالكاميرا في تطبيق الموبايل. هنا اكتب الباركود بإيدك');
+}
+
+/* any xlsx goes to Downloads/Ingobia on the phone, and to the downloads folder in the browser */
+function saveStockBytes(name, bytes) {
+  if (Native && typeof Native.saveBytes === 'function') {
+    try { return Native.saveBytes(name, XLSX_MIME, Xlsx.bytesToBase64(bytes)) !== false; } catch (e) { return false; }
+  }
+  try { U.download(new Blob([bytes], { type: XLSX_MIME }), name); return true; } catch (e) { return false; }
+}
+
+async function saveStockItem(form) {
+  const fd = new FormData(form);
+  const name = (fd.get('name') || '').toString().trim();
+  if (!name) { toast('اكتب اسم الصنف'); return; }
+  const num = (k) => Number((fd.get(k) || '').toString().replace(',', '.').trim()) || 0;
+  const id = (form.dataset.id || '').toString();
+  const fields = {
+    name,
+    code: (fd.get('code') || '').toString().trim(),
+    barcode: (fd.get('barcode') || '').toString().trim(),
+    unit: (fd.get('unit') || '').toString().trim(),
+    minQty: num('minQty'),
+    cost: num('cost'),
+    price: num('price'),
+    reason: fd.get('reason'),
+    note: fd.get('note')
+  };
+  try {
+    if (id) {
+      const it = Stock.item(id);
+      if (!it) { toast('مش لاقي الصنف'); return; }
+      const next = Object.assign({}, it, fields, { updatedAt: new Date().toISOString() });
+      if (!(await Stock.saveItem(next))) throw new Error('save');
+      closeSheet();
+      await load();
+      render();
+      toast('اتحفظ التعديل');
+      return;
+    }
+    const it = await Stock.addItem(Object.assign({}, fields, { qty: num('qty') }));
+    closeSheet();
+    await load();
+    render();
+    toast(`اتضاف ${it.name}`);
+  } catch (e) {
+    toast('مقدرتش أحفظ الصنف، جرّب تاني');
+  }
+}
+
+async function saveStockMove(form) {
+  const fd = new FormData(form);
+  const it = Stock.item((fd.get('itemId') || '').toString());
+  if (!it) { toast('مش لاقي الصنف'); return; }
+  const num = (k) => Number((fd.get(k) || '').toString().replace(',', '.').trim()) || 0;
+  const kind = (fd.get('kind') || 'in').toString();
+  const qty = num('qty');
+  if (!qty && kind !== 'count') { toast('اكتب الكمية'); return; }
+  try {
+    const res = await Stock.move(it.id, {
+      kind,
+      qty,
+      unitPrice: fd.get('unitPrice'),
+      party: fd.get('party'),
+      invoice: fd.get('invoice'),
+      reason: fd.get('reason'),
+      restock: (fd.get('state') || 'back').toString() !== 'damaged',
+      date: (fd.get('date') || '').toString() || U.todayISO(),
+      note: fd.get('note')
+    });
+    closeSheet();
+    await load();
+    render();
+    const left = res.item.qty;
+    const low = Number(res.item.minQty) > 0 && left <= Number(res.item.minQty);
+    toast(`اتسجلت. باقي في المخزن ${U.moneyNum(left)}${low ? ' · الصنف بقى قليل' : ''}`);
+  } catch (e) {
+    if (e && e.message === 'over') { toast(`الكمية أكبر من المتاح (${U.moneyNum(it.available)})`); return; }
+    if (e && e.message === 'overReserved') { toast(`المحجوز أقل من كده (${U.moneyNum(it.reserved)})`); return; }
+    toast('مقدرتش أسجل الحركة، ومفيش حاجة اتغيرت');
+  }
+}
+
+async function saveStockReturn(form) {
+  const fd = new FormData(form);
+  const it = Stock.item((fd.get('itemId') || '').toString());
+  if (!it) { toast('مش لاقي الصنف'); return; }
+  const qty = Math.floor(Number((fd.get('qty') || '').toString().replace(',', '.').trim()) || 0);
+  if (!qty) { toast('اكتب الكمية'); return; }
+  const type = (fd.get('returnType') || 'customer').toString();
+  const stage = (fd.get('stage') || 'closed_ok').toString();
+  const body = {
+    qty,
+    reason: fd.get('reason'),
+    party: fd.get('party'),
+    invoice: fd.get('invoice'),
+    date: (fd.get('date') || '').toString() || U.todayISO()
+  };
+  try {
+    if (type === 'supplier') {
+      await Stock.supplierReturn(it.id, body);
+      closeSheet();
+      await load();
+      render();
+      toast('المرتجع للمورد اتسجل، والبضاعة خرجت من المخزن');
+      return;
+    }
+    const ret = await Stock.openReturn(it.id, body);
+    if (stage === 'open') {
+      closeSheet();
+      await load();
+      render();
+      toast('المرتجع اتفتح، ومستني يوصل');
+      return;
+    }
+    await Stock.advanceReturn(ret.id, 'received_at_warehouse');
+    await Stock.inspectReturn(ret.id, stage === 'closed_bad' ? 'damaged' : 'restockable');
+    closeSheet();
+    await load();
+    render();
+    toast(stage === 'closed_bad' ? 'المرتجع اتقفل: تالف، مش هيتحسب في المتاح' : 'المرتجع اتقفل: سليم ورجع للبيع');
+  } catch (e) {
+    if (e && e.message === 'over') { toast(`الكمية أكبر من اللي اتباع (باقي ${U.moneyNum(Stock.returnableQty(it.id))})`); return; }
+    toast('مقدرتش أسجل المرتجع، ومفيش حاجة اتغيرت');
+  }
+}
+
+async function advanceStockReturn(returnId, to) {
+  try {
+    await Stock.advanceReturn(returnId, to);
+    await load();
+    render();
+    const it = (Stock.state.returns.filter((r) => r.id === returnId)[0] || {}).itemId;
+    const back = Stock.item(it);
+    if (back) openSheet(back.name, V.stockItemSheet(S, back));
+    toast('اتسجلت المرحلة: ' + (Stock.RETURN_STAGE[to] || ''));
+  } catch (e) {
+    toast('مقدرتش أنقل المرتجع للمرحلة دي');
+  }
+}
+
+async function inspectStockReturn(returnId, outcome) {
+  try {
+    await Stock.inspectReturn(returnId, outcome);
+    await load();
+    render();
+    const it = (Stock.state.returns.filter((r) => r.id === returnId)[0] || {}).itemId;
+    const back = Stock.item(it);
+    if (back) openSheet(back.name, V.stockItemSheet(S, back));
+    toast('الفحص اتسجل: ' + (Stock.OUTCOME_LABEL[outcome] || ''));
+  } catch (e) {
+    toast('مقدرتش أسجل الفحص');
+  }
+}
+
+/* ---------- stock: Excel and the four templates ---------- */
+async function stockExport() {
+  try {
+    const bytes = Xlsx.write(Stock.exportRows(), 'المخزن');
+    const ok = saveStockBytes(`مخزني-${U.todayISO()}.xlsx`, bytes);
+    toast(ok ? 'الملف نزل في التنزيلات (Downloads/Ingobia)' : 'مقدرتش أنزّل الملف');
+  } catch (e) {
+    toast('مقدرتش أجهز ملف Excel');
+  }
+}
+
+async function stockTemplate(kind) {
+  const label = Stock.KIND_LABEL[kind] || 'مخزن';
+  try {
+    const bytes = Xlsx.write(Stock.templateRows(kind), label);
+    const ok = saveStockBytes(`قالب-${label}-${U.todayISO()}.xlsx`, bytes);
+    toast(ok ? 'القالب نزل في التنزيلات (Downloads/Ingobia)' : 'مقدرتش أنزّل القالب');
+  } catch (e) {
+    toast('مقدرتش أجهز القالب');
+  }
+}
+
+async function stockImport(kind) {
+  stockSheetKind = Stock.KIND_LABEL[kind] ? kind : 'count';
+  if (Native && typeof Native.pickSheet === 'function') { Native.pickSheet(); return; }
+  /* في المتصفح: نقرا الملف اللي على الجهاز */
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  input.onchange = () => {
+    const f = input.files && input.files[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => { runStockImport(r.result); };
+    r.onerror = () => { toast('مش قادر أقرا الملف'); };
+    r.readAsArrayBuffer(f);
+  };
+  input.click();
+}
+
+async function runStockImport(data) {
+  let res;
+  try {
+    res = await Stock.importRows(stockSheetKind, Xlsx.read(data));
+  } catch (e) {
+    res = { ok: false, fatal: 'مش قادر أقرا الملف. اتأكد إنه من القوالب اللي نزّلتها من التطبيق.', errors: [] };
+  }
+  await load();
+  render();
+  openSheet('استيراد ' + (Stock.KIND_LABEL[stockSheetKind] || ''), V.stockImportResult(res));
+}
+
+/* a barcode from the camera lands here */
+async function handleScanned(text) {
+  const code = String(text == null ? '' : text).trim();
+  if (!code) { toast('مش قادر أقرا الباركود، قرّبه وجرّب تاني'); return; }
+  const box = document.getElementById('si-barcode');
+  if (box) { box.value = code; toast('اتقرا: ' + code); return; }
+  const it = Stock.find(code);
+  if (it) { openSheet(it.name, V.stockItemSheet(S, it)); return; }
+  openSheet('صنف جديد', V.stockItemForm());
+  const nb = document.getElementById('si-barcode');
+  if (nb) nb.value = code;
+  toast('مفيش صنف بالباركود ده، ضيفه دلوقتي');
+}
+
 /* ---------- backup ---------- */
 async function doExport() {
   toast('بجهز النسخة…');
@@ -828,6 +1055,7 @@ async function doExport() {
     app: 'daftar', version: 2, exportedAt: new Date().toISOString(),
     folders: S.folders, plans: S.plans,
     customers: Company.state.customers, companyPlans: Company.state.plans,
+    items: Stock.state.items, stockMoves: Stock.state.moves, returns: Stock.state.returns, priceHistory: Stock.state.prices,
     entries: []
   };
   let unreadable = 0;
@@ -903,6 +1131,10 @@ async function doImportText(text) {
   const newEntries = data.entries.filter((e) => !S.entries.some((x) => x.id === e.id));
   const newCustomers = (data.customers || []).filter((c) => c && c.id && !Company.state.customers.some((x) => x.id === c.id));
   const newCompanyPlans = (data.companyPlans || []).filter((p) => p && p.id && !Company.state.plans.some((x) => x.id === p.id));
+  const newItems = (data.items || []).filter((i) => i && i.id && !Stock.state.items.some((x) => x.id === i.id));
+  const newMoves = (data.stockMoves || []).filter((m) => m && m.id && !Stock.state.moves.some((x) => x.id === m.id));
+  const newReturns = (data.returns || []).filter((r) => r && r.id && !Stock.state.returns.some((x) => x.id === r.id));
+  const newPrices = (data.priceHistory || []).filter((p) => p && p.id && !Stock.state.prices.some((x) => x.id === p.id));
 
   /* stage 1: the files. Nothing in the database is touched until every one is in. */
   const madePhotos = [];
@@ -957,6 +1189,10 @@ async function doImportText(text) {
     for (const f of newFolders) { if (await DB.put('folders', f) === false) throw new Error('save'); made.push(['folders', f.id]); }
     for (const c of newCustomers) { if (await DB.put('customers', c) === false) throw new Error('save'); made.push(['customers', c.id]); }
     for (const cp of newCompanyPlans) { if (await DB.put('companyPlans', cp) === false) throw new Error('save'); made.push(['companyPlans', cp.id]); }
+    for (const it of newItems) { if (await DB.put('items', it) === false) throw new Error('save'); made.push(['items', it.id]); }
+    for (const mv of newMoves) { if (await DB.put('stockMoves', mv) === false) throw new Error('save'); made.push(['stockMoves', mv.id]); }
+    for (const r of newReturns) { if (await DB.put('returns', r) === false) throw new Error('save'); made.push(['returns', r.id]); }
+    for (const ph of newPrices) { if (await DB.put('priceHistory', ph) === false) throw new Error('save'); made.push(['priceHistory', ph.id]); }
     for (const p of newPlans) { if (await DB.put('plans', p) === false) throw new Error('save'); made.push(['plans', p.id]); }
     for (const r of rows) { if (await DB.put('entries', r) === false) throw new Error('save'); made.push(['entries', r.id]); }
   } catch (err) {
@@ -1131,6 +1367,10 @@ async function wipeAll() {
   await DB.clear('meta');
   await DB.clear('customers');
   await DB.clear('companyPlans');
+  await DB.clear('items');
+  await DB.clear('stockMoves');
+  await DB.clear('returns');
+  await DB.clear('priceHistory');
   Sharing.reset();
   Friends.reset();
   if (Native && Native.wipeFiles) { try { Native.wipeFiles(); } catch (e) { /* ignore */ } }
@@ -1155,6 +1395,7 @@ document.addEventListener('click', async (ev) => {
   if (!t) return;
   const act = t.dataset.act;
   const id = t.dataset.id;
+  const kind = t.dataset.kind;
 
   switch (act) {
     case 'newEntry': openEntryForm(); break;
@@ -1480,6 +1721,68 @@ document.addEventListener('click', async (ev) => {
       S.onboard = true;
       render();
       break;
+    case 'newStockItem': openSheet('صنف جديد', V.stockItemForm()); break;
+    case 'openStockItem': {
+      const it = Stock.item(id);
+      if (it) openSheet(it.name, V.stockItemSheet(S, it));
+      break;
+    }
+    case 'stockIn': {
+      const it = Stock.item(id);
+      if (it) openSheet('دخل مخزن', V.stockMoveForm(it, 'in'));
+      break;
+    }
+    case 'stockOut': {
+      const it = Stock.item(id);
+      if (it) openSheet('بيعة / خروج', V.stockMoveForm(it, 'out'));
+      break;
+    }
+    case 'stockCount': {
+      const it = Stock.item(id);
+      if (it) openSheet('جرد', V.stockMoveForm(it, 'count'));
+      break;
+    }
+    case 'stockScan':
+      if (Native && typeof Native.scanBarcode === 'function') Native.scanBarcode();
+      else needPhoneForScan();
+      break;
+    case 'scanBarcode':
+      if (Native && typeof Native.scanBarcode === 'function') Native.scanBarcode();
+      else needPhoneForScan();
+      break;
+    case 'stockSheets': openSheet('قوالب المخزن', V.stockSheets()); break;
+    case 'stockExport': await stockExport(); break;
+    case 'stockTemplate': await stockTemplate(kind); break;
+    case 'stockImport': await stockImport(kind); break;
+    case 'stockEdit': {
+      const it = Stock.item(id);
+      if (it) openSheet('تعديل ' + it.name, V.stockItemForm(it));
+      break;
+    }
+    case 'stockReturn': {
+      const it = Stock.item(id);
+      if (it) openSheet('مرتجع · ' + it.name, V.stockReturnForm(it));
+      break;
+    }
+    case 'stockReserve': {
+      const it = Stock.item(id);
+      if (it) openSheet('حجز من ' + it.name, V.stockMoveForm(it, 'reserve'));
+      break;
+    }
+    case 'stockRelease': {
+      const it = Stock.item(id);
+      if (it) openSheet('تحرير حجز · ' + it.name, V.stockMoveForm(it, 'release'));
+      break;
+    }
+    case 'stockReturnAdvance': await advanceStockReturn(id, t.dataset.to || 'received_at_warehouse'); break;
+    case 'stockReturnInspect': await inspectStockReturn(id, t.dataset.outcome || 'restockable'); break;
+    case 'copyBarcode': {
+      const it = Stock.item(id);
+      if (!it || !it.barcode) break;
+      if (Sharing.copyText(it.barcode)) toast('اتنسخ: ' + it.barcode);
+      else toast(it.barcode);
+      break;
+    }
     case 'newCompanyCustomer': openSheet('عميل جديد', V.companyCustomerForm()); break;
     case 'openCustomer': {
       const c = Company.customer(id);
@@ -1589,6 +1892,9 @@ document.addEventListener('submit', async (ev) => {
   else if (form.id === 'companyCustomerForm') { ev.preventDefault(); await saveCompanyCustomer(form); }
   else if (form.id === 'companyPlanForm') { ev.preventDefault(); await saveCompanyPlan(form); }
   else if (form.id === 'companyPayForm') { ev.preventDefault(); await saveCompanyPayment(form); }
+  else if (form.id === 'stockItemForm') { ev.preventDefault(); await saveStockItem(form); }
+  else if (form.id === 'stockMoveForm') { ev.preventDefault(); await saveStockMove(form); }
+  else if (form.id === 'stockReturnForm') { ev.preventDefault(); await saveStockReturn(form); }
   else if (form.id === 'budgetForm') { ev.preventDefault(); await saveBudget(form); }
 });
 
@@ -1645,6 +1951,10 @@ window.addEventListener('scroll', () => {
 
 window.closeSheet = closeSheet;
 window.daftarImport = (text) => { doImportText(text); };
+window.daftarSheet = (b64) => { runStockImport(b64); };
+window.daftarScan = (b64) => {
+  Scan.decode(b64).then((text) => handleScanned(text)).catch(() => { toast('مش قادر أقرا الباركود، قرّبه وجرّب تاني'); });
+};
 window.daftarSaveFailed = () => { toast('مقدرتش أحفظ التغيير. جرّب تاني'); };
 window.daftarResume = () => { refreshPerm(); if (typeof render === 'function' && S.tab === 'home') render(); };
 
