@@ -65,6 +65,7 @@ const Company = (() => {
     if (!isFinite(total) || !(total > 0)) return 'total';
     if (!isFinite(months) || !(months >= 1) || Math.round(months) !== months) return 'months';
     if (!isFinite(down) || down < 0) return 'down';
+    /* المقدم لازم يسيب حاجة تتقسم، فالمقدم اللي يساوي الكلي مرفوض زي الأكبر منه */
     if (down >= total) return 'downOver';
     if (!isFinite(grace) || grace < 0) return 'grace';
     if (!isFinite(penalty) || penalty < 0) return 'penalty';
@@ -195,10 +196,11 @@ const Company = (() => {
     return { plan: next, due: d, amount: res.added[0].amount };
   };
 
-  /* paying part of a due is allowed: the money goes to the oldest unpaid first */
-  const pay = (p, amount, date) => {
+  /* paying part of a due is allowed: the money goes to the oldest unpaid first.
+     بيرجع كمان المتبقي اللي مالوش مكان في الأقساط، عشان مايتسكتش عليه. */
+  const payInfo = (p, amount, date) => {
     const left = Math.max(0, Number(amount) || 0);
-    if (!left) return p;
+    if (!left) return { plan: p, applied: 0, leftover: 0 };
     const next = Object.assign({}, p, { dues: (p.dues || []).map((d) => Object.assign({}, d)) });
     let rest = left;
     const t = date || U.todayISO();
@@ -213,8 +215,11 @@ const Company = (() => {
     });
     if (!unpaidOf(next).length) next.active = false;
     next.updatedAt = new Date().toISOString();
-    return next;
+    const applied = Math.round((left - Math.max(0, rest)) * 100) / 100;
+    return { plan: next, applied, leftover: Math.max(0, Math.round(rest * 100) / 100) };
   };
+
+  const pay = (p, amount, date) => payInfo(p, amount, date).plan;
 
   const nextDue = (p) => {
     const u = unpaidOf(p);
@@ -233,7 +238,8 @@ const Company = (() => {
       const li = lateInfo(p, t);
       lateCount += li.count;
       latePenalty += li.penalty;
-      unpaidOf(p).forEach((d) => { if (String(d.due).slice(0, 7) === t.slice(0, 7)) monthDue += Math.max(0, d.amount - (d.paid || 0)); });
+      /* نفس حساب الفاضل بتاع القسط: بالمبلغ والغرامة، ومش بالسالب */
+      unpaidOf(p).forEach((d) => { if (String(d.due).slice(0, 7) === t.slice(0, 7)) monthDue += dueLeft(d); });
     });
     return {
       customers: state.customers.length,
@@ -259,5 +265,5 @@ const Company = (() => {
     return { left: Math.round(left * 100) / 100, late, next };
   };
 
-  return { state, load, newCode, addCustomer, addPlan, checkPlan, addFine, withFines, fineWhy, fineAmount, finesNeeded, dueLeft, buildDues, plansOf, customer, plan, unpaidOf, paidOf, paidTotal, leftTotal, lateInfo, pay, nextDue, totals, customerSummary };
+  return { state, load, newCode, addCustomer, addPlan, checkPlan, addFine, withFines, fineWhy, fineAmount, finesNeeded, payInfo, dueLeft, buildDues, plansOf, customer, plan, unpaidOf, paidOf, paidTotal, leftTotal, lateInfo, pay, nextDue, totals, customerSummary };
 })();

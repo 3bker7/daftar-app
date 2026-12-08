@@ -647,13 +647,13 @@ const V = (() => {
       ${fineBlock}
       <div class="field">
         <label for="cy-amount">المبلغ اللي دفعه</label>
-        <input class="input num" id="cy-amount" name="amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0" value="${U.esc(fines.length ? total : left)}">
+        <input class="input num" id="cy-amount" name="amount" type="number" inputmode="decimal" step="0.01" min="0" max="${U.esc(fines.length ? total : left)}" placeholder="0" value="${U.esc(fines.length ? total : left)}">
       </div>
       <div class="field">
         <label for="cy-date">تاريخ الدفع</label>
         <input class="input num" id="cy-date" name="date" type="date" value="${U.todayISO()}">
       </div>
-      <p class="hint">الدفع الجزئي مقبول: الفلوس بتتحسب على أقدم قسط فاضل.</p>
+      <p class="hint">الدفع الجزئي مقبول: الفلوس بتتحسب على أقدم قسط فاضل. أقصى حاجة ${U.money(fines.length ? total : left)} — مفيش دفع أكبر من اللي عليه.</p>
       <div class="formfoot">
         <button class="btn btn-primary" type="submit">سجّل الدفعة</button>
         <button class="btn btn-ghost" type="button" data-act="closeSheet">إلغاء</button>
@@ -1100,8 +1100,10 @@ const V = (() => {
     const months = Array.from(new Set(list.map((e) => String(e.date || '').slice(0, 7)))).filter(Boolean).sort().reverse();
     const key = S.friendMonth || (months[0] || 'all');
     const shown = key === 'all' ? list : list.filter((e) => String(e.date || '').startsWith(key));
-    const out = shown.filter((e) => Reports.kindOf(e) !== 'income').reduce((s2, e) => s2 + (Number(e.amount) || 0), 0);
+    /* المصاريف مصاريف بس، والدخل دخل بس، والنقل لوحده — مش بيتحسب في الاتنين */
+    const out = shown.filter((e) => Reports.kindOf(e) === 'expense').reduce((s2, e) => s2 + (Number(e.amount) || 0), 0);
     const income = shown.filter((e) => Reports.kindOf(e) === 'income').reduce((s2, e) => s2 + (Number(e.amount) || 0), 0);
+    const moved = shown.filter((e) => Reports.kindOf(e) === 'transfer').reduce((s2, e) => s2 + (Number(e.amount) || 0), 0);
     return `<div class="friendbar">
         <button class="btn btn-sm" type="button" data-act="backFriends">كل الأصدقاء</button>
         <span class="friendbadge">قراءة بس</span>
@@ -1113,6 +1115,7 @@ const V = (() => {
           <div class="sum-cell"><span>المصاريف</span><b class="num mv-out" dir="ltr">${moneyNum(out)}</b></div>
           <div class="sum-cell"><span>الدخل</span><b class="num mv-in" dir="ltr">${moneyNum(income)}</b></div>
         </div>
+        ${moved > 0 ? `<p class="tiny" style="margin-top:8px">فيه ${U.money(moved)} نقل بين محافظه، مش محسوب في المصاريف ولا في الدخل.</p>` : ''}
       </section>
       <div class="section" style="margin-top:12px">
         <div class="chips" style="flex-wrap:wrap">

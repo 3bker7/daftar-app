@@ -17,10 +17,15 @@ const Categories = (() => {
     return 'expense';
   };
 
-  const kindLabel = (kind) => {
-    const k = KINDS.filter((x) => x.id === kind)[0];
-    return k ? k.label : KINDS[0].label;
+  /* النقل بين المحافظ مش دخل ومش مصروف، وليه اسمه لوحده في أي مكان بيتكتب فيه
+     النوع (تصدير CSV، تفاصيل السجل). القوائم اللي بيختار منها في الشيت لسه
+     الاتنين بس، لأن النقل بيتعمل من شاشة النقل. */
+  const KIND_LABEL = {
+    expense: 'هيخرج من محفظتي',
+    income: 'هيدخل محفظتي',
+    transfer: 'نقل بين محافظي'
   };
+  const kindLabel = (kind) => KIND_LABEL[kind] || KINDS[0].label;
 
   /* For matching a category to a folder name he already made:
      drop the hamza shapes, treat ة as ه, ى as ي, and ignore a leading ال. */

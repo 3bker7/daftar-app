@@ -552,6 +552,14 @@ async function saveEntry(form) {
       opId: base.opId || (ctx.pre && ctx.pre.opId) || U.uid()
     };
     if (!base.id && S.entries.some((x) => x.opId && x.opId === entry.opId)) return;
+    /* عدد الأقساط لازم رقم صحيح أكبر من صفر قبل أي كتابة */
+    if (!base.id && entry.planId) {
+      const nCheck = Number(ctx.payCount == null ? 1 : ctx.payCount);
+      if (!isFinite(nCheck) || Math.round(nCheck) !== nCheck || nCheck < 1) {
+        toast('عدد الأقساط لازم يكون رقم صحيح أكبر من صفر');
+        return;
+      }
+    }
     closeSheet();
     const okEntry = await DB.put('entries', entry);
     if (okEntry === false) { toast('مقدرتش أحفظ الدفعة، مجاش حاجة. جرّب تاني'); await load(); render(); return; }
@@ -559,8 +567,10 @@ async function saveEntry(form) {
       const plan = S.plans.find((x) => x.id === entry.planId);
       if (plan) {
         const before = JSON.parse(JSON.stringify(plan));
-        const n = Math.max(1, Number(ctx.payCount) || 1);
-        const okPlan = await DB.put('plans', Plans.pay(plan, n, entry.id));
+        const n = Number(ctx.payCount == null ? 1 : ctx.payCount);
+        let paidPlan = null;
+        try { paidPlan = Plans.pay(plan, n, entry.id); } catch (e) { paidPlan = null; }
+        const okPlan = paidPlan ? await DB.put('plans', paidPlan) : false;
         if (okPlan === false) {
           /* the payment and the plan move together or not at all */
           await DB.del('entries', entry.id);
@@ -937,14 +947,29 @@ async function saveCompanyPayment(form) {
   const fineIds = Array.from(form.querySelectorAll('.fine-check')).filter((i) => i.checked).map((i) => i.value);
   const fined = fineIds.length ? Company.withFines(p, fineIds, at) : { plan: p, added: [], skipped: [] };
   const fineSum = Math.round(fined.added.reduce((n, f) => n + (Number(f.amount) || 0), 0) * 100) / 100;
-  const next = Company.pay(fined.plan, amount, at);
+  /* سقف الدفع: اللي عليه بالظبط. الفلوس الزيادة مالهاش مكان في الأقساط، وكانت
+     بتتكتب في الرسالة كأنها اتسجلت وهي مش مسجلة. بنرفضها ونقول الرقم الصح. */
+  const owed = Company.leftTotal(fined.plan);
+  if (amount > owed + 0.005) {
+    toast(`المبلغ أكبر من اللي عليه. عليه ${U.money(owed)} بس، فمش هسجل ${U.money(amount)}`);
+    const box = form.querySelector('#cy-amount');
+    if (box) { box.value = String(owed); box.focus(); }
+    return;
+  }
+  const paid = Company.payInfo(fined.plan, amount, at);
+  if (paid.leftover > 0.005) {
+    toast(`فضل ${U.money(paid.leftover)} مالهم مكان في الأقساط، فمفيش حاجة اتسجلت`);
+    return;
+  }
+  const next = paid.plan;
   if (await DB.put('companyPlans', next) === false) { toast('مقدرتش أسجل الدفعة، جرّب تاني'); return; }
   closeSheet();
   await load();
   render();
+  const shown = paid.applied;
   toast(fineSum > 0
-    ? `اتسجلت دفعة ${U.money(amount)}، ومعاها غرامة ${U.money(fineSum)}`
-    : `اتسجلت دفعة ${U.money(amount)}`);
+    ? `اتسجلت دفعة ${U.money(shown)}، ومعاها غرامة ${U.money(fineSum)}`
+    : `اتسجلت دفعة ${U.money(shown)}`);
 }
 
 /* ---------- stock ---------- */

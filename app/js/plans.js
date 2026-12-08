@@ -141,10 +141,14 @@ const Plans = (() => {
 
   /* Paying n dues marks exactly n of them, oldest first. Nothing is skipped. */
   const pay = (p, n, entryId, today) => {
+    /* عدد الأقساط لازم يكون رقم صحيح أكبر من صفر: ١٫٥ و٠ كانوا بيتحولوا لقسط أو
+       قسطين من غير ما حد يقصد */
+    const n0 = Number(n);
+    if (!isFinite(n0) || Math.round(n0) !== n0 || n0 < 1) throw new Error('count');
     const src = migrate(p);
     const plan = Object.assign({}, src, { dues: (src.dues || []).map((d) => Object.assign({}, d)) });
     const t = today || U.todayISO();
-    let left = Math.max(1, Number(n) || 1);
+    let left = n0;
     plan.dues.forEach((d) => {
       if (left > 0 && d.status !== 'paid') {
         d.status = 'paid';
