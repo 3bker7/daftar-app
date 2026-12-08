@@ -486,7 +486,8 @@ function entryFormHTML(pre, entry) {
 }
 
 function openEntryForm(pre = {}, entry = null) {
-  sheetCtx = { kind: 'entry', pre, entry, opId: U.uid() };
+  /* payCount بييجي من «بتدفع كام قسط؟» وبيتنقل مع الفورم، وإلا كان بيرجع ١ دايمًا */
+  sheetCtx = { kind: 'entry', pre, entry, opId: U.uid(), payCount: pre && pre.payCount != null ? pre.payCount : null };
   draftPhotos = entry ? (entry.photos || []).slice() : [];
   draftDocs = entry ? (entry.docs || []).map((d) => ({ ...d })) : [];
   openSheet(entry ? 'تعديل الحركة' : (pre.planId ? 'تسجيل القسط' : 'حركة جديدة'), entryFormHTML(pre, entry), 'محفظتي');
@@ -556,12 +557,45 @@ async function saveEntry(form) {
       opId: base.opId || (ctx.pre && ctx.pre.opId) || U.uid()
     };
     if (!base.id && S.entries.some((x) => x.opId && x.opId === entry.opId)) return;
-    /* عدد الأقساط لازم رقم صحيح أكبر من صفر قبل أي كتابة */
+    /* الدفع على قسط: المبلغ لازم يساوي الأقساط اللي هتتعلّم مدفوعة بالظبط.
+       قبل كده ٥٠٠ على قسط ١٢٠٠ كان بيسجل ٥٠٠ ويعلّم القسط كله مدفوع، والفاضل يختفي،
+       و٥٠٠٠ كان بيتسجل زيادة من غير حساب. والعدد اللي اختاره من «بتدفع كام قسط؟»
+       كان بيضيع في الطريق، فبقى بيتنقل مع الفورم وبيتحاسب عليه. */
+    let payN = 0;
     if (!base.id && entry.planId) {
-      const nCheck = Number(ctx.payCount == null ? 1 : ctx.payCount);
-      if (!isFinite(nCheck) || Math.round(nCheck) !== nCheck || nCheck < 1) {
+      const plan = S.plans.find((x) => x.id === entry.planId);
+      const due = plan ? Number(plan.amount) || 0 : 0;
+      const chosenRaw = ctx.payCount != null ? ctx.payCount : (ctx.pre ? ctx.pre.payCount : null);
+      const chosen = chosenRaw == null || chosenRaw === '' ? null : Number(chosenRaw);
+      if (chosen != null && (!isFinite(chosen) || Math.round(chosen) !== chosen || chosen < 1)) {
         toast('عدد الأقساط لازم يكون رقم صحيح أكبر من صفر');
         return;
+      }
+      const amt = entry.amount == null ? null : Number(entry.amount);
+      const left = plan ? Plans.unpaid(plan).length : 0;
+      const cents = (v) => Math.round(Number(v) * 100);
+      const nWord = (n) => (n === 1 ? 'قسط واحد' : (n === 2 ? 'قسطين' : n + ' أقساط'));
+      if (!(due > 0)) {
+        payN = chosen == null ? 1 : chosen;
+      } else if (amt == null || !(amt > 0)) {
+        toast('اكتب المبلغ. القسط ' + U.money(due));
+        return;
+      } else if (chosen != null) {
+        if (cents(amt) !== cents(due * chosen)) {
+          toast('القسط ' + U.money(due) + '. ' + nWord(chosen) + ' = ' + U.money(due * chosen) + '، اكتب ' + U.money(due * chosen) + ' بالظبط');
+          return;
+        }
+        if (plan && chosen > left) { toast(left ? ('فاضل ' + nWord(left) + ' بس') : 'القسط ده خلص، مفيش أقساط فاضلة'); return; }
+        payN = chosen;
+      } else {
+        const k = amt / due;
+        const rk = Math.round(k);
+        if (!(rk >= 1) || Math.abs(k - rk) > 0.000001) {
+          toast('القسط ' + U.money(due) + '. المبلغ لازم يكون القسط أو مضاعفه، مش ' + U.money(amt));
+          return;
+        }
+        if (plan && rk > left) { toast(left ? ('فاضل ' + nWord(left) + ' بس، واللي كتبته يساوي ' + nWord(rk)) : 'القسط ده خلص، مفيش أقساط فاضلة'); return; }
+        payN = rk;
       }
     }
     closeSheet();
@@ -571,7 +605,7 @@ async function saveEntry(form) {
       const plan = S.plans.find((x) => x.id === entry.planId);
       if (plan) {
         const before = JSON.parse(JSON.stringify(plan));
-        const n = Number(ctx.payCount == null ? 1 : ctx.payCount);
+        const n = payN > 0 ? payN : 1;
         let paidPlan = null;
         try { paidPlan = Plans.pay(plan, n, entry.id); } catch (e) { paidPlan = null; }
         const okPlan = paidPlan ? await DB.put('plans', paidPlan) : false;
