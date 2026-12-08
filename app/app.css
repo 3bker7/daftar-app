@@ -661,7 +661,13 @@ textarea.input { min-height: 74px; resize: vertical; }
 .went-amt { font-weight: 600; }
 .went-share { width: 46px; text-align: end; color: var(--ink-2); font-size: calc(13.5px * var(--fs)); }
 .next-amount small { font-size: calc(13px * var(--fs)); font-weight: 500; color: var(--ink-2); }
-.newbar { position: sticky; bottom: 8px; margin: 18px 0 4px; }
+.newbar {
+  /* الشريط تحت بيغطي الزرار: ٨ بكسل مش كفاية. الارتفاع بيتبني من ارتفاع الشريط
+     الحقيقي (--nav-h بيتحدث من جافاسكريبت) + المساحة الآمنة + ٨ */
+  position: sticky;
+  bottom: calc(var(--nav-h) + 8px + env(safe-area-inset-bottom, 0px));
+  margin: 18px 0 4px;
+}
 
 /* ---------------- account and sharing ---------------- */
 .avatar {
@@ -742,7 +748,15 @@ textarea.input { min-height: 74px; resize: vertical; }
 .drawer-item.on .drawer-name { font-weight: 800; }
 .drawer-note { font-size: calc(12px * var(--fs)); color: var(--ink-2); line-height: 1.5; }
 .drawer-count { font-size: calc(13px * var(--fs)); color: var(--ink-2); }
-.drawer-foot { padding: 10px 8px 2px; font-size: calc(12px * var(--fs)); color: var(--ink-2); border-top: 1px solid var(--hair); }
+.drawer-foot {
+  /* بأكبر خط السطر الأخير كان بيتقطع: مساحة أكبر ومن غير ما يلتصق بالحرف */
+  padding: 12px 10px calc(14px + env(safe-area-inset-bottom, 0px));
+  font-size: calc(12px * var(--fs));
+  line-height: 1.5;
+  color: var(--ink-2);
+  border-top: 1px solid var(--hair);
+  flex: none;
+}
 body.drawer-open { overflow: hidden; }
 .brandmark { background: none; border: 0; padding: 0; color: var(--ink); display: grid; place-items: center; }
 

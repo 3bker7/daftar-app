@@ -522,7 +522,7 @@ const V = (() => {
     const pct = p.total ? Math.min(100, Math.round((paid / p.total) * 100)) : 0;
     return `<div class="card" style="padding:14px 15px;margin-top:10px">
       <div class="row-body">
-        <span class="row-title">${U.money(p.total)} على ${p.months} شهر${p.downPayment ? ' · مقدم ' + U.moneyNum(p.downPayment) : ''}</span>
+        <span class="row-title">${U.money(p.total)} على ${p.months || p.count || '—'} شهر${p.downPayment ? ' · مقدم ' + U.moneyNum(p.downPayment) : ''}</span>
         <span class="row-sub">${paid ? 'دفع ' + U.moneyNum(paid) : 'لسه مدفعش'} · فاضل ${U.moneyNum(left)}${nd ? ' · الجاي ' + U.fmtShort(nd) : ''}</span>
       </div>
       <div class="progress" style="margin-top:10px"><i style="width:${pct}%"></i></div>
