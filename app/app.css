@@ -115,6 +115,49 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .view { padding-top: 18px; }
 
 /* ---------- shared blocks ---------- */
+.foldergrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+/* كروت الفولدرات ماكانش لها تنسيق خالص: كانت أزرار فوق بعض والكتابة على الكتابة */
+.folder-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  text-align: right;
+  padding: 13px 14px;
+  background: var(--card);
+  border: 1px solid var(--hair);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  min-width: 0;
+}
+.folder-card:active { transform: scale(0.99); }
+.folder-icon { color: var(--ink-2); display: flex; }
+.folder-name {
+  font-weight: 600;
+  font-size: calc(14.5px * var(--fs));
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.folder-meta { font-size: calc(12px * var(--fs)); color: var(--ink-2); line-height: 1.35; }
+.folder-budget {
+  font-size: calc(11.5px * var(--fs));
+  color: var(--ink-2);
+  background: var(--paper-2, #f3eee8);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+.folder-budget.over { color: var(--red); }
+
 .card {
   background: var(--card);
   border: 1px solid var(--hair);

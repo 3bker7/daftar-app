@@ -1388,7 +1388,14 @@ const V = (() => {
           <div class="plan-name">${esc(p.title)}${sum.kind !== 'installment' ? ` <span class="tiny">· ${esc(sum.kindText)}</span>` : ''}</div>
           <div class="plan-meta">${repeatText}${p.count ? ' · ' + paid + ' من ' + p.count : paid ? (paid === 1 ? ' · دفعته مرة' : paid === 2 ? ' · دفعته مرتين' : ' · دفعته ' + paid + ' مرات') : ''}${late ? ' · ' + esc(sum.statusText) : ''}</div>
         </div>
-        <div class="plan-amt num">${money(p.amount)}</div>
+        <div class="plan-amt num">${money(p.amount)}${
+          (function () {
+            /* القسط اللي اتدفع جزء منه: الفاضل بيتكتب تحته، مش مبلغ القسط كامل */
+            const first = Plans.unpaid(p)[0];
+            if (!first) return '';
+            const left = Plans.dueLeft(p, first);
+            return left > 0.005 && left < Number(p.amount) - 0.005 ? `<span class="tiny" style="display:block;font-weight:400">فاضل ${money(left)}</span>` : '';
+          })()}</div>
       </div>
       ${prog != null ? `<div class="progress"><i style="width:${prog}%"></i></div>` : ''}
       <div class="plan-due">

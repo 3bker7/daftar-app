@@ -95,6 +95,8 @@ const Plans = (() => {
       d.status = 'paid';
       d.paidAt = old.paidAt;
       d.entryId = old.entryId;
+      /* المدفوع من القسط بيفضل معاه: تعديل المبلغ كان بيمسح اللي اتدفع */
+      if (old.paidSoFar != null) d.paidSoFar = Number(old.paidSoFar) || 0;
     });
     /* a payment whose due is no longer in the schedule is still money he paid:
        it stays as a paid row so the record is never silently dropped */
@@ -150,6 +152,41 @@ const Plans = (() => {
     plan.nextDue = nextDue(plan);
     plan.updatedAt = new Date().toISOString();
     return { plan, left };
+  };
+
+  /* إعادة بناء المدفوع من الحركات نفسها: لو حركة اتمسحت أو اتعدلت، الأقساط بتتحسب
+     من جديد على الحركات اللي فاضلة، فمفيش أثر لدفعة اتشالت. */
+  const recompute = (p, entries, today) => {
+    const src = migrate(p);
+    const t = today || U.todayISO();
+    const plan = Object.assign({}, src, {
+      dues: (src.dues || []).map((d) => Object.assign({}, d, { status: 'due', paidAt: null, entryId: null, paidSoFar: 0 }))
+    });
+    const list = (entries || []).slice().sort((a, b) => {
+      const ka = String(a.date || '') + String(a.createdAt || '');
+      const kb = String(b.date || '') + String(b.createdAt || '');
+      return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
+    list.forEach((e) => {
+      let left = Math.round((Number(e.amount) || 0) * 100) / 100;
+      if (!(left > 0)) return;
+      (plan.dues || []).forEach((d) => {
+        if (left <= 0.005) return;
+        if (d.status === 'paid') return;
+        const need = Math.max(0, dueLeft(plan, d));
+        if (need <= 0.005) { d.status = 'paid'; return; }
+        const take = Math.min(need, left);
+        d.paidSoFar = Math.round((duePaid(d) + take) * 100) / 100;
+        left = Math.round((left - take) * 100) / 100;
+        if (dueLeft(plan, d) <= 0.005) { d.status = 'paid'; d.paidAt = String(e.date || t); d.entryId = e.id || null; }
+      });
+    });
+    plan.paidCount = paidCount(plan);
+    if (plan.count && plan.paidCount >= Number(plan.count)) plan.active = false;
+    if (!unpaid(plan).length) plan.active = false;
+    plan.nextDue = nextDue(plan) || plan.start;
+    plan.updatedAt = new Date().toISOString();
+    return plan;
   };
 
   /* A debt ends on a date; after it there is a grace window, and a penalty after that. */
@@ -237,5 +274,5 @@ const Plans = (() => {
     };
   };
 
-  return { KINDS, step, back, build, reshape, sameShape, migrate, unpaid, paidList, paidCount, nextDue, late, graceEnd, daysToGraceEnd, status, pay, offer, summary, dueAmount, duePaid, dueLeft, totalLeft, apply };
+  return { KINDS, step, back, build, reshape, sameShape, migrate, unpaid, paidList, paidCount, nextDue, late, graceEnd, daysToGraceEnd, status, pay, offer, summary, dueAmount, duePaid, dueLeft, totalLeft, apply, recompute };
 })();

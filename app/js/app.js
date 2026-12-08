@@ -1300,14 +1300,22 @@ async function doExport() {
     folders: S.folders, plans: S.plans,
     customers: Company.state.customers, companyPlans: Company.state.plans,
     items: Stock.state.items, stockMoves: Stock.state.moves, returns: Stock.state.returns, priceHistory: Stock.state.prices,
+    /* إعداداته كلها بتروح مع النسخة: الراتب والدورات والخط والتذكير ووضع التخزين.
+       من غيرها الاسترجاع بيرجّع البيانات وبيسيب الإعدادات على الصفر. */
+    meta: await (async () => {
+      try { return (await DB.getAll('meta')) || []; } catch (e) { return []; }
+    })(),
     entries: []
   };
   let unreadable = 0;
+  let missingPhotos = 0;
   for (const e of S.entries) {
     const photos = [];
     for (const pid of e.photos || []) {
       const b64 = await Photos.toBase64(pid);
+      /* صورة مكتوب رقمها ومش موجودة: بنعدها، والنسخة بتترفض بدل ما تتكتب ناقصة */
       if (b64) photos.push({ id: pid, dataUrl: 'data:image/jpeg;base64,' + b64 });
+      else if (!(e.missingPhotos || []).includes(pid)) missingPhotos++;
     }
     /* the documents travel with their own bytes, not just their names */
     const docs = [];
@@ -1320,6 +1328,10 @@ async function doExport() {
       docs.push({ id: d.id, name: d.name, ext: d.ext, size: d.size, data });
     }
     out.entries.push({ ...e, photosData: photos, docsData: docs });
+  }
+  if (missingPhotos) {
+    toast(`مش هعمل نسخة ناقصة: ${missingPhotos} صورة مش موجودة على الموبايل. امسح الصورة من السجل أو رجّعها، وجرّب تاني.`);
+    return;
   }
   if (unreadable) {
     toast(Native
@@ -1382,6 +1394,11 @@ async function doImportText(text) {
   const newMoves = (data.stockMoves || []).filter((m) => m && m.id && !Stock.state.moves.some((x) => x.id === m.id));
   const newReturns = (data.returns || []).filter((r) => r && r.id && !Stock.state.returns.some((x) => x.id === r.id));
   const newPrices = (data.priceHistory || []).filter((p) => p && p.id && !Stock.state.prices.some((x) => x.id === p.id));
+  /* إعداداته اللي جوه النسخة: الراتب والدورات والخط والتذكير. مابنكتبش تاريخ آخر نسخة
+     ولا وضع التخزين، دول بتوع الجهاز ده. */
+  const KEEP_LOCAL_META = ['lastBackup', 'storageMode'];
+  const newMeta = (Array.isArray(data.meta) ? data.meta : [])
+    .filter((m) => m && typeof m.k === 'string' && !KEEP_LOCAL_META.includes(m.k));
 
   /* stage 1: the files. Nothing in the database is touched until every one is in. */
   const madePhotos = [];
@@ -1443,6 +1460,7 @@ async function doImportText(text) {
     for (const ph of newPrices) { if (await DB.put('priceHistory', ph) === false) throw new Error('save'); made.push(['priceHistory', ph.id]); }
     for (const p of newPlans) { if (await DB.put('plans', p) === false) throw new Error('save'); made.push(['plans', p.id]); }
     for (const r of rows) { if (await DB.put('entries', r) === false) throw new Error('save'); made.push(['entries', r.id]); }
+    for (const m of newMeta) { if (await DB.put('meta', m) === false) throw new Error('save'); }
   } catch (err) {
     failed = true;
   }
@@ -1730,15 +1748,10 @@ const clickAction = async (ev) => {
           if (e.planId) {
             const plan = S.plans.find((x) => x.id === e.planId);
             if (plan) {
-              const src = Plans.migrate(plan);
-              const wasComplete = Plans.unpaid(src).length === 0 || (Number(src.count) ? Plans.paidCount(src) >= Number(src.count) : false);
-              const dues = (src.dues || []).map((d) => (d.entryId === e.id
-                ? Object.assign({}, d, { status: 'due', paidAt: null, entryId: null })
-                : Object.assign({}, d)));
-              const next = Object.assign({}, src, { dues, updatedAt: new Date().toISOString() });
-              next.paidCount = Plans.paidCount(next);
-              next.nextDue = Plans.nextDue(next) || next.start;
-              if (wasComplete) next.active = true;
+              /* المدفوع بيتحسب من الحركات اللي فاضلة، فالدفعة اللي اتمسحت مابتسيبش أثرها */
+              const rest = (S.entries || []).filter((x) => x.id !== e.id && x.planId === e.planId);
+              const next = Plans.recompute(plan, rest);
+              if (next.active === false && Plans.unpaid(next).length) next.active = true;
               if (await DB.put('plans', next) === false) toast('الحركة اتمسحت، بس القسط لسه زي ما هو. جرّب تاني');
             }
           }
