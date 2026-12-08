@@ -2253,6 +2253,8 @@ window.daftarScan = (b64) => {
   Scan.decode(b64).then((text) => handleScanned(text)).catch(() => { toast('مش قادر أقرا الباركود، قرّبه وجرّب تاني'); });
 };
 window.daftarSaveFailed = () => { toast('مقدرتش أحفظ التغيير. جرّب تاني'); };
+/* لو أندرويد أعاد بناء الشاشة وهو لسه بيختار صورة، الاختيار بيضيع: بنقوله بدل ما يستنى */
+window.daftarPickLost = () => { toast('الاختيار اتقطع، جرّب تختار الصورة تاني'); };
 window.daftarResume = () => { refreshPerm(); if (typeof render === 'function' && S.tab === 'home') render(); };
 
 /* ---------- boot ---------- */
