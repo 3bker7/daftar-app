@@ -245,8 +245,8 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 }
 .row:last-child { border-bottom: 0; }
 .row-body { flex: 1; min-width: 0; }
-.row-title { display: block; font-size: 14.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row-sub { display: block; font-size: 12.5px; color: var(--ink-2); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-title { display: block; font-size: 14.5px; font-weight: 600; overflow-wrap: anywhere; }
+.row-sub { display: block; font-size: 12.5px; color: var(--ink-2); margin-top: 1px; overflow-wrap: anywhere; }
 .row-end { text-align: end; flex: none; }
 .row-amount { font-size: 14.5px; font-weight: 600; }
 .row-date { font-size: 12px; color: var(--ink-3); margin-top: 1px; }
@@ -470,7 +470,7 @@ textarea.input { min-height: 74px; resize: vertical; }
   display: flex; align-items: stretch; justify-content: space-between; gap: 2px;
   max-width: 560px; margin: 0 auto;
   box-sizing: border-box;
-  min-height: var(--nav-h);
+  min-height: 56px;
   padding: 6px 6px calc(8px + env(safe-area-inset-bottom, 0px));
   background: var(--card);
   border-top: 1px solid var(--hair);
@@ -483,7 +483,7 @@ textarea.input { min-height: 74px; resize: vertical; }
   padding: 4px 1px 0;
 }
 .tab svg { width: 21px; height: 21px; flex: none; }
-.tab span { max-width: 100%; white-space: nowrap; }
+.tab span { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: center; line-height: 1.15; }
 .tab.on { color: var(--ink); }
 .tabbar.many .tab { font-size: 9.5px; gap: 2px; }
 .tabbar.many .tab svg { width: 19px; height: 19px; }
@@ -503,7 +503,8 @@ textarea.input { min-height: 74px; resize: vertical; }
   position: fixed; z-index: 60;
   bottom: calc(var(--nav-h) + 20px + env(safe-area-inset-bottom));
   inset-inline: 0; margin: 0 auto;
-  width: fit-content; max-width: 84vw;
+  width: fit-content; max-width: calc(100vw - 32px);
+  white-space: normal; overflow-wrap: anywhere; text-align: center; line-height: 1.35;
   background: var(--ink); color: #fff;
   padding: 10px 16px; border-radius: 12px;
   font-size: 13px; font-weight: 600;
@@ -737,7 +738,7 @@ textarea.input { min-height: 74px; resize: vertical; }
 .drawer-ico svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .drawer-item.on .drawer-ico { color: var(--ink); }
 .drawer-body { flex: 1; display: flex; flex-direction: column; gap: 2px; }
-.drawer-name { font-size: 15.5px; font-weight: 600; }
+.drawer-name { font-size: 15.5px; font-weight: 600; overflow-wrap: anywhere; }
 .drawer-item.on .drawer-name { font-weight: 800; }
 .drawer-note { font-size: 12px; color: var(--ink-2); line-height: 1.5; }
 .drawer-count { font-size: 13px; color: var(--ink-2); }
@@ -755,7 +756,7 @@ body.drawer-open { overflow: hidden; }
 .world-top { display: flex; align-items: center; gap: 8px; }
 .world-ico { width: 20px; height: 20px; color: var(--ink-2); flex: none; }
 .world-ico svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.world-name { font-size: 14px; font-weight: 600; }
+.world-name { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .world-big { font-size: 22px; font-weight: 800; letter-spacing: -.01em; }
 .world-big small { font-size: 12px; font-weight: 500; color: var(--ink-2); margin-inline-start: 5px; }
 .world-line { font-size: 12.5px; color: var(--ink-2); }

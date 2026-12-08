@@ -183,11 +183,53 @@ function render(opts = {}) {
     moreBtn.classList.toggle('on', slots.more.indexOf(S.tab) > -1);
   }
   Photos.hydrate();
+  syncNavHeight();
+  /* الخط ممكن يخلص تحميله بعد الرسم، فبنعيد القياس مرتين بعد الرسم */
+  clearTimeout(navTimer1); clearTimeout(navTimer2);
+  navTimer1 = setTimeout(syncNavHeight, 80);
+  navTimer2 = setTimeout(syncNavHeight, 400);
   if (opts.focusSearch) {
     const q = $('#q');
     if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
   }
   window.scrollTo({ top: 0 });
+}
+
+/* ارتفاع الشريط بيتقاس من الشريط نفسه، مش رقم ثابت. لما الخط يكبر (زوم الموبايل)
+   الشريط بيطول، ومساحة آخر الصفحة والتنبيه لازم يتبعوه، وإلا آخر كارت والتنبيه
+   يعدّوا تحته. */
+let navMeasuring = false;
+let navObserver = null;
+let navTimer1 = 0;
+let navTimer2 = 0;
+
+function syncNavHeight() {
+  const bar = document.querySelector('.tabbar');
+  if (!bar) return;
+  navMeasuring = true;
+  /* الشريط بياخد ارتفاعه من محتواه (مش من --nav-h)، فبنقيسه ونحط المقاس للمساحة
+     والتنبيه. الخط الكبير بيتعمل بـ zoom على body، فالمقاس بيرجع مضروب في الزوم،
+     والـ --nav-h بيتحسب جوه نفس الزوم، فبنقسم على الزوم عشان مايتضاعفش. */
+  const root = document.documentElement;
+  const z = Number(S.fontScale) || 1;
+  const h = Math.round(bar.getBoundingClientRect().height / (z || 1));
+  const val = (h > 0 ? h : 66) + 'px';
+  root.style.setProperty('--nav-h', val);
+  navMeasuring = false;
+  observeNav();
+}
+
+/* الشريط بيتغير طوله لوحده (لافتة بتلف، أقسام بتزيد)، فبنراقبه ونعيد القياس */
+function observeNav() {
+  const bar = document.querySelector('.tabbar');
+  if (!bar || navObserver || typeof ResizeObserver === 'undefined') return;
+  navObserver = new ResizeObserver(() => { if (!navMeasuring) syncNavHeight(); });
+  navObserver.observe(bar);
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('resize', syncNavHeight);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(syncNavHeight).catch(() => {});
+  observeNav();
 }
 
 /* ---------- القائمة الجانبية ---------- */
@@ -1121,38 +1163,41 @@ async function stockImport(kind) {
   input.click();
 }
 
-/* بصمة الملف: نفس الملف لو اتحاول يستورده تاني بيترفض، لأن استيراده مرتين
-   بيضاعف الحركة. البصمة من محتوى الملف نفسه، مش من اسمه. */
-function fileStamp(data) {
-  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data || []);
+/* بصمة الاستيراد: من الصفوف اللي اتقرت، مش من بايتات الملف. لو نفس الملف اتحفظ
+   تاني من Excel من غير أي تغيير، البايتات بتختلف (وقت الحفظ، ترتيب داخلي) لكن
+   الصفوف زي ما هي، فالبصمة لازم تفضل زي ما هي وترفض الاستيراد التاني. */
+function contentStamp(kind, rows) {
+  const text = String(kind || '') + '|' + (rows || []).map((r) => (r || []).map((c) => (c == null ? '' : String(c))).join('\u0001')).join('\u0002');
   let a = 2166136261;
   let b = 5381;
-  for (let i = 0; i < bytes.length; i++) {
-    a = Math.imul(a ^ bytes[i], 16777619) >>> 0;
-    b = ((b * 33) + bytes[i]) >>> 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    a = Math.imul(a ^ (ch & 0xff), 16777619) >>> 0;
+    a = Math.imul(a ^ (ch >> 8), 16777619) >>> 0;
+    b = ((b * 33) + ch) >>> 0;
   }
-  return ('0000000' + a.toString(16)).slice(-8) + ('0000000' + b.toString(16)).slice(-8) + '-' + bytes.length;
+  return ('0000000' + a.toString(16)).slice(-8) + ('0000000' + b.toString(16)).slice(-8) + '-' + (rows || []).length;
 }
 
 async function runStockImport(data) {
   let res;
-  const stamp = fileStamp(data);
+  let stamp = '';
   try {
-    const seen = await DB.get('imports', stamp);
+    const book = Xlsx.readBook(data);
+    const picked = Stock.pickSheet(stockSheetKind, book);
+    stamp = contentStamp(stockSheetKind, picked.rows);
+    let seen = null;
+    try { seen = await DB.get('imports', stamp); } catch (e) { seen = null; }
     if (seen) {
       openSheet('استيراد ' + (Stock.KIND_LABEL[stockSheetKind] || ''), `<div class="section">
         <div class="card" style="padding:16px">
           <h2 style="font-size:16px;font-weight:600;color:#a4341f">الملف ده اتستورد قبل كده</h2>
           <p class="tiny" style="margin-top:6px">اتستورد في ${U.esc(U.fmtDate(String(seen.at || '').slice(0, 10)))} · ${U.moneyNum(seen.rows || 0)} صف · ${U.esc(Stock.KIND_LABEL[seen.kind] || '')}</p>
-          <p class="hint" style="margin-top:8px">عشان المخزن مايتضاعفش، مش هستورده تاني. لو عدّلت الملف، احفظه تاني واستورده — النسخة المعدّلة بتبقى ملف تاني.</p>
+          <p class="hint" style="margin-top:8px">نفس الصفوف بالظبط، حتى لو الملف اتحفظ تاني من غير تغيير. عشان المخزن مايتضاعفش، مش هستورده تاني. لو عدّلت صف، احفظه واستورده — النسخة المعدّلة بتبقى ملف تاني.</p>
         </div>
       </div>`, 'المخزن');
       return;
     }
-  } catch (e) { /* لو المخزن مش متاح، نكمل عادي */ }
-  try {
-    const book = Xlsx.readBook(data);
-    const picked = Stock.pickSheet(stockSheetKind, book);
     res = await Stock.importRows(stockSheetKind, picked.rows);
     if (picked.note) res.note = picked.note;
     else if (picked.sheet) res.sheet = picked.sheet;
@@ -2182,6 +2227,7 @@ window.daftarResume = () => { refreshPerm(); if (typeof render === 'function' &&
 (async function boot() {
   await load();
   render();
+  observeNav();
   takeShared();
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
