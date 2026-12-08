@@ -1846,7 +1846,7 @@ const clickAction = async (ev) => {
     case 'sharePhoto': if (!hasNative('shareProof')) { needApp(); break; } { const b = await Photos.toBase64(id); try { Native.shareProof(b, ''); } catch (e) { needApp(); } } break;
     case 'dailyToggle': if (!hasNative('scheduleReminders')) { needApp(); break; } S.daily.on = !(S.daily.on !== false); await DB.put('meta', { k: 'daily', v: S.daily }); await load(); render(); toast(S.daily.on ? 'التذكير اليومي اشتغل' : 'التذكير اليومي اتقفل'); break;
     case 'fixNotif': if (!hasNative('openNotificationSettings')) { needApp(); break; } try { Native.openNotificationSettings(); } catch (e) { needApp(); } break;
-    case 'fixExact': if (!hasNative('askExactAlarms')) { needApp(); break; } try { Native.askExactAlarms(); } catch (e) { needApp(); } break;
+    case 'fixExact': if (!hasNative('openExactAlarmSettings')) { needApp(); break; } try { Native.openExactAlarmSettings(); } catch (e) { needApp(); } break;
     case 'openAccount': {
       await Sharing.load();
       const ok = Sharing.copyText(Sharing.store.id);
@@ -2255,7 +2255,7 @@ window.daftarScan = (b64) => {
 window.daftarSaveFailed = () => { toast('مقدرتش أحفظ التغيير. جرّب تاني'); };
 /* لو أندرويد أعاد بناء الشاشة وهو لسه بيختار صورة، الاختيار بيضيع: بنقوله بدل ما يستنى */
 window.daftarPickLost = () => { toast('الاختيار اتقطع، جرّب تختار الصورة تاني'); };
-window.daftarResume = () => { refreshPerm(); if (typeof render === 'function' && S.tab === 'home') render(); };
+window.daftarResume = () => { refreshPerm(); if (typeof render === 'function' && (S.tab === 'home' || S.tab === 'settings')) render(); };
 
 /* ---------- boot ---------- */
 (async function boot() {

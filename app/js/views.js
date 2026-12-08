@@ -1530,8 +1530,13 @@ const V = (() => {
       <div class="setting">
         <h3>التنبيهات</h3>
         ${Native
-          ? `<p>Ingobia بينبهك قبل ميعاد كل قسط، حتى والتطبيق مقفول. لو التنبيهات مش بتوصلك، افتح إعدادات الموبايل واسمح لـ Ingobia بالإشعارات، وشيله من توفير البطارية.</p>
-             <button class="btn btn-sm btn-quiet" type="button" data-act="allowAlarms">${icon.bell} اسمح بالتنبيهات</button>`
+          ? `<p>Ingobia بينبهك قبل ميعاد كل قسط، حتى والتطبيق مقفول. عشان التنبيه يجي في وقته، لازم يكون مسموح للتطبيق يبعت إشعارات، ولازم أندرويد يسمح بالمنبهات بالوقت بالظبط. لو المنبهات بالظبط مقفولة، التنبيه لسه بيوصل بس ممكن يتأخر دقايق.</p>
+             <p class="hint">الإشعارات: <b>${(S.perm || {}).notif === false ? 'مقفولة' : 'مفتوحة'}</b> · المنبهات بالوقت بالظبط: <b>${(S.perm || {}).exact === false ? 'مقفولة' : 'مفتوحة'}</b></p>
+             <div class="setting-row">
+               <button class="btn btn-sm${(S.perm || {}).notif === false ? ' btn-primary' : ' btn-quiet'}" type="button" data-act="fixNotif">${icon.bell} إعدادات الإشعارات</button>
+               <button class="btn btn-sm${(S.perm || {}).exact === false ? ' btn-primary' : ' btn-quiet'}" type="button" data-act="fixExact">${icon.alert} إعدادات المنبهات بالظبط</button>
+             </div>
+             <p class="hint">ولو التنبيهات مش بتوصلك برضه، شيل Ingobia من توفير البطارية في إعدادات الموبايل.</p>`
           : `<p>Ingobia مش بيقدر يبعتلك إشعار وهو مقفول، لأن المتصفح بيمنع ده. الحل: نزّل مواعيد الأقساط على تقويم الموبايل، والتقويم هو اللي ينبهك.</p>
              <button class="btn btn-sm btn-quiet" type="button" data-act="ics">${icon.cal} نزّل مواعيد الأقساط</button>`}
       </div>
