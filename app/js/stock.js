@@ -139,6 +139,8 @@ const Stock = (() => {
     if (!any) it.available = Number(it.qty) || 0;
     BUCKETS.forEach((k) => { it[k] = Math.max(0, Math.floor(Number(it[k]) || 0)); });
     it.qty = it.available;                    /* the old field keeps meaning what it did */
+    /* التكلفة بطريقة المتوسط المرجح. الصنف القديم بيبدأ بسعر شرائه */
+    if (!(Number(it.avgCost) > 0)) it.avgCost = Number(it.cost) || 0;
     return it;
   };
 
@@ -270,10 +272,23 @@ const Stock = (() => {
     const hPrice = priceChange(it, 'price', it.price, row.price, next.reason);
     if (hCost) history.push(hCost);
     if (hPrice) history.push(hPrice);
-    if (await DB.put('items', row) === false) return false;
+    /* السعر وسجله مع بعض: مفيش سعر بيتغير من غير ما يتسجل، ومفيش سطر في السجل
+       لسعر ما اتغيرش. لو أي كتابة فشلت، اللي اتكتب بيترجع. */
+    const written = [];
+    for (const h of history) {
+      if (await DB.put('priceHistory', h) === false) {
+        for (const w of written) await DB.del('priceHistory', w.id);
+        return false;
+      }
+      written.push(h);
+    }
+    if (await DB.put('items', row) === false) {
+      for (const w of written) await DB.del('priceHistory', w.id);
+      return false;
+    }
     const at = state.items.findIndex((x) => x.id === row.id);
     if (at > -1) state.items[at] = row;
-    for (const h of history) await logPrice(h);
+    written.forEach((h) => state.prices.push(h));
     return true;
   };
 
@@ -286,7 +301,8 @@ const Stock = (() => {
     let to = '';
     if (kind === 'in') { next.available = (Number(it.available) || 0) + qty; from = ''; to = 'available'; }
     else if (kind === 'out') { next.available = (Number(it.available) || 0) - qty; from = 'available'; to = ''; }
-    else if (kind === 'count') { next.available = qty; from = 'available'; to = 'available'; }
+    /* الجرد بيحدد العدد الفعلي، والمتاح هو الباقي بعد المحجوز والفحص والتالف والمندوب */
+    else if (kind === 'count') { next.available = qty - (physicalOf(it) - (Number(it.available) || 0)); from = 'available'; to = 'available'; }
     else if (kind === 'reserve') { next.available = (Number(it.available) || 0) - qty; next.reserved = (Number(it.reserved) || 0) + qty; from = 'available'; to = 'reserved'; }
     else if (kind === 'release') { next.reserved = (Number(it.reserved) || 0) - qty; next.available = (Number(it.available) || 0) + qty; from = 'reserved'; to = 'available'; }
     BUCKETS.forEach((k) => { next[k] = Math.max(0, Math.floor(Number(next[k]) || 0)); });
@@ -303,6 +319,12 @@ const Stock = (() => {
     if (kind === 'out' && qty > (Number(it.available) || 0)) throw new Error('over');
     if (kind === 'reserve' && qty > (Number(it.available) || 0)) throw new Error('over');
     if (kind === 'release' && qty > (Number(it.reserved) || 0)) throw new Error('overReserved');
+    const others = physicalOf(it) - (Number(it.available) || 0);
+    if (kind === 'count') {
+      /* الجرد بيعد البضاعة اللي في المكان، والمحجوز والتالف معاها */
+      if (qty < others) throw new Error('countLow');
+      if (others > 0 && !form.confirmOthers) throw new Error('countConfirm');
+    }
     const fallbackPrice = kind === 'out' ? Number(it.price) || 0 : Number(it.cost) || 0;
     const unitPrice = form.unitPrice != null && form.unitPrice !== '' ? Math.max(0, Number(form.unitPrice) || 0) : fallbackPrice;
     const moneyKind = kind === 'in' || kind === 'out';
@@ -317,14 +339,15 @@ const Stock = (() => {
       qty,
       amount,
       unitPrice,
-      unitCostSnapshot: kind === 'out' ? Number(it.cost) || 0 : unitPrice,
+      unitCostSnapshot: kind === 'out' ? (Number(it.avgCost) || Number(it.cost) || 0) : unitPrice,
       unitPriceSnapshot: kind === 'out' ? unitPrice : 0,
       party: String(form.party || form.customer || form.supplier || '').trim(),
       partyKind: kind === 'in' ? 'supplier' : kind === 'out' ? 'customer' : String(form.partyKind || ''),
       invoice: String(form.invoice || '').trim(),
       reason: String(form.reason || '').trim(),
       restock: form.restock == null ? true : !!form.restock,
-      expectedQty: kind === 'count' ? rolled.before.available : null,
+      expectedQty: kind === 'count' ? rolled.before.physical : null,
+      countedPhysical: kind === 'count' ? qty : null,
       fromCustody: rolled.from,
       toCustody: rolled.to,
       previousPhysical: rolled.before.physical,
@@ -338,8 +361,13 @@ const Stock = (() => {
       at: new Date().toISOString()
     };
     const next = rolled.next;
-    /* آخر سعر شراء هو اللي بيمشي عليه الصنف */
-    if (kind === 'in' && unitPrice > 0) next.cost = unitPrice;
+    /* آخر سعر شراء بيتسجل للعرض، والتكلفة اللي بتتحسب هي المتوسط المرجح */
+    if (kind === 'in' && unitPrice > 0) {
+      next.cost = unitPrice;
+      const prevQty = Number(it.available) || 0;
+      const prevAvg = Number(it.avgCost) || Number(it.cost) || 0;
+      next.avgCost = Math.round(((prevQty * prevAvg + qty * unitPrice) / (prevQty + qty)) * 10000) / 10000;
+    }
     if (await DB.put('stockMoves', mv) === false) throw new Error('save');
     if (await DB.put('items', next) === false) {
       await DB.del('stockMoves', mv.id);
@@ -362,16 +390,31 @@ const Stock = (() => {
 
   const canAdvance = (ret, to) => (RETURN_FLOW[ret.status] || []).indexOf(to) > -1;
 
+  /* المرتجع بيتنقل مرة واحدة بس: لكل خطوة رقم عملية، ولو اتنفذت تاني مابيتحركش حاجة.
+     والخصم بيتأكد إن القسم فيه الكمية فعلًا، مش Math.max(0, ...) على العمى. */
+  const running = {};
+  const withReturnLock = async (id, fn) => {
+    if (running[id]) throw new Error('busy');
+    running[id] = true;
+    try { return await fn(); } finally { delete running[id]; }
+  };
+
   const applyReturnCustody = (it, from, to, qty) => {
     const next = Object.assign({}, it);
-    if (from) next[from] = Math.max(0, (Number(it[from]) || 0) - qty);
+    if (from) {
+      const have = Number(it[from]) || 0;
+      if (have < qty) throw new Error('source');
+      next[from] = have - qty;
+    }
     if (to) next[to] = (Number(it[to]) || 0) + qty;
     BUCKETS.forEach((k) => { next[k] = Math.max(0, Math.floor(Number(next[k]) || 0)); });
     next.qty = next.available;
     return next;
   };
 
-  const logReturnMove = async (ret, it, from, to, qty, note) => {
+  const transferOnce = async (ret, it, from, to, qty, note, opId) => {
+    const done = state.moves.filter((m) => m.opId === opId)[0];
+    if (done) return { item: it, move: done, already: true };
     const before = { physical: physicalOf(it), available: Number(it.available) || 0 };
     const next = applyReturnCustody(it, from, to, qty);
     const mv = {
@@ -383,18 +426,30 @@ const Stock = (() => {
       previousPhysical: before.physical, newPhysical: physicalOf(next),
       previousAvailable: before.available, newAvailable: next.available,
       date: ret.date || U.todayISO(), note: note || '',
-      source: 'return', returnId: ret.id, operator: 'أنت', at: new Date().toISOString()
+      source: 'return', returnId: ret.id, opId, operator: 'أنت', at: new Date().toISOString()
     };
     if (await DB.put('stockMoves', mv) === false) throw new Error('save');
     if (await DB.put('items', next) === false) { await DB.del('stockMoves', mv.id); throw new Error('save'); }
     state.moves.push(mv);
     const at = state.items.findIndex((x) => x.id === it.id);
     if (at > -1) state.items[at] = next;
-    return next;
+    return { item: next, move: mv };
+  };
+
+  /* لو المرحلة اتكتبتش، البضاعة بترجع مكانها: المرحلة والعهدة مايفضلوش مختلفين */
+  const undoTransfer = async (opId, prevItem) => {
+    const mv = state.moves.filter((m) => m.opId === opId)[0];
+    if (mv) {
+      await DB.del('stockMoves', mv.id);
+      state.moves = state.moves.filter((m) => m.id !== mv.id);
+    }
+    await DB.put('items', prevItem);
+    const at = state.items.findIndex((x) => x.id === prevItem.id);
+    if (at > -1) state.items[at] = prevItem;
   };
 
   /* مرتجع من عميل: البضاعة تخرج من المتاح وتستنى ترجع، وبعدين تتفلتر في الفحص */
-  const openReturn = async (itemId, form) => {
+  const openReturn = async (itemId, form) => withReturnLock('item:' + itemId, async () => {
     const it = item(itemId);
     if (!it) throw new Error('item');
     const qty = Math.max(0, Math.floor(Number(form.qty) || 0));
@@ -422,14 +477,14 @@ const Stock = (() => {
     if (await DB.put('returns', ret) === false) throw new Error('save');
     state.returns.push(ret);
     try {
-      await logReturnMove(ret, it, '', 'returnTransit', qty, 'راجع في الطريق، مستني يوصل');
+      await transferOnce(ret, it, '', 'returnTransit', qty, 'راجع في الطريق، مستني يوصل', ret.id + ':open');
     } catch (e) {
       await DB.del('returns', ret.id);
       state.returns = state.returns.filter((r) => r.id !== ret.id);
       throw new Error('save');
     }
     return ret;
-  };
+  });
 
   const saveReturn = async (ret) => {
     ret.updatedAt = new Date().toISOString();
@@ -440,32 +495,43 @@ const Stock = (() => {
   };
 
   /* خطوة واحدة للأمام في المراحل، وبترجّع البضاعة لمكانها الصح */
-  const advanceReturn = async (returnId, to, note) => {
+  const advanceReturn = async (returnId, to, note) => withReturnLock(returnId, async () => {
     const ret = state.returns.filter((r) => r.id === returnId)[0];
     if (!ret) throw new Error('return');
+    if (ret.status === 'closed') throw new Error('closed');
     if (!canAdvance(ret, to)) throw new Error('transition');
     const it = item(ret.itemId);
     if (!it) throw new Error('item');
+    const opId = ret.id + ':stage:' + to;
     let next = it;
-    if (to === 'received_at_warehouse') next = await logReturnMove(ret, it, 'returnTransit', 'awaiting', ret.qty, 'وصل المخزن، بانتظار الفحص');
+    if (to === 'received_at_warehouse') {
+      const moved = await transferOnce(ret, it, 'returnTransit', 'awaiting', ret.qty, 'وصل المخزن، بانتظار الفحص', opId);
+      next = moved.item;
+    }
     const row = Object.assign({}, ret, { status: to });
     row.history = (ret.history || []).concat([{ at: new Date().toISOString(), from: ret.status, to, note: note || RETURN_STAGE[to] }]);
-    if (!(await saveReturn(row))) throw new Error('save');
+    if (!(await saveReturn(row))) {
+      if (next !== it) await undoTransfer(opId, it);
+      throw new Error('save');
+    }
     return { ret: row, item: next };
-  };
+  });
 
-  /* الفحص: سليم يرجّع للبيع، تالف يروح للتالف، مفقود بيتشطب */
-  const inspectReturn = async (returnId, outcome, note) => {
+  /* الفحص: سليم يرجّع للبيع، تالف يروح للتالف، مفقود بيتشطب.
+     النتيجة لازم تكون واحدة من التلاتة، وأي حاجة تانية بتترفض قبل ما تلمس المخزن. */
+  const OUTCOMES = ['restockable', 'damaged', 'missing'];
+  const inspectReturn = async (returnId, outcome, note) => withReturnLock(returnId, async () => {
     const ret = state.returns.filter((r) => r.id === returnId)[0];
     if (!ret) throw new Error('return');
+    if (OUTCOMES.indexOf(outcome) < 0) throw new Error('outcome');
     if (['received_at_warehouse', 'under_inspection'].indexOf(ret.status) < 0) throw new Error('stage');
-    if (outcome === 'restockable' && ret.stockRestored) throw new Error('done');
+    if (ret.stockRestored) throw new Error('done');
     const it = item(ret.itemId);
     if (!it) throw new Error('item');
-    let next = it;
-    if (outcome === 'restockable') next = await logReturnMove(ret, it, 'awaiting', 'available', ret.qty, 'سليم، رجع للبيع');
-    else if (outcome === 'damaged') next = await logReturnMove(ret, it, 'awaiting', 'damaged', ret.qty, 'تالف، مش هيتحسب في المتاح');
-    else next = await logReturnMove(ret, it, 'awaiting', null, ret.qty, 'مفقود، اتشطب');
+    const to = outcome === 'restockable' ? 'available' : outcome === 'damaged' ? 'damaged' : null;
+    const opId = ret.id + ':inspect';
+    const moved = await transferOnce(ret, it, 'awaiting', to, ret.qty,
+      outcome === 'restockable' ? 'سليم، رجع للبيع' : outcome === 'damaged' ? 'تالف، مش هيتحسب في المتاح' : 'مفقود، اتشطب', opId);
     const row = Object.assign({}, ret, {
       status: 'closed',
       outcome,
@@ -476,12 +542,15 @@ const Stock = (() => {
       { at: new Date().toISOString(), from: ret.status, to: 'under_inspection', note: 'الفحص بدأ' },
       { at: new Date().toISOString(), from: 'under_inspection', to: 'closed', note: note || OUTCOME_LABEL[outcome] }
     ]);
-    if (!(await saveReturn(row))) throw new Error('save');
-    return { ret: row, item: next };
-  };
+    if (!(await saveReturn(row))) {
+      if (moved.item !== it) await undoTransfer(opId, it);
+      throw new Error('save');
+    }
+    return { ret: row, item: moved.item };
+  });
 
   /* مرتجع لمورد: بضاعة بتخرج من المخزن ومش هترجع */
-  const supplierReturn = async (itemId, form) => {
+  const supplierReturn = async (itemId, form) => withReturnLock('item:' + itemId, async () => {
     const it = item(itemId);
     if (!it) throw new Error('item');
     const qty = Math.max(0, Math.floor(Number(form.qty) || 0));
@@ -500,14 +569,14 @@ const Stock = (() => {
     if (await DB.put('returns', ret) === false) throw new Error('save');
     state.returns.push(ret);
     try {
-      await logReturnMove(ret, it, 'available', null, qty, 'مرتجع لمورد');
+      await transferOnce(ret, it, 'available', null, qty, 'مرتجع لمورد', ret.id + ':supplier');
     } catch (e) {
       await DB.del('returns', ret.id);
       state.returns = state.returns.filter((r) => r.id !== ret.id);
       throw new Error('save');
     }
     return ret;
-  };
+  });
 
   /* ---------- السيم بتاع المنصات (متوصلش، ومكانه محفوظ) ----------
      لو حب يبيع على منصات، المتاح هنا بيتقسم: جزء مركزي في المخزن وجزء محجوز
@@ -521,9 +590,17 @@ const Stock = (() => {
 
   /* ---------- الأرقام ---------- */
 
-  const stockValue = () => state.items.reduce((n, i) => n + (physicalOf(i) - (Number(i.damaged) || 0)) * (Number(i.cost) || 0), 0);
+  const costOf = (i) => Number(i.avgCost) || Number(i.cost) || 0;
+  const stockValue = () => state.items.reduce((n, i) => n + (physicalOf(i) - (Number(i.damaged) || 0)) * costOf(i), 0);
   const retailValue = () => state.items.reduce((n, i) => n + (physicalOf(i) - (Number(i.damaged) || 0)) * (Number(i.price) || 0), 0);
-  const damagedValue = () => state.items.reduce((n, i) => n + (Number(i.damaged) || 0) * (Number(i.cost) || 0), 0);
+  const damagedValue = () => state.items.reduce((n, i) => n + (Number(i.damaged) || 0) * costOf(i), 0);
+  /* تكلفة اللي اتباع: الكمية × متوسط التكلفة وقت الخروج */
+  const cogsOf = (m) => (m && m.kind === 'out' ? (Number(m.qty) || 0) * (Number(m.unitCostSnapshot) || 0) : 0);
+  const monthCogs = (today) => {
+    const key = String(today || U.todayISO()).slice(0, 7);
+    return state.moves.filter((m) => m.kind === 'out' && String(m.date).slice(0, 7) === key)
+      .reduce((n, m) => n + cogsOf(m), 0);
+  };
   const lowList = () => state.items.filter((i) => Number(i.minQty) > 0 && (Number(i.available) || 0) <= Number(i.minQty));
 
   const monthSales = (today) => {
@@ -539,6 +616,7 @@ const Stock = (() => {
     damaged: Math.round(damagedValue() * 100) / 100,
     low: lowList().length,
     sales: Math.round(monthSales(today) * 100) / 100,
+    cogs: Math.round(monthCogs(today) * 100) / 100,
     openReturns: openReturns().length
   });
 
@@ -546,7 +624,9 @@ const Stock = (() => {
 
   const templateRows = (kind) => {
     const heads = colsOf(kind).map((c) => c.head);
-    const rows = [heads];
+    const rows = [];
+    if (kind === 'count') rows.push(['الكمية = العدد الفعلي اللي عدّيته، والمحجوز والتالف واللي مع المندوب داخلين فيه']);
+    rows.push(heads);
     if (kind === 'count') {
       state.items.slice().sort(byName).forEach((it) => {
         rows.push(colsOf(kind).map((c) => {
@@ -759,7 +839,7 @@ const Stock = (() => {
   };
 
   return {
-    state, load, item, movesOf, returnsOf, openReturns, pricesOf,
+    state, load, item, movesOf, returnsOf, openReturns, pricesOf, cogsOf, costOf, OUTCOMES,
     addItem, saveItem, move, find, findByBarcode, findByCode, findByName, newCode,
     openReturn, advanceReturn, inspectReturn, supplierReturn, saveReturn,
     canAdvance, soldQty, returnedQty, returnableQty,

@@ -451,7 +451,7 @@ const V = (() => {
     <div class="field-row">
       <div class="field" style="margin-top:0">
         <label for="cp-months">عدد الشهور</label>
-        <input class="input num" id="cp-months" name="months" type="number" inputmode="numeric" min="1" placeholder="6">
+        <input class="input num" id="cp-months" name="months" type="number" inputmode="numeric" step="1" min="1" placeholder="6">
       </div>
       <div class="field" style="margin-top:0">
         <label for="cp-down">مقدم <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
@@ -569,6 +569,7 @@ const V = (() => {
       ${list.length ? `<div class="card" style="padding:6px 16px"><div class="rows">${list.map(stockRow).join('')}</div></div>` : storeEmpty()}
       ${list.length ? `<div style="margin-top:12px"><button class="btn btn-primary btn-sm" type="button" data-act="newStockItem">${icon.plus} صنف جديد</button></div>` : ''}
       <p class="hint" style="margin-top:14px">قيمة المخزن ومبيعاته هنا لوحدها، مش داخلة في مصاريفك ولا في حسابك الشخصي. والمتاح للبيع هو اللي بيبيع بيه، مش مجموع اللي في العهدة.</p>
+      <p class="hint" style="margin-top:8px">التكلفة بطريقة المتوسط المرجح: قيمة المخزن = المتاح × متوسط سعر الشراء، وتكلفة اللي اتباع = الكمية × المتوسط وقت الخروج. آخر سعر شراء بيتعرض بس، مش هو اللي بيتحسب.</p>
     </div>`;
   };
 
@@ -648,7 +649,7 @@ const V = (() => {
           ${Number(it.reserved) ? `<button class="btn btn-ghost btn-sm" type="button" data-act="stockRelease" data-id="${U.esc(it.id)}">تحرير حجز</button>` : ''}
           ${it.barcode ? `<button class="btn btn-ghost btn-sm" type="button" data-act="copyBarcode" data-id="${U.esc(it.id)}">${icon.copy} انسخ الباركود</button>` : ''}
         </div>
-        <p class="hint" style="margin-top:10px">سعر الشراء ${U.money(it.cost)} · سعر البيع ${U.money(it.price)}${it.minQty ? ' · ينبهك عند ' + U.moneyNum(it.minQty) : ''}</p>
+        <p class="hint" style="margin-top:10px">سعر الشراء ${U.money(it.cost)} · متوسط التكلفة ${U.money(Stock.costOf(it))} · سعر البيع ${U.money(it.price)}${it.minQty ? ' · ينبهك عند ' + U.moneyNum(it.minQty) : ''}</p>
       </div>
       ${rets.length ? `<div class="section-head" style="margin-top:16px"><h2>المرتجعات</h2><span class="tiny">${Stock.returnsOf(it.id).filter((r) => r.status !== 'closed').length ? 'فيه مفتوح' : ''}</span></div>
       <div class="card" style="padding:6px 16px"><div class="rows">${rets.map(returnRow).join('')}</div></div>` : ''}
@@ -724,7 +725,8 @@ const V = (() => {
   /* one form for the movements: what came in, what went out, what the count says */
   const stockMoveForm = (it, kind) => {
     const titles = { in: 'داخل للمخزن', out: 'خارج من المخزن', count: 'جرد', reserve: 'حجز', release: 'تحرير حجز' };
-    const qtyLabel = kind === 'count' ? 'العدد اللي عدّيته'
+    const others = Stock.BUCKETS.filter((k) => k !== 'available').reduce((n, k) => n + (Number(it[k]) || 0), 0);
+    const qtyLabel = kind === 'count' ? 'العدد الفعلي اللي عدّيته'
       : kind === 'in' ? 'الكمية اللي دخلت'
         : kind === 'out' ? 'الكمية اللي خرجت'
           : kind === 'reserve' ? 'الكمية اللي بتحجزها' : 'الكمية اللي بتفكها';
@@ -735,7 +737,12 @@ const V = (() => {
       <div class="field">
         <label for="sm-qty">${qtyLabel}</label>
         <input class="input num" id="sm-qty" name="qty" type="number" inputmode="decimal" step="1" min="0" placeholder="0">
+        ${kind === 'count' ? `<p class="hint" style="margin-top:6px">اكتب كل اللي قدامك في المكان: المحجوز والتالف واللي مع المندوب داخلين في العدد. المتاح للبيع بيتحسب لوحده.</p>` : ''}
       </div>
+      ${kind === 'count' && others > 0 ? `<label class="checkline" style="display:flex;gap:8px;align-items:flex-start;margin-top:10px">
+        <input type="checkbox" name="confirmOthers" value="1">
+        <span class="tiny">عندك ${U.moneyNum(others)} ${U.esc(it.unit || '')} بره المتاح (محجوز أو بانتظار فحص أو تالف أو مع المندوب)، وأنا بعدّهم جوه العدد ده.</span>
+      </label>` : ''}
       ${kind === 'in' ? `<div class="field">
         <label for="sm-price">سعر الشراء للوحدة</label>
         <input class="input num" id="sm-price" name="unitPrice" type="number" inputmode="decimal" step="0.01" min="0" value="${it.cost ? U.moneyNum(it.cost) : ''}" placeholder="0">

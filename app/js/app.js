@@ -801,17 +801,28 @@ async function saveCompanyPlan(form) {
   const total = num('total');
   const months = num('months');
   const down = num('downPayment');
-  if (!(total > 0)) { toast('اكتب المبلغ الكلي'); return; }
-  if (!(months >= 1)) { toast('اكتب عدد الشهور'); return; }
-  if (down >= total) { toast('المقدم لازم يكون أقل من المبلغ الكلي'); return; }
+  const grace = num('graceDays');
+  const penalty = num('penaltyPct');
+  const planWhy = {
+    total: 'المبلغ الكلي لازم يكون أكبر من صفر',
+    months: 'عدد الشهور لازم يكون رقم صحيح من 1 وطالع',
+    down: 'المقدم مش ممكن يكون بالسالب',
+    downOver: 'المقدم أكبر من المبلغ الكلي',
+    grace: 'أيام السماح مش ممكن تكون بالسالب',
+    penalty: 'غرامة التأخير مش ممكن تكون بالسالب',
+    customer: 'مش لاقي العميل'
+  };
+  const badPlan = Company.checkPlan(c.id, { total, months, downPayment: down, graceDays: grace, penaltyPct: penalty });
+  if (badPlan) { toast(planWhy[badPlan] || 'راجع الأرقام'); return; }
+  if (Number((fd.get('months') || '').toString().trim()) % 1 !== 0) { toast(planWhy.months); return; }
   try {
     const plan = await Company.addPlan(c.id, {
       total,
       months: Math.round(months),
       downPayment: down,
       start: (fd.get('start') || '').toString() || U.todayISO(),
-      graceDays: num('graceDays'),
-      penaltyPct: num('penaltyPct'),
+      graceDays: grace,
+      penaltyPct: penalty,
       note: fd.get('note')
     });
     closeSheet();
@@ -819,6 +830,8 @@ async function saveCompanyPlan(form) {
     render();
     toast(`اتعمل قسط ${U.money(plan.total)} على ${plan.months} شهر`);
   } catch (e) {
+    const why = e && e.message;
+    if (planWhy[why]) { toast(planWhy[why]); return; }
     toast('مقدرتش أعمل القسط، جرّب تاني');
   }
 }
@@ -909,6 +922,7 @@ async function saveStockMove(form) {
       invoice: fd.get('invoice'),
       reason: fd.get('reason'),
       restock: (fd.get('state') || 'back').toString() !== 'damaged',
+      confirmOthers: !!fd.get('confirmOthers'),
       date: (fd.get('date') || '').toString() || U.todayISO(),
       note: fd.get('note')
     });
@@ -921,6 +935,11 @@ async function saveStockMove(form) {
   } catch (e) {
     if (e && e.message === 'over') { toast(`الكمية أكبر من المتاح (${U.moneyNum(it.available)})`); return; }
     if (e && e.message === 'overReserved') { toast(`المحجوز أقل من كده (${U.moneyNum(it.reserved)})`); return; }
+    if (e && e.message === 'countLow') {
+      const others = Stock.BUCKETS.filter((k) => k !== 'available').reduce((n, k) => n + (Number(it[k]) || 0), 0);
+      toast(`العدد اللي عدّيته أقل من اللي في العهدة بره المتاح (${U.moneyNum(others)})`); return;
+    }
+    if (e && e.message === 'countConfirm') { toast('المحجوز أو التالف أو اللي مع المندوب داخلين في العدد، لازم تأكد'); return; }
     toast('مقدرتش أسجل الحركة، ومفيش حاجة اتغيرت');
   }
 }
@@ -979,7 +998,10 @@ async function advanceStockReturn(returnId, to) {
     if (back) openSheet(back.name, V.stockItemSheet(S, back), 'المخزن');
     toast('اتسجلت المرحلة: ' + (Stock.RETURN_STAGE[to] || ''));
   } catch (e) {
-    toast('مقدرتش أنقل المرتجع للمرحلة دي');
+    if (e && e.message === 'busy') { toast('المرتجع ده بيتنقل دلوقتي، استنى لحظة'); return; }
+    if (e && e.message === 'source') { toast('الكمية اللي في القسم أقل من كده، راجع العهدة'); return; }
+    if (e && e.message === 'transition') { toast('مش مسموح بالقفزة دي في مراحل المرتجع'); return; }
+    toast('مقدرتش أنقل المرتجع للمرحلة دي، ومفيش حاجة اتغيرت');
   }
 }
 
@@ -990,10 +1012,13 @@ async function inspectStockReturn(returnId, outcome) {
     render();
     const it = (Stock.state.returns.filter((r) => r.id === returnId)[0] || {}).itemId;
     const back = Stock.item(it);
-    if (back) openSheet(back.name, V.stockItemSheet(S, back));
+    if (back) openSheet(back.name, V.stockItemSheet(S, back), 'المخزن');
     toast('الفحص اتسجل: ' + (Stock.OUTCOME_LABEL[outcome] || ''));
   } catch (e) {
-    toast('مقدرتش أسجل الفحص');
+    if (e && e.message === 'outcome') { toast('حالة الفحص مش معروفة، اتأكد سليم ولا تالف ولا مفقود'); return; }
+    if (e && e.message === 'busy') { toast('الفحص بيتسجل دلوقتي، استنى لحظة'); return; }
+    if (e && e.message === 'source') { toast('الكمية اللي بانتظار الفحص أقل من كده، راجع العهدة'); return; }
+    toast('مقدرتش أسجل الفحص، ومفيش حاجة اتغيرت');
   }
 }
 

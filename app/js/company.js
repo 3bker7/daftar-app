@@ -41,7 +41,7 @@ const Company = (() => {
 
   /* the money is split over the months; the last month carries the rounding */
   const buildDues = (plan) => {
-    const months = Math.max(1, Number(plan.months) || 1);
+    const months = Math.max(1, Math.round(Number(plan.months) || 1));
     const remaining = Math.max(0, (Number(plan.total) || 0) - (Number(plan.downPayment) || 0));
     const per = Math.floor((remaining / months) * 100) / 100;
     const dues = [];
@@ -53,12 +53,32 @@ const Company = (() => {
     return dues;
   };
 
+  /* القسط بيتحفظ لو الأرقام سليمة بس: مبلغ موجب، شهور عدد صحيح، مقدم مش أكبر من
+     المبلغ، ومفيش سالب في أي خانة. والعميل لازم يكون موجود فعلًا. */
+  const checkPlan = (customerId, form) => {
+    const total = Number(form.total);
+    const months = Number(form.months);
+    const down = form.downPayment == null || form.downPayment === '' ? 0 : Number(form.downPayment);
+    const grace = form.graceDays == null || form.graceDays === '' ? 0 : Number(form.graceDays);
+    const penalty = form.penaltyPct == null || form.penaltyPct === '' ? 0 : Number(form.penaltyPct);
+    if (!customer(customerId)) return 'customer';
+    if (!isFinite(total) || !(total > 0)) return 'total';
+    if (!isFinite(months) || !(months >= 1) || Math.round(months) !== months) return 'months';
+    if (!isFinite(down) || down < 0) return 'down';
+    if (down >= total) return 'downOver';
+    if (!isFinite(grace) || grace < 0) return 'grace';
+    if (!isFinite(penalty) || penalty < 0) return 'penalty';
+    return '';
+  };
+
   const addPlan = async (customerId, form) => {
+    const bad = checkPlan(customerId, form);
+    if (bad) throw new Error(bad);
     const plan = {
       id: U.uid(),
       customerId,
       total: Number(form.total) || 0,
-      months: Math.max(1, Number(form.months) || 1),
+      months: Math.round(Number(form.months)),
       downPayment: Number(form.downPayment) || 0,
       start: form.start || U.todayISO(),
       graceDays: Math.max(0, Number(form.graceDays) || 0),
@@ -159,5 +179,5 @@ const Company = (() => {
     return { left: Math.round(left * 100) / 100, late, next };
   };
 
-  return { state, load, newCode, addCustomer, addPlan, buildDues, plansOf, customer, plan, unpaidOf, paidOf, paidTotal, leftTotal, lateInfo, pay, nextDue, totals, customerSummary };
+  return { state, load, newCode, addCustomer, addPlan, checkPlan, buildDues, plansOf, customer, plan, unpaidOf, paidOf, paidTotal, leftTotal, lateInfo, pay, nextDue, totals, customerSummary };
 })();
