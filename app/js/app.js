@@ -130,9 +130,11 @@ function refreshPerm() {
 }
 
 /* ---------- text size ---------- */
+/* حجم الخط: مقياس على :root بيتضرب في كل مقاس خط، مش zoom على الصفحة.
+   الزوم كان بيزحزح الشريط الثابت لتحت ويقصّه، فبقى التكبير في الخط نفسه. */
 function applyFont() {
   const s = Number(S.fontScale) || 1;
-  if (document.body) document.body.style.zoom = s === 1 ? '' : String(s);
+  document.documentElement.style.setProperty('--fs', String(s));
 }
 
 /* ---------- render ---------- */
@@ -208,11 +210,9 @@ function syncNavHeight() {
   if (!bar) return;
   navMeasuring = true;
   /* الشريط بياخد ارتفاعه من محتواه (مش من --nav-h)، فبنقيسه ونحط المقاس للمساحة
-     والتنبيه. الخط الكبير بيتعمل بـ zoom على body، فالمقاس بيرجع مضروب في الزوم،
-     والـ --nav-h بيتحسب جوه نفس الزوم، فبنقسم على الزوم عشان مايتضاعفش. */
+     والتنبيه. الشريط بياخد ارتفاعه من محتواه، والمقاس بيتقاس من الشريط نفسه. */
   const root = document.documentElement;
-  const z = Number(S.fontScale) || 1;
-  const h = Math.round(bar.getBoundingClientRect().height / (z || 1));
+  const h = Math.round(bar.getBoundingClientRect().height);
   const val = (h > 0 ? h : 66) + 'px';
   root.style.setProperty('--nav-h', val);
   navMeasuring = false;
