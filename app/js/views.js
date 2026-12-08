@@ -256,7 +256,8 @@ const V = (() => {
     const recent = sortedEntries(S.entries).slice(0, 2);
     const cats = rep.rows.slice(0, 4);
 
-    let html = `<section class="summary">
+    const cards = Profile.cards();
+    let html = cards.summary ? `<section class="summary">
       <p class="eyebrow">ملخص فلوسك · ${esc(Reports.label(monthKey))}</p>
       <div class="summary-net">
         <span>الفرق</span>
@@ -266,10 +267,10 @@ const V = (() => {
         <div class="sum-cell"><span>المصاريف</span><b class="num mv-out" dir="ltr">${moneyNum(mv.out)}</b></div>
         <div class="sum-cell"><span>الدخل</span><b class="num mv-in" dir="ltr">${moneyNum(mv.income)}</b></div>
       </div>
-    </section>
-    <div class="section" style="margin-top:12px">${salaryBlock(S)}</div>`;
+    </section>` : '';
+    html += `<div class="section" style="margin-top:12px">${salaryBlock(S)}</div>`;
 
-    html += `<div class="section">
+    if (cards.went) html += `<div class="section">
       <div class="section-head"><h2>راح فين؟</h2><span class="tiny">${esc(Reports.label(monthKey))}</span></div>
       <div class="card wentcard">
         <div class="went-total"><span>مصاريف الشهر</span><b class="num" dir="ltr">${moneyNum(rep.total)} <small>ج.م</small></b></div>
@@ -285,7 +286,7 @@ const V = (() => {
       </div>
     </div>`;
 
-    if (nextOne) {
+    if (nextOne && cards.nextDue) {
       const { p, sum } = nextOne;
       const late = sum.status === 'late';
       html += `<div class="section">
@@ -301,7 +302,7 @@ const V = (() => {
           </span>
         </button>
       </div>`;
-    } else if (!S.plans.length) {
+    } else if (!S.plans.length && cards.nextDue) {
       html += `<div class="section"><div class="card" style="padding:16px 17px">
         <h2 style="font-size:16px;font-weight:600">عندك قسط أو دين؟</h2>
         <p class="tiny" style="margin-top:6px">سجّله مرة واحدة، وIngobia يفضل يوريك فاضل كام يوم، وينبهك قبل الميعاد وقبل ما الغرامة تبدأ.</p>
@@ -309,7 +310,7 @@ const V = (() => {
       </div></div>`;
     }
 
-    html += `<div class="section">
+    if (cards.recent) html += `<div class="section">
       <div class="section-head"><h2>آخر حاجة سجلتها</h2>${S.entries.length > 2 ? '<button class="linkbtn" type="button" data-act="gotoArchive">الأرشيف</button>' : ''}</div>
       ${recent.length
         ? `<div class="card" style="padding:4px 16px"><div class="rows">${recent.map((e) => entryRow(e, S)).join('')}</div></div>`
@@ -323,6 +324,39 @@ const V = (() => {
 
     return html;
   };
+
+  /* ---------------- first run: what is this app for ---------------- */
+  const onboarding = (S) => {
+    const chosen = (S.purposeDraft || []).slice();
+    const on = (id) => chosen.indexOf(id) > -1;
+    return `<div class="onboard">
+      <h1 class="onboard-title">انت هتستخدم البرنامج في إيه؟</h1>
+      <p class="onboard-sub">اختار حاجة أو أكتر. الأقسام اللي مش هتختارها مش هتظهر، وتقدر تغيّر رأيك في أي وقت من الإعدادات.</p>
+      <div class="purposes">
+        ${Profile.PURPOSES.map((p) => `<button class="purpose${on(p.id) ? ' on' : ''}" type="button" data-act="onboardToggle" data-id="${esc(p.id)}">
+            <span class="purpose-check">${on(p.id) ? '✓' : ''}</span>
+            <span class="purpose-main">
+              <span class="purpose-name">${esc(p.label)}</span>
+              <span class="purpose-note">${esc(p.note)}</span>
+            </span>
+          </button>`).join('')}
+      </div>
+      <div class="savebar"><button class="btn btn-primary btn-save" type="button" data-act="onboardSave" ${chosen.length ? '' : 'disabled'}>تمام، ابدأ</button></div>
+    </div>`;
+  };
+
+  /* the two sections that come after this: shell now, contents once he answers */
+  const company = (S) => `<div class="section"><div class="card" style="padding:18px 17px">
+      <h2 style="font-size:16px;font-weight:600">أقساط الشركة</h2>
+      <p class="tiny" style="margin-top:6px">القسم ده متفتح ومستني تفاصيله: العملاء اللي عليهم أقساط، القسط الشهري، المدفوع والمتأخر.</p>
+      <p class="hint" style="margin-top:10px">لسه مش مبني. محتاج منك: العميل بيتسجل بأيه، والقسط بيتقسم إزاي، وإيه اللي يحصل لو اتأخر.</p>
+    </div></div>`;
+
+  const store = (S) => `<div class="section"><div class="card" style="padding:18px 17px">
+      <h2 style="font-size:16px;font-weight:600">المخزن</h2>
+      <p class="tiny" style="margin-top:6px">القسم ده متفتح ومستني تفاصيله: الأصناف، اللي داخل، اللي خارج، واللي فاضل.</p>
+      <p class="hint" style="margin-top:10px">لسه مش مبني. محتاج منك: بتتابع أصناف ولا كميات بس، والبيع بيتسجل إزاي.</p>
+    </div></div>`;
 
   /* ---------------- أصدقائي: their money, never his ---------------- */
   const friends = (S) => {
@@ -705,6 +739,15 @@ const V = (() => {
     const sal = Salary.norm(S.salary);
     const cyc = Salary.cycle(sal);
     return `<div class="setting">
+        <h3>انت بتستخدم البرنامج في إيه</h3>
+        <p>اختار الأقسام اللي تظهرلك. اللي تقفله بيتخبى بس، وبياناته تفضل زي ما هي.</p>
+        <div class="setting-row">
+          <button class="btn btn-sm" type="button" data-act="openPurposes">غيّر الأقسام</button>
+        </div>
+        <p class="hint">${(Profile.state.chosen || []).map((id) => (Profile.PURPOSES.filter((x) => x.id === id)[0] || {}).label || '').filter(Boolean).join(' · ') || 'لسه مختارتش'}</p>
+      </div>
+
+      <div class="setting">
         <h3>حجم الخط</h3>
         <p>كبّر الخط لو الكتابة صغيرة عليك، أو صغّره لو كبيرة. الاختيار بيفضل محفوظ.</p>
         <div class="setting-row">
@@ -780,5 +823,5 @@ const V = (() => {
       <p class="tiny" style="text-align:center">Ingobia — بياناتك على جهازك، بإثبات كل دفعة.</p>`;
   };
 
-  return { catIcon, home, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
+  return { catIcon, home, onboarding, company, store, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
 })();

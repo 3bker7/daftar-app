@@ -475,6 +475,10 @@ textarea.input { min-height: 74px; resize: vertical; }
 }
 .tab svg { width: 21px; height: 21px; }
 .tab.on { color: var(--ink); }
+.tabbar.many .tab { font-size: 9.5px; gap: 2px; }
+.tabbar.many .tab svg { width: 19px; height: 19px; }
+.tabbar.many .tab-add { width: 58px; }
+.tabbar.many .tab-add-circle { width: 46px; height: 46px; }
 .tab-add { flex: 0 0 auto; width: 68px; }
 .tab-add-circle {
   width: 50px; height: 50px; border-radius: 17px;
@@ -695,3 +699,23 @@ textarea.input { min-height: 74px; resize: vertical; }
 .seg { flex: 1; padding: 10px 8px; border-radius: 12px; border: 1.5px solid var(--hair); background: var(--card); color: var(--ink); font-size: 14px; }
 .seg.on { border-color: var(--ink); background: var(--paper-2); font-weight: 600; }
 .tabbar .tab span { font-size: 10.5px; }
+
+/* ---------------- first run ---------------- */
+.onboard { padding: 6px 2px 0; }
+.onboard-title { font-size: 23px; font-weight: 800; margin: 4px 0 6px; }
+.onboard-sub { font-size: 14.5px; color: var(--ink-2); line-height: 1.7; margin: 0 0 16px; }
+.purposes { display: flex; flex-direction: column; gap: 10px; }
+.purpose {
+  display: flex; align-items: flex-start; gap: 12px; text-align: start;
+  background: var(--card); border: 1.5px solid var(--hair); border-radius: 18px; padding: 14px;
+  color: var(--ink); font-family: inherit;
+}
+.purpose.on { border-color: var(--ink); background: var(--paper-2); }
+.purpose-check {
+  width: 24px; height: 24px; border-radius: 8px; border: 1.5px solid var(--hair);
+  display: grid; place-items: center; font-size: 14px; font-weight: 700; flex: none; margin-top: 2px;
+}
+.purpose.on .purpose-check { background: var(--ink); color: #fff; border-color: var(--ink); }
+.purpose-main { display: flex; flex-direction: column; gap: 4px; }
+.purpose-name { font-size: 16px; font-weight: 600; }
+.purpose-note { font-size: 13px; color: var(--ink-2); line-height: 1.6; }

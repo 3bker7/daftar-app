@@ -21,6 +21,9 @@ const Friends = (() => {
     await DB.put('meta', { k: 'friends', v: { list } });
   };
 
+  /* after a wipe nothing stays in memory to be saved back later */
+  const reset = () => { list.length = 0; loaded = false; };
+
   /* one friend, one wallet: everything he sent, kept together and separate */
   const receive = async (share) => {
     await load();
@@ -49,5 +52,5 @@ const Friends = (() => {
     return { count: (f.entries || []).length, out, income, files: (f.files || []).length };
   };
 
-  return { list, load, save, receive, byId, walletName, summary };
+  return { list, load, save, reset, receive, byId, walletName, summary };
 })();

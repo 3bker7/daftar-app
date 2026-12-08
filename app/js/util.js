@@ -200,18 +200,25 @@ const Router = (() => {
     setWanted(m) { state.wanted = ['local', 'cloud', 'both'].includes(m) ? m : 'local'; },
     getAll(s) { return readFrom(s).getAll(s); },
     get(s, k) { return readFrom(s, k).get(s, k); },
+    /* every write reports whether the device took it, so a caller can undo its own work */
     async put(s, v) {
       const key = s === 'meta' ? v.k : null;
-      if (writeLocal() || (s === 'meta' && LOCAL_ONLY_META.includes(key))) await LocalDB.put(s, v);
+      let ok = true;
+      if (writeLocal() || (s === 'meta' && LOCAL_ONLY_META.includes(key))) { const r = await LocalDB.put(s, v); if (r === false) ok = false; }
       if (useCloud(s, key)) await CloudStore.put(s, v);
+      return ok;
     },
     async del(s, k) {
-      if (writeLocal() || (s === 'meta' && LOCAL_ONLY_META.includes(k))) await LocalDB.del(s, k);
+      let ok = true;
+      if (writeLocal() || (s === 'meta' && LOCAL_ONLY_META.includes(k))) { const r = await LocalDB.del(s, k); if (r === false) ok = false; }
       if (useCloud(s, k)) await CloudStore.del(s, k);
+      return ok;
     },
     async clear(s) {
-      if (writeLocal()) await LocalDB.clear(s);
+      let ok = true;
+      if (writeLocal()) { const r = await LocalDB.clear(s); if (r === false) ok = false; }
       if (useCloud(s)) await CloudStore.clear(s);
+      return ok;
     }
   };
 })();

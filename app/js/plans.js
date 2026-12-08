@@ -39,7 +39,9 @@ const Plans = (() => {
     let d = start;
     for (let i = 0; i < cap && d; i++) {
       if (end && d > end) break;
-      dues.push({ id: 'd' + (i + 1), n: i + 1, due: d, status: 'due', paidAt: null, entryId: null });
+      /* a due is known by its date, not by its place in the list: rebuilding the
+         schedule can never move a payment onto a different due */
+      dues.push({ id: 'd@' + d, n: i + 1, due: d, status: 'due', paidAt: null, entryId: null });
       d = step(d, repeat);
     }
     return dues;
@@ -64,6 +66,45 @@ const Plans = (() => {
       plan.dues[i].paidAt = null;
     }
     return plan;
+  };
+
+  /* Everything that shapes the schedule. Change any of it and the dues are rebuilt;
+     a payment always follows its own due, never a position in the list. */
+  const sameShape = (a, b) => {
+    const num = (x) => Number(x) || 0;
+    return a.start === b.start && a.count === b.count && a.repeat === b.repeat
+      && num(a.amount) === num(b.amount) && num(a.graceDays) === num(b.graceDays)
+      && (a.end || '') === (b.end || '');
+  };
+
+  const reshape = (base, next) => {
+    const before = Array.isArray(base && base.dues) ? base.dues : [];
+    if (before.length && sameShape(base, next)) return before.map((d) => Object.assign({}, d));
+    const dues = build(next);
+    const byId = {};
+    const byDate = {};
+    const used = {};
+    before.filter((d) => d.status === 'paid').forEach((d) => {
+      byId[d.id] = d;
+      if (!byDate[d.due]) byDate[d.due] = d;
+    });
+    dues.forEach((d) => {
+      const old = byId[d.id] || byDate[d.due];
+      if (!old || used[old.id]) return;
+      used[old.id] = true;
+      d.status = 'paid';
+      d.paidAt = old.paidAt;
+      d.entryId = old.entryId;
+    });
+    /* a payment whose due is no longer in the schedule is still money he paid:
+       it stays as a paid row so the record is never silently dropped */
+    before.forEach((d) => {
+      if (d.status !== 'paid' || used[d.id]) return;
+      dues.push({ id: d.id, n: 0, due: d.due, status: 'paid', paidAt: d.paidAt, entryId: d.entryId, carried: true });
+    });
+    dues.sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0));
+    dues.forEach((d, i) => { d.n = i + 1; });
+    return dues;
   };
 
   /* every public helper works on a migrated copy, so an old record can never read as empty */
@@ -157,5 +198,5 @@ const Plans = (() => {
     };
   };
 
-  return { KINDS, step, back, build, migrate, unpaid, paidList, paidCount, nextDue, late, graceEnd, daysToGraceEnd, status, pay, offer, summary };
+  return { KINDS, step, back, build, reshape, sameShape, migrate, unpaid, paidList, paidCount, nextDue, late, graceEnd, daysToGraceEnd, status, pay, offer, summary };
 })();

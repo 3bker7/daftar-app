@@ -35,6 +35,9 @@ async function load() {
   S.entries = entries;
   S.folders = folders.sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
   S.plans = plans.map((p) => Plans.migrate(p));
+  await Profile.load();
+  S.purposeDraft = Profile.state.chosen.slice();
+  S.onboard = Profile.state.firstRun || !Profile.any();
   try {
     const est = await Promise.race([
       navigator.storage.estimate(),
@@ -125,15 +128,33 @@ const HEAD = {
   archive: ['الأرشيف', 'كل دفعة بصورتها وتاريخها.'],
   friends: ['أصدقائي', 'فلوس حد تاني، للعرض بس'],
   plans: ['الأقساط', 'مواعيدها قدامك على طول.'],
-  settings: ['الإعدادات', 'نسخة احتياطية وتثبيت وتنبيهات.']
+  settings: ['الإعدادات', 'نسخة احتياطية وتثبيت وتنبيهات.'],
+  company: ['أقساط الشركة', 'أقساط العملاء اللي عليهم فلوس.'],
+  store: ['المخزن', 'اللي داخل واللي خارج.']
 };
 
 function render(opts = {}) {
+  const bar = document.querySelector('.tabbar');
+  if (S.onboard) {
+    $('#screenTitle').textContent = 'Ingobia';
+    $('#screenSub').textContent = 'Follow where my money';
+    view.innerHTML = V.onboarding(S);
+    if (bar) bar.hidden = true;
+    window.scrollTo({ top: 0 });
+    return;
+  }
+  if (bar) bar.hidden = false;
+  const allowed = Profile.tabs();
+  if (allowed.indexOf(S.tab) < 0) S.tab = 'home';
   const [title, sub] = HEAD[S.tab] || HEAD.home;
   $('#screenTitle').textContent = title;
   $('#screenSub').textContent = sub;
   view.innerHTML = V[S.tab](S);
-  document.querySelectorAll('.tab[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
+  if (bar) bar.classList.toggle('many', allowed.length >= 6);
+  document.querySelectorAll('.tab[data-tab]').forEach((b) => {
+    b.hidden = allowed.indexOf(b.dataset.tab) < 0;
+    b.classList.toggle('on', b.dataset.tab === S.tab);
+  });
   Photos.hydrate();
   if (opts.focusSearch) {
     const q = $('#q');
@@ -272,7 +293,7 @@ function entryFormHTML(pre, entry) {
   const currentCat = catOf(entry ? entry.folderId : null);
   /* his own folders show up as categories, but only in the grid that fits them */
   const extraFolders = type !== 'expense' ? [] : S.folders.filter((f) => !Categories.LIST.some((c) => Categories.norm(c.name) === Categories.norm(f.name)));
-  const cats = Categories.forKind(type);
+  const cats = Categories.forKind(type).filter((c) => Profile.categoryAllowed(c));
   const catTile = (id, name, icon) => `<button class="cattile${currentCat === id ? ' on' : ''}" type="button" data-act="pickCat" data-id="${U.esc(id)}">
       <span class="cat-ico">${V.catIcon(icon)}</span>
       <span class="cat-name">${U.esc(name)}</span>
@@ -699,11 +720,7 @@ async function savePlan(form) {
     createdAt: base.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
-  /* the schedule follows the definition; dues he already paid stay paid */
-  const keep = (base.dues || []).length && base.start === plan.start && base.count === plan.count && base.repeat === plan.repeat;
-  const paidBefore = (base.dues || []).filter((d) => d.status === 'paid');
-  plan.dues = keep ? base.dues.map((d) => Object.assign({}, d)) : Plans.build(plan);
-  if (!keep) paidBefore.forEach((pd, i) => { if (plan.dues[i]) { plan.dues[i].status = 'paid'; plan.dues[i].paidAt = pd.paidAt; plan.dues[i].entryId = pd.entryId; } });
+  plan.dues = Plans.reshape(base, plan);
   plan.paidCount = Plans.paidCount(plan);
   plan.nextDue = Plans.nextDue(plan) || startIso;
   if (plan.count && plan.paidCount >= plan.count) plan.active = false;
@@ -774,50 +791,105 @@ async function doImport(file) {
   await doImportText(await file.text());
 }
 
+/* Restoring a backup is all or nothing: every file is written first, then every
+   row, and anything that fails undoes what it already wrote. A half-restored
+   phone is worse than a refused file. */
+function backupLooksSane(data) {
+  if (!data || data.app !== 'daftar' || !Array.isArray(data.entries)) return false;
+  const okEntry = (e) => e && typeof e.id === 'string' && e.id && typeof e.date === 'string' && e.date;
+  if (!data.entries.every(okEntry)) return false;
+  const okRow = (x) => x && typeof x.id === 'string' && x.id;
+  if ((data.folders || []).some((f) => !okRow(f))) return false;
+  if ((data.plans || []).some((p) => !okRow(p))) return false;
+  return true;
+}
+
+async function undoImportedFiles(photoIds, docs) {
+  for (const id of photoIds) { try { await Photos.remove(id); } catch (e) { /* best effort */ } }
+  if (Native && typeof Native.docDelete === 'function') {
+    for (const d of docs) { try { Native.docDelete(d.id, d.ext); } catch (e) { /* best effort */ } }
+  }
+}
+
 async function doImportText(text) {
+  let data = null;
+  try { data = JSON.parse(text); } catch (e) { data = null; }
+  if (!backupLooksSane(data)) { toast('الملف مش نسخة Ingobia صحيحة'); return; }
+
+  const newFolders = (data.folders || []).filter((f) => !S.folders.some((x) => x.id === f.id));
+  const newPlans = (data.plans || []).filter((p) => !S.plans.some((x) => x.id === p.id));
+  const newEntries = data.entries.filter((e) => !S.entries.some((x) => x.id === e.id));
+
+  /* stage 1: the files. Nothing in the database is touched until every one is in. */
+  const madePhotos = [];
+  const madeDocs = [];
+  const rows = [];
+  let lostDocs = 0;
   try {
-    const data = JSON.parse(text);
-    if (!data || data.app !== 'daftar' || !Array.isArray(data.entries)) throw new Error('bad');
-    let addedEntries = 0, addedPhotos = 0, addedDocs = 0, lostDocs = 0;
-    for (const f of data.folders || []) {
-      if (!S.folders.some((x) => x.id === f.id)) { await DB.put('folders', f); S.folders.push(f); }
-    }
-    for (const p of data.plans || []) {
-      if (!S.plans.some((x) => x.id === p.id)) { await DB.put('plans', p); S.plans.push(p); }
-    }
-    for (const e of data.entries) {
-      if (S.entries.some((x) => x.id === e.id)) continue;
+    for (const e of newEntries) {
       const photos = [];
       for (const ph of e.photosData || []) {
-        const nid = ph.id || U.uid();
-        const b64 = String(ph.dataUrl || '').split(',')[1] || '';
+        const b64 = String((ph && ph.dataUrl) || '').split(',')[1] || '';
         if (!b64) continue;
+        /* a fresh id every time: an old backup can never overwrite a photo already on the phone */
+        const nid = U.uid();
         await Photos.fromBase64(nid, b64);
+        madePhotos.push(nid);
         photos.push(nid);
-        addedPhotos++;
       }
       const docs = [];
+      let hasDocData = false;
       for (const dd of e.docsData || []) {
+        if (!dd) continue;
+        if (dd.data) hasDocData = true;
+        const nid = U.uid();
         let okDoc = false;
         if (Native && typeof Native.docSave === 'function' && dd.data) {
-          try { okDoc = Native.docSave(dd.id, dd.ext, dd.data) === true; } catch (err2) { okDoc = false; }
+          try { okDoc = Native.docSave(nid, dd.ext, dd.data) === true; } catch (x) { okDoc = false; }
         }
-        if (okDoc) { docs.push({ id: dd.id, name: dd.name, ext: dd.ext, size: dd.size }); addedDocs++; }
-        else { docs.push({ id: dd.id, name: dd.name, ext: dd.ext, size: dd.size, missing: true }); lostDocs++; }
+        if (okDoc) {
+          madeDocs.push({ id: nid, ext: dd.ext });
+          docs.push({ id: nid, name: dd.name, ext: dd.ext, size: dd.size });
+        } else {
+          docs.push({ id: dd.id || nid, name: dd.name, ext: dd.ext, size: dd.size, missing: true });
+          lostDocs++;
+        }
       }
-      const { photosData, docsData, ...rest } = e;
-      const finalDocs = (e.docsData && e.docsData.length) ? docs : (e.docs || []);
-      await DB.put('entries', { ...rest, photos, docs: finalDocs });
-      addedEntries++;
+      const rest = Object.assign({}, e);
+      delete rest.photosData;
+      delete rest.docsData;
+      rows.push(Object.assign(rest, { photos, docs: hasDocData ? docs : (e.docs || []) }));
     }
+  } catch (err) {
+    await undoImportedFiles(madePhotos, madeDocs);
+    toast('مقدرتش أقرا ملفات النسخة، ومفيش حاجة اتغيرت');
+    return;
+  }
+
+  /* stage 2: the rows, in one go, with the whole batch undone on the first refusal */
+  const made = [];
+  let failed = false;
+  try {
+    for (const f of newFolders) { if (await DB.put('folders', f) === false) throw new Error('save'); made.push(['folders', f.id]); }
+    for (const p of newPlans) { if (await DB.put('plans', p) === false) throw new Error('save'); made.push(['plans', p.id]); }
+    for (const r of rows) { if (await DB.put('entries', r) === false) throw new Error('save'); made.push(['entries', r.id]); }
+  } catch (err) {
+    failed = true;
+  }
+  if (failed) {
+    for (const [store, id] of made.reverse()) { try { await DB.del(store, id); } catch (e) { /* best effort */ } }
+    await undoImportedFiles(madePhotos, madeDocs);
     await load();
     render();
-    const docPart = addedDocs ? ` و${addedDocs} ملف` : '';
-    const lostPart = lostDocs ? ` (${lostDocs} ملف قديم كان اسمه بس ومفيش محتواه)` : '';
-    toast(`اترجعت ${addedEntries} سجل و${addedPhotos} صورة${docPart}${lostPart}`);
-  } catch (err) {
-    toast('الملف مش نسخة Ingobia صحيحة');
+    toast('النسخة مترجعتش. مفيش حاجة اتغيرت.');
+    return;
   }
+
+  await load();
+  render();
+  const docPart = madeDocs.length ? ` و${madeDocs.length} ملف` : '';
+  const lostPart = lostDocs ? ` (${lostDocs} ملف قديم كان اسمه بس ومفيش محتواه)` : '';
+  toast(`اترجعت ${rows.length} سجل و${madePhotos.length} صورة${docPart}${lostPart}`);
 }
 
 /* ---------- photo viewer ---------- */
@@ -971,6 +1043,8 @@ async function wipeAll() {
   await DB.clear('plans');
   await DB.clear('photos');
   await DB.clear('meta');
+  Sharing.reset();
+  Friends.reset();
   if (Native && Native.wipeFiles) { try { Native.wipeFiles(); } catch (e) { /* ignore */ } }
   await load();
   S.tab = 'home';
@@ -1098,15 +1172,32 @@ document.addEventListener('click', async (ev) => {
       if (!f) break;
       if (t.dataset.armed !== '1') { t.dataset.armed = '1'; t.textContent = 'متأكد؟ الحركات هتنقل لـ«حاجة تانية»'; break; }
       let target = S.folders.find((x) => x.name === 'حاجة تانية' && x.id !== f.id);
-      if (!target) { target = { id: U.uid(), name: 'حاجة تانية', budget: 0, createdAt: new Date().toISOString() }; await DB.put('folders', target); }
-      let moved = 0;
-      for (const e of S.entries.filter((x) => x.folderId === f.id)) {
-        e.folderId = target.id;
-        e.updatedAt = new Date().toISOString();
-        if (await DB.put('entries', e) !== false) moved++;
+      if (!target) {
+        target = { id: U.uid(), name: 'حاجة تانية', budget: 0, createdAt: new Date().toISOString() };
+        if (await DB.put('folders', target) === false) { toast('مقدرتش أعمل فولدر «حاجة تانية»، والفولدر زي ما هو'); break; }
       }
-      for (const pl of S.plans.filter((x) => x.folderId === f.id)) { pl.folderId = target.id; await DB.put('plans', pl); }
-      await DB.del('folders', f.id);
+      /* the folder is only deleted once every record inside it has really moved */
+      let moved = 0, stuck = 0;
+      for (const e of S.entries.filter((x) => x.folderId === f.id)) {
+        const copy = Object.assign({}, e, { folderId: target.id, updatedAt: new Date().toISOString() });
+        if (await DB.put('entries', copy) === false) stuck++; else moved++;
+      }
+      for (const pl of S.plans.filter((x) => x.folderId === f.id)) {
+        const copy = Object.assign({}, pl, { folderId: target.id });
+        if (await DB.put('plans', copy) === false) stuck++;
+      }
+      if (stuck) {
+        await load();
+        render();
+        toast(`مقدرتش أنقل ${stuck} حاجة، فالفولدر زي ما هو ومفيش حاجة اتمسحت`);
+        break;
+      }
+      if (await DB.del('folders', f.id) === false) {
+        await load();
+        render();
+        toast('مقدرتش أمسح الفولدر، جرّب تاني');
+        break;
+      }
       closeSheet();
       S.folder = null;
       await load();
@@ -1253,6 +1344,33 @@ document.addEventListener('click', async (ev) => {
       openSheet('حسابك', Sharing.accountSheet(S));
       break;
     }
+    case 'onboardToggle': {
+      const draft = (S.purposeDraft || []).slice();
+      if (id === 'all') {
+        S.purposeDraft = draft.length === Profile.PURPOSES.length ? [] : Profile.PURPOSES.map((p) => p.id);
+      } else {
+        const at = draft.indexOf(id);
+        if (at > -1) draft.splice(at, 1); else draft.push(id);
+        S.purposeDraft = draft.filter((x) => x !== 'all');
+      }
+      render();
+      break;
+    }
+    case 'onboardSave': {
+      const list = (S.purposeDraft || []).slice();
+      if (!list.length) { toast('اختار حاجة الأول'); break; }
+      await Profile.save(list);
+      S.onboard = false;
+      S.tab = 'home';
+      render();
+      toast('تمام، الأقسام جاهزة');
+      break;
+    }
+    case 'openPurposes':
+      S.purposeDraft = Profile.state.chosen.slice();
+      S.onboard = true;
+      render();
+      break;
     case 'openSalary': openSheet('الراتب', V.salarySheet(S)); break;
     case 'openReports': S.reportKey = S.reportKey || Reports.thisKey(); openSheet('تقرير الشهر', V.reportSheet(S, S.reportKey)); break;
     case 'repPrev': S.reportKey = Reports.shift(S.reportKey || Reports.thisKey(), -1); openSheet('تقرير الشهر', V.reportSheet(S, S.reportKey)); break;

@@ -48,6 +48,16 @@ const Sharing = (() => {
     await DB.put('meta', { k: 'share', v: { outbox: store.outbox, inbox: store.inbox } });
   };
 
+  /* wiping the device clears what this store held in memory too, so an old
+     outbox can never be written back after the wipe */
+  const reset = () => {
+    store.id = '';
+    store.name = '';
+    store.outbox = [];
+    store.inbox = [];
+    loaded = false;
+  };
+
   const copyText = (text) => {
     try {
       if (Native && typeof Native.copyText === 'function') { Native.copyText(text); return true; }
@@ -174,5 +184,5 @@ const Sharing = (() => {
     <p class="hint">${backend.ready ? '' : 'الخدمة لسه مش متوصلة: البعثة بتتسجل ومش بتوصل لحد ما تتوصل.'}</p>`;
   };
 
-  return { store, backend, load, save, copyText, pickable, recipientOk, makeId, accountSheet, shareSheet, rangeKeys, RANGES };
+  return { store, backend, load, save, reset, copyText, pickable, recipientOk, makeId, accountSheet, shareSheet, rangeKeys, RANGES };
 })();
