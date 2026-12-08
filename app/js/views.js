@@ -849,17 +849,17 @@ const V = (() => {
         </div>`}
         <div class="field" style="margin-top:0">
           <label for="si-min">ينبهك عند</label>
-          <input class="input num" id="si-min" name="minQty" type="number" inputmode="decimal" step="1" min="0" placeholder="اختياري" value="${v.minQty ? U.moneyNum(v.minQty) : ''}">
+          <input class="input num" id="si-min" name="minQty" type="number" inputmode="decimal" step="1" min="0" placeholder="اختياري" value="${U.plainNum(v.minQty)}">
         </div>
       </div>
       <div class="field-row">
         <div class="field" style="margin-top:0">
           <label for="si-cost">سعر الشراء</label>
-          <input class="input num" id="si-cost" name="cost" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0" value="${v.cost ? U.moneyNum(v.cost) : ''}">
+          <input class="input num" id="si-cost" name="cost" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0" value="${U.plainNum(v.cost)}">
         </div>
         <div class="field" style="margin-top:0">
           <label for="si-price">سعر البيع</label>
-          <input class="input num" id="si-price" name="price" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0" value="${v.price ? U.moneyNum(v.price) : ''}">
+          <input class="input num" id="si-price" name="price" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0" value="${U.plainNum(v.price)}">
         </div>
       </div>
       ${edit ? `<div class="field">
@@ -901,11 +901,11 @@ const V = (() => {
       </label>` : ''}
       ${kind === 'in' ? `<div class="field">
         <label for="sm-price">سعر الشراء للوحدة</label>
-        <input class="input num" id="sm-price" name="unitPrice" type="number" inputmode="decimal" step="0.01" min="0" value="${it.cost ? U.moneyNum(it.cost) : ''}" placeholder="0">
+        <input class="input num" id="sm-price" name="unitPrice" type="number" inputmode="decimal" step="0.01" min="0" value="${U.plainNum(it.cost)}" placeholder="0">
       </div>` : ''}
       ${kind === 'out' ? `<div class="field">
         <label for="sm-price">سعر البيع للوحدة</label>
-        <input class="input num" id="sm-price" name="unitPrice" type="number" inputmode="decimal" step="0.01" min="0" value="${it.price ? U.moneyNum(it.price) : ''}" placeholder="0">
+        <input class="input num" id="sm-price" name="unitPrice" type="number" inputmode="decimal" step="0.01" min="0" value="${U.plainNum(it.price)}" placeholder="0">
       </div>` : ''}
       ${kind === 'in' || kind === 'out' ? `<div class="field">
         <label for="sm-party">${kind === 'in' ? 'المورد' : 'العميل'} <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
@@ -947,7 +947,7 @@ const V = (() => {
       </div>
       <div class="field">
         <label for="sr-qty">الكمية</label>
-        <input class="input num" id="sr-qty" name="qty" type="number" inputmode="decimal" step="1" min="0" placeholder="0" value="${left ? U.moneyNum(left) : ''}">
+        <input class="input num" id="sr-qty" name="qty" type="number" inputmode="decimal" step="1" min="0" placeholder="0" value="${U.plainNum(left)}">
       </div>
       <div class="field">
         <label for="sr-stage">البضاعة فين دلوقتي</label>

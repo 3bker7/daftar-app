@@ -375,7 +375,9 @@ const Stock = (() => {
     /* آخر سعر شراء بيتسجل للعرض، والتكلفة اللي بتتحسب هي المتوسط المرجح */
     if (kind === 'in' && unitPrice > 0) {
       next.cost = unitPrice;
-      const prevQty = Number(it.available) || 0;
+      /* المتوسط بيتحسب على اللي في إيده فعلًا (المتاح + المحجوز + مع المندوب)،
+         مش على المتاح بس: ١٠ متاح + ٥ محجوز وشراء ١٠ كان بيطلع ٧٥ بدل ٧٠ */
+      const prevQty = physicalOf(it);
       const prevAvg = Number(it.avgCost) || Number(it.cost) || 0;
       next.avgCost = Math.round(((prevQty * prevAvg + qty * unitPrice) / (prevQty + qty)) * 10000) / 10000;
     }

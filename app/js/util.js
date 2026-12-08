@@ -10,6 +10,13 @@ const U = (() => {
 
   const money = (n) => (n == null || isNaN(n) ? '—' : nf.format(n) + ' ج.م');
   const moneyNum = (n) => (n == null || isNaN(n) ? '—' : nf.format(n));
+  /* الرقم زي ما هو، من غير فواصل: اللي بيتحط في خانة type=number لازم يكون كده،
+     لأن الخانة بترفض «1,500» وتفضل فاضية والسجل بيتحفظ بصفر */
+  const plainNum = (n) => (n == null || n === '' || isNaN(Number(n)) ? '' : String(Number(n)));
+  /* الأرقام العربية-الهندية والفارسية بقت أرقام */
+  const digits = (v) => String(v == null ? '' : v)
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
 
   const parseISO = (iso) => {
     const [y, m, d] = String(iso).split('-').map(Number);
@@ -76,7 +83,7 @@ const U = (() => {
     };
   };
 
-  return { esc, money, moneyNum, dayWord, parseISO, toISO, todayISO, fmtDate, fmtShort, fmtMonth, fmtWeek, dayDiff, addDays, addMonths, addYears, uid, dueText, download, backupState };
+  return { esc, money, moneyNum, plainNum, digits, dayWord, parseISO, toISO, todayISO, fmtDate, fmtShort, fmtMonth, fmtWeek, dayDiff, addDays, addMonths, addYears, uid, dueText, download, backupState };
 })();
 
 /* ============ platform ============ */

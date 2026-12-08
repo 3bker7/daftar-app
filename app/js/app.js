@@ -515,8 +515,12 @@ async function saveEntry(form) {
     const fd = new FormData(form);
     const date = (fd.get('date') || '').toString() || U.todayISO();
     const titleRaw = (fd.get('title') || '').toString().trim();
-    const amountRaw = (fd.get('amount') || '').toString().replace(/[,\s]/g, '').replace('٫', '.').trim();
-    const amount = amountRaw === '' ? null : Number(amountRaw);
+    /* الأرقام اللي بتتكتب عربي (٥٠٠) أو فارسي لازم تتحول قبل الحساب، وإلا Number بترجع NaN
+       والسجل بيتكتب بمبلغ فاضي */
+    const amountTyped = U.digits((fd.get('amount') || '').toString()).replace(/[,\s]/g, '').replace('٫', '.').trim();
+    const amount = amountTyped === '' ? null : Number(amountTyped);
+    if (amountTyped !== '' && !isFinite(amount)) { toast('المبلغ اللي كتبته مش رقم. اكتبه أرقام بس، مثال: 250'); return; }
+    if (amountTyped !== '' && amount <= 0) { toast('المبلغ لازم يكون أكبر من صفر'); return; }
     const ctx = sheetCtx || {};
     const typeIn = (fd.get('type') || 'expense').toString();
     const catId = (fd.get('category') || '').toString();
@@ -817,8 +821,10 @@ async function savePlan(form) {
   const fd = new FormData(form);
   const title = (fd.get('title') || '').toString().trim();
   if (!title) { toast('اكتب اسم القسط'); return; }
-  const amountRaw = (fd.get('amount') || '').toString().replace(',', '.').trim();
+  const amountRaw = U.digits((fd.get('amount') || '').toString()).replace(',', '.').trim();
   const amount = amountRaw === '' ? null : Number(amountRaw);
+  if (amountRaw !== '' && !isFinite(amount)) { toast('المبلغ اللي كتبته مش رقم. اكتبه أرقام بس، مثال: 1200'); return; }
+  if (amountRaw !== '' && amount <= 0) { toast('المبلغ لازم يكون أكبر من صفر'); return; }
   const ctx = sheetCtx || {};
   const base = ctx.plan || {};
   const startIso = (fd.get('due') || '').toString() || U.todayISO();
@@ -939,7 +945,7 @@ async function saveCompanyPayment(form) {
   const fd = new FormData(form);
   const p = Company.plan((fd.get('planId') || '').toString());
   if (!p) { toast('مش لاقي القسط'); return; }
-  const amount = Number((fd.get('amount') || '').toString().replace(',', '.').trim()) || 0;
+  const amount = Number(U.digits((fd.get('amount') || '').toString()).replace(',', '.').trim()) || 0;
   if (!(amount > 0)) { toast('اكتب المبلغ اللي دفعه'); return; }
   const at = (fd.get('date') || '').toString() || U.todayISO();
   /* الغرامة بتتحط الأول على الخطة، والدفعة بعدها، والكتابة على الموبايل مرة واحدة.
@@ -2246,8 +2252,10 @@ window.addEventListener('scroll', () => {
 window.closeSheet = closeSheet;
 window.daftarImport = (text) => { doImportText(text); };
 window.daftarSheet = (b64) => { runStockImport(b64); };
-/* hooks for the test page: pick which template the import is for, then hand it bytes */
-window.daftarImport = (data) => runStockImport(data);
+/* hooks for the test page: pick which template the import is for, then hand it bytes.
+   الاسم هنا مختلف عن daftarImport عن قصد: دا اسم المسار الحقيقي اللي أندرويد بينده عليه
+   لما «رجّع نسخة». التاني كان بياخده منه، فرجوع النسخة على موبايل جديد كان بيروح لمستورد المخزن. */
+window.daftarImportSheet = (data) => runStockImport(data);
 window.daftarImportKind = (k) => { stockSheetKind = Stock.KIND_LABEL[k] ? k : 'count'; };
 window.daftarScan = (b64) => {
   Scan.decode(b64).then((text) => handleScanned(text)).catch(() => { toast('مش قادر أقرا الباركود، قرّبه وجرّب تاني'); });
