@@ -117,6 +117,41 @@ const Plans = (() => {
   };
   const late = (p, today) => unpaid(p).filter((d) => d.due < (today || U.todayISO()));
 
+  /* القسط الواحد ممكن يتدفع على مرتين: بنحتفظ بالمدفوع منه، والفاضل هو اللي بيتحسب.
+     الدفع الجزئي بيفضل مفتوح ومتأخر زي ما هو، وبيتقفل لما الفاضل يخلص. */
+  const dueAmount = (p, d) => Number(d && d.amount != null ? d.amount : (p && p.amount)) || 0;
+  const duePaid = (d) => Number(d && d.paidSoFar) || 0;
+  const dueLeft = (p, d) => Math.round((dueAmount(p, d) - duePaid(d)) * 100) / 100;
+  const totalLeft = (p) => Math.round(unpaid(p).reduce((n, d) => n + Math.max(0, dueLeft(p, d)), 0) * 100) / 100;
+
+  /* الفلوس بتتحسب على أقدم قسط مفتوح، جزء جزء. maxDues بيحدد أقصى عدد أقساط تلمسها
+     الدفعة (اللي اختاره من «بتدفع كام قسط؟»)، والباقي بيرجع في left. */
+  const apply = (p, amount, entryId, today, maxDues) => {
+    const src = migrate(p);
+    const plan = Object.assign({}, src, { dues: (src.dues || []).map((d) => Object.assign({}, d)) });
+    const t = today || U.todayISO();
+    let left = Math.round((Number(amount) || 0) * 100) / 100;
+    let touched = 0;
+    (plan.dues || []).forEach((d) => {
+      if (left <= 0.005) return;
+      if (d.status === 'paid') return;
+      if (maxDues != null && touched >= maxDues) return;
+      const need = Math.max(0, dueLeft(plan, d));
+      if (need <= 0.005) { d.status = 'paid'; return; }
+      const take = Math.min(need, left);
+      d.paidSoFar = Math.round((duePaid(d) + take) * 100) / 100;
+      left = Math.round((left - take) * 100) / 100;
+      if (dueLeft(plan, d) <= 0.005) { d.status = 'paid'; d.paidAt = t; d.entryId = entryId || null; }
+      touched++;
+    });
+    plan.paidCount = paidCount(plan);
+    if (plan.count && plan.paidCount >= Number(plan.count)) plan.active = false;
+    if (!unpaid(plan).length) plan.active = false;
+    plan.nextDue = nextDue(plan);
+    plan.updatedAt = new Date().toISOString();
+    return { plan, left };
+  };
+
   /* A debt ends on a date; after it there is a grace window, and a penalty after that. */
   const graceEnd = (p) => {
     if (!p.end) return '';
@@ -202,5 +237,5 @@ const Plans = (() => {
     };
   };
 
-  return { KINDS, step, back, build, reshape, sameShape, migrate, unpaid, paidList, paidCount, nextDue, late, graceEnd, daysToGraceEnd, status, pay, offer, summary };
+  return { KINDS, step, back, build, reshape, sameShape, migrate, unpaid, paidList, paidCount, nextDue, late, graceEnd, daysToGraceEnd, status, pay, offer, summary, dueAmount, duePaid, dueLeft, totalLeft, apply };
 })();

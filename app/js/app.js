@@ -557,45 +557,41 @@ async function saveEntry(form) {
       opId: base.opId || (ctx.pre && ctx.pre.opId) || U.uid()
     };
     if (!base.id && S.entries.some((x) => x.opId && x.opId === entry.opId)) return;
-    /* الدفع على قسط: المبلغ لازم يساوي الأقساط اللي هتتعلّم مدفوعة بالظبط.
-       قبل كده ٥٠٠ على قسط ١٢٠٠ كان بيسجل ٥٠٠ ويعلّم القسط كله مدفوع، والفاضل يختفي،
-       و٥٠٠٠ كان بيتسجل زيادة من غير حساب. والعدد اللي اختاره من «بتدفع كام قسط؟»
-       كان بيضيع في الطريق، فبقى بيتنقل مع الفورم وبيتحاسب عليه. */
-    let payN = 0;
+    /* الدفع على قسط: الفلوس بتتحسب على أقدم قسط مفتوح، والجزء الباقي بيفضل مفتوح ومتأخر.
+       بنرفض بس لو المبلغ أكبر من اللي عليه، أو لو العدد اللي اختاره المبلغ مش مغطيه. */
+    let payAmt = null;
+    let payCountMax = null;
     if (!base.id && entry.planId) {
       const plan = S.plans.find((x) => x.id === entry.planId);
-      const due = plan ? Number(plan.amount) || 0 : 0;
+      const amt = entry.amount == null ? null : Number(entry.amount);
       const chosenRaw = ctx.payCount != null ? ctx.payCount : (ctx.pre ? ctx.pre.payCount : null);
       const chosen = chosenRaw == null || chosenRaw === '' ? null : Number(chosenRaw);
+      const nWord = (n) => (n === 1 ? 'قسط واحد' : (n === 2 ? 'قسطين' : n + ' أقساط'));
       if (chosen != null && (!isFinite(chosen) || Math.round(chosen) !== chosen || chosen < 1)) {
         toast('عدد الأقساط لازم يكون رقم صحيح أكبر من صفر');
         return;
       }
-      const amt = entry.amount == null ? null : Number(entry.amount);
-      const left = plan ? Plans.unpaid(plan).length : 0;
-      const cents = (v) => Math.round(Number(v) * 100);
-      const nWord = (n) => (n === 1 ? 'قسط واحد' : (n === 2 ? 'قسطين' : n + ' أقساط'));
-      if (!(due > 0)) {
-        payN = chosen == null ? 1 : chosen;
+      if (!plan) {
+        payCountMax = chosen == null ? 1 : chosen;
       } else if (amt == null || !(amt > 0)) {
-        toast('اكتب المبلغ. القسط ' + U.money(due));
+        toast('اكتب المبلغ. القسط ' + U.money(plan.amount));
         return;
-      } else if (chosen != null) {
-        if (cents(amt) !== cents(due * chosen)) {
-          toast('القسط ' + U.money(due) + '. ' + nWord(chosen) + ' = ' + U.money(due * chosen) + '، اكتب ' + U.money(due * chosen) + ' بالظبط');
-          return;
-        }
-        if (plan && chosen > left) { toast(left ? ('فاضل ' + nWord(left) + ' بس') : 'القسط ده خلص، مفيش أقساط فاضلة'); return; }
-        payN = chosen;
       } else {
-        const k = amt / due;
-        const rk = Math.round(k);
-        if (!(rk >= 1) || Math.abs(k - rk) > 0.000001) {
-          toast('القسط ' + U.money(due) + '. المبلغ لازم يكون القسط أو مضاعفه، مش ' + U.money(amt));
+        const owed = Plans.totalLeft(plan);
+        if (amt > owed + 0.005) {
+          toast('المبلغ أكبر من اللي عليه. عليه ' + U.money(owed) + ' بس');
           return;
         }
-        if (plan && rk > left) { toast(left ? ('فاضل ' + nWord(left) + ' بس، واللي كتبته يساوي ' + nWord(rk)) : 'القسط ده خلص، مفيش أقساط فاضلة'); return; }
-        payN = rk;
+        if (chosen != null && chosen >= 2) {
+          let need = 0, k = 0;
+          for (const d of Plans.unpaid(plan)) { if (k >= chosen) break; need += Math.max(0, Plans.dueLeft(plan, d)); k++; }
+          if (amt + 0.005 < Math.round(need * 100) / 100) {
+            toast(nWord(chosen) + ' محتاجين ' + U.money(Math.round(need * 100) / 100) + '، واللي كتبته ' + U.money(amt));
+            return;
+          }
+          payCountMax = chosen;
+        }
+        payAmt = amt;
       }
     }
     closeSheet();
@@ -605,9 +601,12 @@ async function saveEntry(form) {
       const plan = S.plans.find((x) => x.id === entry.planId);
       if (plan) {
         const before = JSON.parse(JSON.stringify(plan));
-        const n = payN > 0 ? payN : 1;
         let paidPlan = null;
-        try { paidPlan = Plans.pay(plan, n, entry.id); } catch (e) { paidPlan = null; }
+        try {
+          paidPlan = payAmt != null
+            ? Plans.apply(plan, payAmt, entry.id, U.todayISO(), payCountMax).plan
+            : Plans.pay(plan, payCountMax || 1, entry.id);
+        } catch (e) { paidPlan = null; }
         const okPlan = paidPlan ? await DB.put('plans', paidPlan) : false;
         if (okPlan === false) {
           /* the payment and the plan move together or not at all */
