@@ -1,5 +1,5 @@
 /* ============ app ============ */
-const S = { entries: [], folders: [], plans: [], tab: 'home', folder: null, q: '', storage: 0, lastBackup: null, salary: null, daily: { on: true, time: '21:00' }, cycles: [], reportKey: null, movesKey: 'all', movesKind: 'all', movesFolder: '' };
+const S = { entries: [], folders: [], plans: [], auto: {}, tab: 'home', folder: null, q: '', storage: 0, lastBackup: null, salary: null, daily: { on: true, time: '21:00' }, cycles: [], reportKey: null, movesKey: 'all', movesKind: 'all', movesFolder: '' };
 let draftPhotos = [];
 let draftDocs = [];
 let pendingUpload = null;
@@ -51,6 +51,10 @@ async function load() {
     const lb = await DB.get('meta', 'lastBackup');
     S.lastBackup = lb ? lb.v : null;
   } catch (e) { /* ignore */ }
+  /* the weekly copy is written by the phone itself, so its date lives there */
+  try {
+    S.auto = Native && typeof Native.backupInfo === 'function' ? JSON.parse(Native.backupInfo() || '{}') : {};
+  } catch (e) { S.auto = {}; }
   try {
     const sal = await DB.get('meta', 'salary');
     S.salary = Salary.norm(sal ? sal.v : null);
@@ -1172,6 +1176,9 @@ async function doExport() {
     U.download(new Blob([json], { type: 'application/json' }), filename);
   }
   await DB.put('meta', { k: 'lastBackup', v: U.todayISO() });
+  try {
+    S.auto = Native && typeof Native.backupInfo === 'function' ? JSON.parse(Native.backupInfo() || '{}') : (S.auto || {});
+  } catch (e) { /* the line falls back to the manual date */ }
   await load();
   render();
   toast('النسخة اتحفظت');
@@ -1462,7 +1469,7 @@ async function wipeAll() {
 }
 
 /* ---------- events ---------- */
-document.addEventListener('click', async (ev) => {
+const clickAction = async (ev) => {
   const nav = ev.target.closest('[data-tab]');
   if (nav && (nav.classList.contains('tab') || nav.classList.contains('row'))) {
     S.tab = nav.dataset.tab;
@@ -1789,16 +1796,37 @@ document.addEventListener('click', async (ev) => {
     }
     case 'onboardSave': {
       const list = (S.purposeDraft || []).slice();
-      if (!list.length) { toast('اختار حاجة الأول'); break; }
-      await Profile.save(list);
+      if (!list.length) {
+        S.onboardMsg = 'اختار قسم واحد على الأقل. مش هينفع أكمّل من غير قسم.';
+        S.onboardBusy = false;
+        render();
+        break;
+      }
+      S.onboardBusy = true;
+      S.onboardMsg = '';
+      render();
+      let saved = null;
+      try { saved = await Profile.save(list); } catch (e) { saved = null; }
+      S.onboardBusy = false;
+      if (!saved) {
+        S.onboardMsg = 'مش قادر أحفظ اختيارك. جرّب تاني، ولو فضل كده اقفل التطبيق وافتحه.';
+        render();
+        break;
+      }
       S.onboard = false;
-      S.tab = 'home';
+      S.onboardMsg = '';
+      S.tab = S.onboardFrom || 'home';
+      S.onboardFrom = null;
+      if (Profile.tabs().indexOf(S.tab) < 0) S.tab = 'home';
       render();
       toast('تمام، الأقسام جاهزة');
       break;
     }
     case 'openPurposes':
       S.purposeDraft = Profile.state.chosen.slice();
+      S.onboardFrom = S.tab;
+      S.onboardMsg = '';
+      S.onboardBusy = false;
       S.onboard = true;
       render();
       break;
@@ -1982,6 +2010,10 @@ document.addEventListener('click', async (ev) => {
     }
     default: break;
   }
+};
+/* an action that throws still answers him: silence reads as a dead button */
+document.addEventListener('click', (ev) => {
+  clickAction(ev).catch(() => toast('مش قادر أكمّل. جرّب تاني'));
 });
 
 document.addEventListener('submit', async (ev) => {

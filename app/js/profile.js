@@ -26,12 +26,30 @@ const Profile = (() => {
     return state;
   };
 
+  /* Returns the saved list, or null when the phone did not take it. The caller
+     must be able to tell: a press that saves nothing and says nothing is how
+     «تمام، ابدأ» looked dead. */
   const save = async (chosen) => {
     let list = Array.from(new Set((chosen || []).filter((id) => PURPOSES.some((p) => p.id === id))));
     if (list.indexOf('all') > -1) list = PURPOSES.filter((p) => p.id !== 'all').map((p) => p.id);
+    if (!list.length) return null;
+    let ok = false;
+    try {
+      ok = await DB.put('meta', { k: 'purposes', v: { chosen: list, at: new Date().toISOString() } });
+    } catch (e) {
+      ok = false;
+    }
+    if (ok === false) return null;
+    /* read it back: the write reported success only if the row is really there */
+    try {
+      const row = await DB.get('meta', 'purposes');
+      const back = row && row.v && Array.isArray(row.v.chosen) ? row.v.chosen : null;
+      if (!back || back.slice().sort().join(',') !== list.slice().sort().join(',')) return null;
+    } catch (e) {
+      return null;
+    }
     state.chosen = list;
     state.firstRun = false;
-    await DB.put('meta', { k: 'purposes', v: { chosen: list, at: new Date().toISOString() } });
     return list;
   };
 

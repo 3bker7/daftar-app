@@ -163,6 +163,16 @@ const V = (() => {
     return h;
   };
 
+  /* the one thing that protects him when the phone is gone */
+  const backupNotice = (S) => {
+    if (!S.entries.length) return '';
+    const st = U.backupState(S.lastBackup, S.auto, todayISO());
+    if (!st.stale) return '';
+    const head = st.never ? 'مفيش نسخة احتياطية لسه.' : `نسختك الاحتياطية بقالها ${U.dayWord(st.days)}.`;
+    return `<div class="notice notice-warn">${icon.alert}<div><b>${head}</b> كل اللي سجلته على الموبايل بس. لو ضاع أو اتمسح، مفيش حاجة ترجع.
+      <div style="margin-top:8px"><button class="btn btn-sm btn-primary" type="button" data-act="export">${icon.down} صدّر نسخة دلوقتي</button></div></div></div>`;
+  };
+
   const salaryNotice = (S) => {
     const sal = Salary.norm(S.salary);
     if (!Number(sal.amount)) return '';
@@ -258,7 +268,9 @@ const V = (() => {
     const cats = rep.rows.slice(0, 4);
 
     const cards = Profile.cards();
-    let html = cards.summary ? `<section class="summary">
+    /* the backup line comes first: it is the one thing that cannot wait a scroll */
+    let html = backupNotice(S);
+    html += cards.summary ? `<section class="summary">
       <p class="eyebrow">ملخص فلوسك · ${esc(Reports.label(monthKey))}</p>
       <div class="summary-net">
         <span>الفرق</span>
@@ -342,7 +354,10 @@ const V = (() => {
             </span>
           </button>`).join('')}
       </div>
-      <div class="savebar"><button class="btn btn-primary btn-save" type="button" data-act="onboardSave" ${chosen.length ? '' : 'disabled'}>تمام، ابدأ</button></div>
+      <div class="savebar">
+        <p class="tiny onboard-say${S.onboardMsg ? ' bad' : ''}" id="onboardSay">${esc(S.onboardMsg || (chosen.length ? 'مختار: ' + chosen.map((id) => (Profile.PURPOSES.filter((x) => x.id === id)[0] || {}).label || '').filter(Boolean).join(' · ') : 'اختار قسم واحد على الأقل عشان تكمّل'))}</p>
+        <button class="btn btn-primary btn-save" type="button" data-act="onboardSave"${S.onboardBusy ? ' aria-busy="true"' : ''}>${S.onboardBusy ? 'بحفظ…' : 'تمام، ابدأ'}</button>
+      </div>
     </div>`;
   };
 
@@ -1294,6 +1309,7 @@ const V = (() => {
     const size = S.storage ? `${(S.storage / 1048576).toFixed(1)} ميجا` : '—';
     const sal = Salary.norm(S.salary);
     const cyc = Salary.cycle(sal);
+    const bst = U.backupState(S.lastBackup, S.auto, todayISO());
     return `<div class="setting">
         <h3>انت بتستخدم البرنامج في إيه</h3>
         <p>اختار الأقسام اللي تظهرلك. اللي تقفله بيتخبى بس، وبياناته تفضل زي ما هي.</p>
@@ -1342,13 +1358,15 @@ const V = (() => {
 
       <div class="setting">
         <h3>النسخة الاحتياطية</h3>
-        <p>كل حاجة محفوظة على جهازك انت بس، مفيش سيرفر. النسخة دي بتشمل السجلات والصور، مش ملفات PDF والإكسل.</p>
+        <p>كل حاجة محفوظة على جهازك انت بس، مفيش سيرفر. النسخة بتشمل السجلات والصور وملفات PDF والإكسل نفسها، مش أسمائها بس.</p>
         <div class="setting-row">
           <button class="btn btn-sm" type="button" data-act="export">${icon.down} صدّر نسخة</button>
           <button class="btn btn-sm" type="button" data-act="import">${icon.up} رجّع نسخة</button>
           <button class="btn btn-sm" type="button" data-act="exportCsv">${icon.down} نزّل CSV</button>
         </div>
-        <p class="hint">${S.entries.length} سجل · ${photos} صورة · ${size}${S.lastBackup ? ' · آخر نسخة ' + esc(fmtShort(S.lastBackup)) : ''}</p>
+        <p class="hint">${S.entries.length} سجل · ${photos} صورة · ${size} · ${esc(bst.text)}</p>
+        <p class="hint">النسخة الأوتوماتيك: كل سبت التطبيق بيعمل نسخة لوحده في مجلد التنزيلات/Ingobia، وبيحتفظ بآخر ٤ نسخ.${S.auto && S.auto.count ? ' عندك ' + S.auto.count + ' نسخة أوتوماتيك.' : ''}${S.auto && S.auto.fail ? ' آخر محاولة فشلت، جرّب تصدّر بإيدك.' : ''}</p>
+        ${bst.stale && S.entries.length ? `<div class="notice notice-warn">${icon.alert}<div><b>${bst.never ? 'مفيش نسخة احتياطية لسه.' : 'عدّت ' + U.dayWord(bst.days) + ' من غير نسخة.'}</b> لو الموبايل ضاع، مفيش حاجة ترجع.<div style="margin-top:8px"><button class="btn btn-sm btn-primary" type="button" data-act="export">${icon.down} صدّر نسخة دلوقتي</button></div></div></div>` : ''}
       </div>
 
       <div class="setting">

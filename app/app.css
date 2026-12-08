@@ -710,7 +710,9 @@ textarea.input { min-height: 74px; resize: vertical; }
 .tabbar .tab span { font-size: 10.5px; }
 
 /* ---------------- first run ---------------- */
-.onboard { padding: 6px 2px 0; }
+.onboard { padding: 6px 2px 96px; }
+.onboard-say { text-align: center; margin: 0 0 8px; color: var(--ink-2); }
+.onboard-say.bad { color: var(--red); font-weight: 600; }
 .onboard-title { font-size: 23px; font-weight: 800; margin: 4px 0 6px; }
 .onboard-sub { font-size: 14.5px; color: var(--ink-2); line-height: 1.7; margin: 0 0 16px; }
 .purposes { display: flex; flex-direction: column; gap: 10px; }

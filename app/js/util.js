@@ -61,7 +61,22 @@ const U = (() => {
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   };
 
-  return { esc, money, moneyNum, dayWord, parseISO, toISO, todayISO, fmtDate, fmtShort, fmtMonth, fmtWeek, dayDiff, addDays, addMonths, addYears, uid, dueText, download };
+  /* one line that answers: is my data safe, and since when?
+     the manual export and the weekly automatic copy both count. */
+  const backupState = (manual, auto, today) => {
+    const now = today || todayISO();
+    const ok = (x) => /^\d{4}-\d{2}-\d{2}$/.test(String(x || ''));
+    const dates = [manual, auto && auto.lastAuto].filter(ok).sort();
+    if (!dates.length) return { latest: null, days: null, stale: true, never: true, text: 'لسه مفيش نسخة احتياطية' };
+    const latest = dates[dates.length - 1];
+    const days = Math.max(0, dayDiff(latest, now));
+    return {
+      latest, days, stale: days >= 7, never: false,
+      text: days === 0 ? 'آخر نسخة النهاردة' : `آخر نسخة ${fmtShort(latest)} · بقالها ${dayWord(days)}`
+    };
+  };
+
+  return { esc, money, moneyNum, dayWord, parseISO, toISO, todayISO, fmtDate, fmtShort, fmtMonth, fmtWeek, dayDiff, addDays, addMonths, addYears, uid, dueText, download, backupState };
 })();
 
 /* ============ platform ============ */
