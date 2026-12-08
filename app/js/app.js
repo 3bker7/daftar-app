@@ -2429,9 +2429,16 @@ window.daftarResume = () => { refreshPerm(); if (typeof render === 'function' &&
   render();
   observeNav();
   takeShared();
+  /* مفيش service worker خلاص: مكانش بيتنشر مع صفحة المعاينة، ومسارات الكاش
+     جواه كانت بتشاور على app.js في الجذر مش js/app.js فالتثبيت بيفشل. وأي كاش
+     بيخلي المتصفح يقدم نسخة قديمة، وده عكس اللي بنعمله بـ?v=. بنشيل أي تسجيل
+     قديم لو كان اتسجل عند حد من قبل */
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
-    });
+    navigator.serviceWorker.getRegistrations()
+      .then((rs) => rs.forEach((r) => { try { r.unregister(); } catch (e) { /* ignore */ } }))
+      .catch(() => {});
+    if (window.caches && caches.keys) {
+      caches.keys().then((ks) => ks.forEach((k) => { try { caches.delete(k); } catch (e) { /* ignore */ } })).catch(() => {});
+    }
   }
 })();
