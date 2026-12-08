@@ -758,6 +758,7 @@ async function saveSalary(form) {
 async function doExport() {
   toast('بجهز النسخة…');
   const out = { app: 'daftar', version: 2, exportedAt: new Date().toISOString(), folders: S.folders, plans: S.plans, entries: [] };
+  let unreadable = 0;
   for (const e of S.entries) {
     const photos = [];
     for (const pid of e.photos || []) {
@@ -769,9 +770,18 @@ async function doExport() {
     for (const d of e.docs || []) {
       let data = '';
       try { data = Native && typeof Native.docBase64 === 'function' ? Native.docBase64(d.id, d.ext) : ''; } catch (err) { data = ''; }
+      /* a file we cannot read is counted, so the backup is refused instead of
+         being written without his PDFs */
+      if (!data && !d.missing) unreadable++;
       docs.push({ id: d.id, name: d.name, ext: d.ext, size: d.size, data });
     }
     out.entries.push({ ...e, photosData: photos, docsData: docs });
+  }
+  if (unreadable) {
+    toast(Native
+      ? `مش هعمل نسخة ناقصة: ${unreadable} ملف مش قادر أقرا محتواه. جرّب تاني.`
+      : `النسخة الكاملة بالملفات بتتعمل من التطبيق على الموبايل. المتصفح مش بيشيل محتوى ${unreadable} ملف، فمش هعمل نسخة ناقصة.`);
+    return;
   }
   const json = JSON.stringify(out);
   const filename = `daftar-${U.todayISO()}.json`;
@@ -1144,7 +1154,23 @@ document.addEventListener('click', async (ev) => {
           }
           if (blocked) { toast('مقدرتش أمسح ملف من الموبايل، فسجلت الحركة زي ما هي'); t.dataset.armed = '0'; break; }
           for (const pid of e.photos || []) await Photos.remove(pid);
-          await DB.del('entries', id);
+          if (await DB.del('entries', id) === false) { toast('مقدرتش أمسح الحركة، جرّب تاني'); break; }
+          /* a payment that is gone must not leave its due looking paid */
+          if (e.planId) {
+            const plan = S.plans.find((x) => x.id === e.planId);
+            if (plan) {
+              const src = Plans.migrate(plan);
+              const wasComplete = Plans.unpaid(src).length === 0 || (Number(src.count) ? Plans.paidCount(src) >= Number(src.count) : false);
+              const dues = (src.dues || []).map((d) => (d.entryId === e.id
+                ? Object.assign({}, d, { status: 'due', paidAt: null, entryId: null })
+                : Object.assign({}, d)));
+              const next = Object.assign({}, src, { dues, updatedAt: new Date().toISOString() });
+              next.paidCount = Plans.paidCount(next);
+              next.nextDue = Plans.nextDue(next) || next.start;
+              if (wasComplete) next.active = true;
+              if (await DB.put('plans', next) === false) toast('الحركة اتمسحت، بس القسط لسه زي ما هو. جرّب تاني');
+            }
+          }
         }
         await load();
         render();
@@ -1331,13 +1357,17 @@ document.addEventListener('click', async (ev) => {
         const rl = (Sharing.RANGES.filter((r) => r.id === shareRange)[0] || {}).label || '';
         batch = [{ name: 'مصاريف ' + rl, kind: 'expenses', to, at, status: 'queued', months: keys, count: rows.length }];
       }
-      try {
-        await Sharing.backend.sendShare({ to, mode: shareMode, range: shareRange, items: batch });
-        batch.forEach((b) => { b.status = 'sent'; });
-        toast('اتبعت');
-      } catch (err) {
-        toast('اتسجلت، بس الخدمة لسه مش متوصلة فمش اتبعتت لحد');
+      /* «اتبعت» is only ever said when something actually went out. With no
+         service connected the batch is kept as مستني الخدمة and nothing claims it left. */
+      let sent = false;
+      if (Sharing.backend.ready) {
+        try {
+          await Sharing.backend.sendShare({ to, mode: shareMode, range: shareRange, items: batch });
+          sent = true;
+        } catch (err) { sent = false; }
       }
+      batch.forEach((b) => { b.status = sent ? 'sent' : 'queued'; });
+      toast(sent ? 'اتبعت' : 'مستني الخدمة: اتسجل في «اللي بعتّه»، ومش اتبعت لحد دلوقتي');
       Sharing.store.outbox = Sharing.store.outbox.concat(batch);
       await Sharing.save();
       shareSel = new Set();

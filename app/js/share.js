@@ -180,7 +180,7 @@ const Sharing = (() => {
       ${files.length ? `<div class="sharegroup"><span class="tiny">ملفات</span>${files.map(item).join('')}</div>` : ''}
       ${!folders.length && !files.length ? `<p class="hint">لسه مفيش ملفات ولا فولدرات. سجّل فاتورة وصوّرها الأول.</p>` : ''}
     </div>`}
-    <div class="savebar"><button class="btn btn-primary btn-save" type="button" data-act="shareSend" ${count ? '' : 'disabled'}>${label}</button></div>
+    <div class="savebar"><button class="btn btn-primary btn-save" type="button" data-act="shareSend" ${(count && backend.ready) ? '' : 'disabled'}>${backend.ready ? label : 'مستني الخدمة'}</button></div>
     <p class="hint">${backend.ready ? '' : 'الخدمة لسه مش متوصلة: البعثة بتتسجل ومش بتوصل لحد ما تتوصل.'}</p>`;
   };
 
