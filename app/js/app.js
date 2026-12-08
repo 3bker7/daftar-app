@@ -1349,6 +1349,7 @@ async function doImportText(text) {
   const madeDocs = [];
   const rows = [];
   let lostDocs = 0;
+  let lostPhotos = 0;
   try {
     for (const e of newEntries) {
       const photos = [];
@@ -1357,9 +1358,9 @@ async function doImportText(text) {
         if (!b64) continue;
         /* a fresh id every time: an old backup can never overwrite a photo already on the phone */
         const nid = U.uid();
-        await Photos.fromBase64(nid, b64);
-        madePhotos.push(nid);
-        photos.push(nid);
+        /* صورة النسخة اللي مكتوبتش: السجل بيتسجل من غيرها، والنتيجة بتقول كام واحدة ضاعت */
+        try { await Photos.fromBase64(nid, b64); madePhotos.push(nid); photos.push(nid); }
+        catch (err) { lostPhotos++; }
       }
       const docs = [];
       let hasDocData = false;
@@ -1419,7 +1420,8 @@ async function doImportText(text) {
   render();
   const docPart = madeDocs.length ? ` و${madeDocs.length} ملف` : '';
   const lostPart = lostDocs ? ` (${lostDocs} ملف قديم كان اسمه بس ومفيش محتواه)` : '';
-  toast(`اترجعت ${rows.length} سجل و${madePhotos.length} صورة${docPart}${lostPart}`);
+  const lostPhotoPart = lostPhotos ? ` · ${lostPhotos} صورة ماحفظتش ومش مع السجلات` : '';
+  toast(`اترجعت ${rows.length} سجل و${madePhotos.length} صورة${docPart}${lostPart}${lostPhotoPart}`);
 }
 
 /* ---------- photo viewer ---------- */
@@ -2209,14 +2211,19 @@ document.addEventListener('change', async (ev) => {
     inp.value = '';
     if (!files.length) return;
     toast('بجهز الصورة…');
+    let lost = 0;
+    let added = 0;
     for (const f of files) {
-      if (f.size > Lim.maxBytes) { toast(`«${f.name || 'الصورة'}» أكبر من ${Lim.maxMB} ميجا.`); continue; }
-      const pid = await Photos.add(f);
-      draftPhotos.push(pid);
+      if (f.size > Lim.maxBytes) { toast(`«${f.name || 'الصورة'}» أكبر من ${Lim.maxMB} ميجا.`); lost++; continue; }
+      /* لو الصورة مكتوبتش على الموبايل، مابنحطش رقمها في السجل */
+      try { const pid = await Photos.add(f); draftPhotos.push(pid); added++; }
+      catch (e) { lost++; }
     }
     const grid = $('#photoGrid');
     if (grid) { grid.innerHTML = photoTiles(); Photos.hydrate(); }
-    toast(files.length === 1 ? 'الصورة اتضافت' : 'الصور اتضافت');
+    if (lost && added) toast(`${added} صورة اتضافت، و${lost} ماحفظوش. جرّب تاخدهم تاني`);
+    else if (lost) toast('الصورة ماحفظتش على الموبايل. جرّب تاخدها تاني');
+    else toast(files.length === 1 ? 'الصورة اتضافت' : 'الصور اتضافت');
   }
   if (inp.id === 'importInput') {
     const f = (inp.files || [])[0];

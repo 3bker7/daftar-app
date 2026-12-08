@@ -276,21 +276,44 @@ const DB = Router;
 const Photos = (() => {
   const cache = new Map();
 
+  /* الصورة بتتقفل دايمًا، حتى لو الرسم على الكانفس فشل: من غير كده كل صورة
+     بتسيب صورة مفتوحة في الذاكرة، ومع كام صورة ورا بعض التطبيق بيتقل. */
   const compress = async (file, maxDim = 1700, quality = 0.82) => {
+    let bmp = null;
     try {
-      const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
       const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
       const w = Math.max(1, Math.round(bmp.width * scale));
       const h = Math.max(1, Math.round(bmp.height * scale));
       const cv = document.createElement('canvas');
       cv.width = w; cv.height = h;
       cv.getContext('2d').drawImage(bmp, 0, 0, w, h);
-      if (bmp.close) bmp.close();
       const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', quality));
       return blob || file;
     } catch (e) {
       return file;
+    } finally {
+      if (bmp && bmp.close) { try { bmp.close(); } catch (e) { /* already closed */ } }
     }
+  };
+
+  /* الجسر ممكن يكون موجود وقت التشغيل (تطبيق أندرويد) أو لأ (متصفح). لو
+     photoSave رجّع مسار فاضي، الصورة مكتوبتش: بنرمي خطأ بدل ما نرجّع رقم
+     لصورة مش موجودة، عشان السجل مايشاورش على حاجة مالهاش ملف. */
+  const bridge = () => {
+    if (Native) return Native;
+    if (typeof window !== 'undefined' && window.Android && typeof window.Android.photoSave === 'function') return window.Android;
+    return null;
+  };
+
+  const saveNative = (id, b64) => {
+    const nb = bridge();
+    if (!nb) throw new Error('noBridge');
+    let path = '';
+    try { path = nb.photoSave(id, b64); } catch (e) { path = ''; }
+    if (!path) throw new Error('photo');
+    cache.set(id, path);
+    return id;
   };
 
   const toDataURL = (blob) => new Promise((res) => {
@@ -304,10 +327,7 @@ const Photos = (() => {
       async add(file) {
         const blob = await compress(file);
         const dataUrl = await toDataURL(blob);
-        const id = U.uid();
-        const path = Native.photoSave(id, String(dataUrl).split(',')[1] || '');
-        if (path) cache.set(id, path);
-        return id;
+        return saveNative(U.uid(), String(dataUrl).split(',')[1] || '');
       },
       url(id) { return id ? (cache.get(id) || Native.photoPath(id)) : ''; },
       remove(id) {
@@ -323,18 +343,16 @@ const Photos = (() => {
         });
       },
       async toBase64(id) { return id ? Native.photoBase64(id) : ''; },
-      async fromBase64(id, b64) {
-        const path = Native.photoSave(id, b64);
-        if (path) cache.set(id, path);
-        return id;
-      }
+      async fromBase64(id, b64) { return saveNative(id, b64); }
     };
   }
 
   const add = async (file) => {
     const blob = await compress(file);
     const id = U.uid();
-    await DB.put('photos', { id, blob, size: blob.size, type: blob.type });
+    const nb = bridge();
+    if (nb) return saveNative(id, String(await toDataURL(blob)).split(',')[1] || '');
+    if (await DB.put('photos', { id, blob, size: blob.size, type: blob.type }) === false) throw new Error('photo');
     return id;
   };
 
@@ -374,8 +392,10 @@ const Photos = (() => {
       return String(dataUrl).split(',')[1] || '';
     },
     async fromBase64(id, b64) {
+      const nb = bridge();
+      if (nb) return saveNative(id, b64);
       const blob = await fromDataURL('data:image/jpeg;base64,' + b64);
-      await DB.put('photos', { id, blob, size: blob.size, type: blob.type });
+      if (await DB.put('photos', { id, blob, size: blob.size, type: blob.type }) === false) throw new Error('photo');
       return id;
     }
   };

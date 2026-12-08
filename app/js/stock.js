@@ -261,10 +261,17 @@ const Stock = (() => {
   };
 
   /* تعديل الصنف: السعر بيتسجل في سجل الأسعار، والكمية مش بتتعدل من هنا */
-  const saveItem = async (next) => {
+  /* تعديل الصنف بياخد نفس القفل، وبيعدّل الحقول المسموح بها بس: الأقسام
+     (متاح/محجوز/تالف/مع المندوب/…) بتتغير من الحركة بس، مش من فورم التعديل. */
+  const ITEM_EDITABLE = ['code', 'barcode', 'name', 'unit', 'cost', 'price', 'minQty', 'note'];
+  const saveItem = async (next) => withReturnLock('item:' + (next && next.id), () => saveItemUnlocked(next));
+
+  const saveItemUnlocked = async (next) => {
     const it = item(next.id);
     if (!it) return false;
-    const row = Object.assign({}, it, next, { updatedAt: new Date().toISOString() });
+    const clean = {};
+    ITEM_EDITABLE.forEach((k) => { if (Object.prototype.hasOwnProperty.call(next, k)) clean[k] = next[k]; });
+    const row = Object.assign({}, it, clean, { updatedAt: new Date().toISOString() });
     BUCKETS.forEach((k) => { row[k] = Math.max(0, Math.floor(Number(row[k]) || 0)); });
     row.qty = row.available;
     const history = [];
@@ -310,7 +317,11 @@ const Stock = (() => {
     return { next, from, to, before, after: { physical: physicalOf(next), available: next.available } };
   };
 
-  const move = async (itemId, form) => {
+  /* الحركة بتتقفل على الصنف نفسه: دوس مرتين على «بيع» أو شيتين على نفس الصنف
+     مابيعملوش حركتين ببعض. نفس القفل اللي المرتجع بيستخدمه. */
+  const move = async (itemId, form) => withReturnLock('item:' + itemId, () => moveUnlocked(itemId, form));
+
+  const moveUnlocked = async (itemId, form) => {
     const it = item(itemId);
     if (!it) throw new Error('item');
     const kind = KIND_LABEL[form.kind] ? form.kind : 'in';
@@ -876,14 +887,28 @@ const Stock = (() => {
           undo.push({ type: 'move', id: res.move.id, before: res.before });
         } else if (p.ret && p.ret.type === 'supplier') {
           const before = item(itemId);
-          await supplierReturn(itemId, p.ret);
-          undo.push({ type: 'returnOut', itemId, before });
+          const seen = new Set(state.moves.map((m) => m.id));
+          /* الخطوة بتتسجل للتراجع قبل ما تتنفذ، عشان لو فشلت في نصها تترجع برضه */
+          const step = { type: 'returnOut', itemId, before, moveIds: [] };
+          undo.push(step);
+          try { await supplierReturn(itemId, p.ret); } finally {
+            step.moveIds = state.moves.filter((m) => !seen.has(m.id)).map((m) => m.id);
+          }
         } else if (p.ret) {
           const before = item(itemId);
-          const ret = await openReturn(itemId, { qty: p.ret.qty, reason: p.ret.reason, party: p.ret.party, invoice: p.ret.invoice, date: p.ret.date });
-          undo.push({ type: 'return', id: ret.id, itemId, before });
-          await advanceReturn(ret.id, 'received_at_warehouse');
-          await inspectReturn(ret.id, p.ret.outcome, p.ret.reason);
+          const seen = new Set(state.moves.map((m) => m.id));
+          /* المرتجع بيكتب حركات هو كمان (وصل، وفحص)، فلازم يترجعوا معاه — حتى لو
+             فشل في نص الطريق */
+          const step = { type: 'return', id: '', itemId, before, moveIds: [] };
+          undo.push(step);
+          try {
+            const ret = await openReturn(itemId, { qty: p.ret.qty, reason: p.ret.reason, party: p.ret.party, invoice: p.ret.invoice, date: p.ret.date });
+            step.id = ret.id;
+            await advanceReturn(ret.id, 'received_at_warehouse');
+            await inspectReturn(ret.id, p.ret.outcome, p.ret.reason);
+          } finally {
+            step.moveIds = state.moves.filter((m) => !seen.has(m.id)).map((m) => m.id);
+          }
         }
       }
     } catch (e) {
@@ -892,8 +917,14 @@ const Stock = (() => {
         try {
           if (u.type === 'move') { await DB.del('stockMoves', u.id); await DB.put('items', u.before); }
           else if (u.type === 'item') { await DB.del('items', u.id); }
-          else if (u.type === 'return') { await DB.del('returns', u.id); await DB.put('items', u.before); }
-          else if (u.type === 'returnOut') { await DB.put('items', u.before); }
+          else if (u.type === 'return') {
+            for (const mid of u.moveIds || []) await DB.del('stockMoves', mid);
+            if (u.id) await DB.del('returns', u.id);
+            await DB.put('items', u.before);
+          } else if (u.type === 'returnOut') {
+            for (const mid of u.moveIds || []) await DB.del('stockMoves', mid);
+            await DB.put('items', u.before);
+          }
         } catch (err) { /* the reload below shows the truth either way */ }
       }
       await load();
