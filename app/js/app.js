@@ -1,0 +1,1281 @@
+/* ============ app ============ */
+const S = { entries: [], folders: [], plans: [], tab: 'home', folder: null, q: '', storage: 0, lastBackup: null, salary: null, daily: { on: true, time: '21:00' }, cycles: [], reportKey: null, movesKey: 'all', movesKind: 'all', movesFolder: '' };
+let draftPhotos = [];
+let draftDocs = [];
+let pendingUpload = null;
+let sheetCtx = null;
+
+const $ = (sel) => document.querySelector(sel);
+const view = $('#view');
+const sheet = $('#sheet');
+const sheetBody = $('#sheetBody');
+const sheetTitle = $('#sheetTitle');
+const backdrop = $('#backdrop');
+const toastEl = $('#toast');
+
+let toastTimer = null;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.hidden = false;
+  requestAnimationFrame(() => toastEl.classList.add('show'));
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toastEl.classList.remove('show');
+    setTimeout(() => { toastEl.hidden = true; }, 220);
+  }, 2400);
+}
+
+/* ---------- load ---------- */
+async function load() {
+  try {
+    const sm = await DB.get('meta', 'storageMode');
+    DB.setWanted(sm ? sm.v : 'local');
+  } catch (e) { DB.setWanted('local'); }
+  const [entries, folders, plans] = await Promise.all([DB.getAll('entries'), DB.getAll('folders'), DB.getAll('plans')]);
+  S.entries = entries;
+  S.folders = folders.sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
+  S.plans = plans.map((p) => Plans.migrate(p));
+  try {
+    const est = await Promise.race([
+      navigator.storage.estimate(),
+      new Promise((r) => setTimeout(() => r({ usage: 0 }), 400))
+    ]);
+    S.storage = est && est.usage ? est.usage : 0;
+  } catch (e) { /* not supported */ }
+  try {
+    const lb = await DB.get('meta', 'lastBackup');
+    S.lastBackup = lb ? lb.v : null;
+  } catch (e) { /* ignore */ }
+  try {
+    const sal = await DB.get('meta', 'salary');
+    S.salary = Salary.norm(sal ? sal.v : null);
+  } catch (e) { S.salary = Salary.norm(null); }
+  try {
+    const cs = await DB.get('meta', 'cycles');
+    S.cycles = Array.isArray(cs && cs.v) ? cs.v : [];
+  } catch (e) { S.cycles = []; }
+  try {
+    const fs = await DB.get('meta', 'fontScale');
+    S.fontScale = Number(fs && fs.v) || 1;
+  } catch (e) { S.fontScale = 1; }
+  applyFont();
+  try {
+    const dl = await DB.get('meta', 'daily');
+    S.daily = Object.assign({ on: true, time: '21:00' }, dl ? dl.v : {});
+  } catch (e) { /* keep default */ }
+  refreshPerm();
+  syncReminders();
+}
+
+/* keep the phone's alarms lined up with the plans */
+const localStamp = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+function syncReminders() {
+  if (!Native) return;
+  try {
+    const todayIso = U.todayISO();
+    const plans = [];
+    S.plans.filter((p) => p.active !== false).forEach((p) => {
+      const nd = Plans.nextDue(p);
+      if (nd) plans.push({ id: p.id, title: p.title, amount: p.amount, due: nd, reminderDays: p.reminderDays || 0, repeat: p.repeat || 'monthly', active: true });
+      /* a debt warns before its grace window closes, which is the day a penalty can land */
+      const g = Plans.graceEnd(p);
+      if (g && g >= todayIso) plans.push({ id: p.id + '-grace', title: 'آخر يوم سماح: ' + p.title, amount: p.amount, due: g, reminderDays: Math.max(7, Number(p.reminderDays) || 0), repeat: 'once', active: true });
+      /* anything already late gets a reminder for today */
+      if (Plans.late(p, todayIso).length) plans.push({ id: p.id + '-late', title: 'متأخر: ' + p.title, amount: p.amount, due: todayIso, reminderDays: 0, repeat: 'once', active: true });
+    });
+    let salary = null;
+    const sal = Salary.norm(S.salary);
+    if (Number(sal.amount) > 0) {
+      const cyc = Salary.cycle(sal, new Date());
+      salary = {
+        next: localStamp(cyc.next),
+        resetDay: sal.resetDay,
+        resetTime: sal.resetTime,
+        amount: sal.amount
+      };
+    }
+    const today = U.todayISO();
+    const daily = { on: S.daily.on !== false, time: S.daily.time || '21:00', loggedDate: S.entries.some((e) => e.date === today) ? today : '' };
+    Native.scheduleReminders(JSON.stringify({ plans, salary, daily }));
+  } catch (e) { /* the app still works without alarms */ }
+}
+
+/* ---------- phone permissions ---------- */
+S.perm = { notif: true, exact: true };
+function refreshPerm() {
+  if (!Native) return;
+  try {
+    S.perm = {
+      notif: typeof Native.notificationsAllowed === 'function' ? !!Native.notificationsAllowed() : true,
+      exact: typeof Native.exactAlarmsAllowed === 'function' ? !!Native.exactAlarmsAllowed() : true
+    };
+  } catch (e) { /* keep last */ }
+}
+
+/* ---------- text size ---------- */
+function applyFont() {
+  const s = Number(S.fontScale) || 1;
+  if (document.body) document.body.style.zoom = s === 1 ? '' : String(s);
+}
+
+/* ---------- render ---------- */
+const HEAD = {
+  home: ['Ingobia', 'Follow where my money'],
+  archive: ['الأرشيف', 'كل دفعة بصورتها وتاريخها.'],
+  plans: ['الأقساط', 'مواعيدها قدامك على طول.'],
+  settings: ['الإعدادات', 'نسخة احتياطية وتثبيت وتنبيهات.']
+};
+
+function render(opts = {}) {
+  const [title, sub] = HEAD[S.tab] || HEAD.home;
+  $('#screenTitle').textContent = title;
+  $('#screenSub').textContent = sub;
+  view.innerHTML = V[S.tab](S);
+  document.querySelectorAll('.tab[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
+  Photos.hydrate();
+  if (opts.focusSearch) {
+    const q = $('#q');
+    if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+  }
+  window.scrollTo({ top: 0 });
+}
+
+/* ---------- sheet ---------- */
+let sheetCloseTimer = 0;
+
+function openSheet(title, html) {
+  if (sheetCloseTimer) { clearTimeout(sheetCloseTimer); sheetCloseTimer = 0; }
+  sheetTitle.textContent = title;
+  sheetBody.innerHTML = html;
+  backdrop.hidden = false;
+  sheet.hidden = false;
+  requestAnimationFrame(() => {
+    backdrop.classList.add('open');
+    sheet.classList.add('open');
+  });
+  Photos.hydrate();
+}
+
+function closeSheet() {
+  backdrop.classList.remove('open');
+  sheet.classList.remove('open');
+  sheetCloseTimer = setTimeout(() => {
+    sheetCloseTimer = 0;
+    if (!sheet.classList.contains('open')) {
+      sheet.hidden = true;
+      backdrop.hidden = true;
+      sheetBody.innerHTML = '';
+      sheetCtx = null;
+      draftPhotos = [];
+      draftDocs = [];
+      pendingUpload = null;
+    }
+  }, 260);
+}
+
+/* ---------- folders ---------- */
+async function resolveFolder(name) {
+  const clean = String(name || '').trim();
+  if (!clean) return null;
+  const hit = S.folders.find((f) => f.name.trim() === clean);
+  if (hit) return hit.id;
+  const f = { id: U.uid(), name: clean, createdAt: new Date().toISOString() };
+  await DB.put('folders', f);
+  S.folders.push(f);
+  S.folders.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+  return f.id;
+}
+
+const folderOptions = (sel) => S.folders.map((f) => `<option value="${U.esc(f.name)}"${f.id === sel ? ' selected' : ''}>${U.esc(f.name)}</option>`).join('');
+
+/* ---------- entry form ---------- */
+const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' ميجا' : Math.max(1, Math.round(n / 1024)) + ' كيلو');
+function docTiles() {
+  return draftDocs.map((d) => `<div class="doctile">
+      <span class="doc-ext">${U.esc((d.ext || '').toUpperCase())}</span>
+      <span class="doc-name">${U.esc(d.name)}</span>
+      <span class="tiny">${fmtSize(d.size || 0)}</span>
+      <button class="rm" type="button" data-act="rmDoc" data-id="${U.esc(d.id)}" aria-label="شيل الملف">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>`).join('');
+}
+
+function photoTiles() {
+  const tiles = draftPhotos.map((id) => `<div class="phototile">
+      <img data-photo="${U.esc(id)}" alt="">
+      <button class="rm" type="button" data-act="rmPhoto" data-id="${U.esc(id)}" aria-label="شيل الصورة">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>`).join('');
+  return `${tiles}${docTiles()}
+    <button class="photoadd" type="button" data-act="shoot">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2L9 5h6l1.5 2h2A1.5 1.5 0 0 1 20 8.5v9A1.5 1.5 0 0 1 18.5 19h-13A1.5 1.5 0 0 1 4 17.5v-9Z"/><circle cx="12" cy="12.6" r="3.1"/></svg>
+      صوّر الفاتورة
+    </button>
+    <button class="photoadd" type="button" data-act="gallery">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 15.5 9 11l4 3.5 2.5-2L20 16"/><circle cx="9" cy="9" r="1.2"/></svg>
+      من المعرض
+    </button>${Native && Native.pickDocuments ? `<button class="photoadd" type="button" data-act="pickDocs">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M14 3.5V8h4"/></svg>
+      ملف PDF أو إكسل
+    </button>` : ''}`;
+}
+
+function entryFormHTML(pre, entry) {
+  const today = U.todayISO();
+  const d = entry ? entry.date : (pre.date || today);
+  const title = entry ? entry.title : (pre.title || '');
+  const amount = entry && entry.amount != null ? entry.amount : (pre.amount != null ? pre.amount : '');
+  const type = entry ? (Reports.kindOf(entry) === 'income' ? 'income' : Reports.kindOf(entry) === 'transfer' ? 'transfer' : 'expense')
+    : (pre.type || 'expense');
+  /* the folder became the category: his own folders are categories too, so nothing is lost */
+  const catOf = (folderId) => {
+    if (!folderId) return '';
+    const f = V.folderOf(S, folderId);
+    if (!f) return '';
+    const hit = Categories.LIST.filter((c) => Categories.norm(c.name) === Categories.norm(f.name))[0];
+    return hit ? hit.id : 'folder:' + f.id;
+  };
+  const currentCat = catOf(entry ? entry.folderId : null);
+  const extraFolders = S.folders.filter((f) => !Categories.LIST.some((c) => Categories.norm(c.name) === Categories.norm(f.name)));
+  const cats = Categories.forKind('expense');
+  const catTile = (id, name, icon) => `<button class="cattile${currentCat === id ? ' on' : ''}" type="button" data-act="pickCat" data-id="${U.esc(id)}">
+      <span class="cat-ico">${V.catIcon(icon)}</span>
+      <span class="cat-name">${U.esc(name)}</span>
+    </button>`;
+  const typeBtn = (id, label) => `<button class="typebtn${type === id ? ' on' : ''}" type="button" data-act="pickType" data-id="${id}">${U.esc(label)}</button>`;
+  const fromName = entry && entry.fromFolderId ? ((V.folderOf(S, entry.fromFolderId) || {}).name || '') : (pre.fromName || '');
+  const toName = entry && entry.toFolderId ? ((V.folderOf(S, entry.toFolderId) || {}).name || '') : (pre.toName || '');
+  return `<form id="entryForm" class="newentry" autocomplete="off">
+    <div class="typerow">
+      ${typeBtn('expense', 'هيخرج من محفظتي')}
+      ${typeBtn('income', 'هيدخل محفظتي')}
+      ${typeBtn('transfer', 'هينقل من محفظة لمحفظة')}
+    </div>
+
+    <div class="amountbox">
+      <label class="amount-label" for="f-amount">المبلغ</label>
+      <div class="amount-line">
+        <input class="amount-input num" id="f-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="${amount === '' ? '' : U.esc(amount)}">
+        <span class="amount-cur">ج.م</span>
+      </div>
+    </div>
+
+    ${type === 'transfer' ? `<div class="field-row" style="margin-top:12px">
+      <div class="field" style="margin-top:0">
+        <label for="f-from">منين؟</label>
+        <input class="input" id="f-from" name="from" list="folderList" placeholder="المحفظة اللي منها" value="${U.esc(fromName)}">
+      </div>
+      <div class="field" style="margin-top:0">
+        <label for="f-to">لفين؟</label>
+        <input class="input" id="f-to" name="to" list="folderList" placeholder="المحفظة اللي ليها" value="${U.esc(toName)}">
+      </div>
+    </div>
+    <p class="hint" style="margin-top:-2px">لازم يكونوا مختلفين. التحويل مش مصروف ومش دخل، بيظهر في السجل بس.</p>` : ''}
+
+    <div class="field">
+      <label>الفئة</label>
+      <div class="catgrid">
+        ${cats.map((c) => catTile(c.id, c.name, c.icon)).join('')}
+        ${extraFolders.map((f) => catTile('folder:' + f.id, f.name, 'folder')).join('')}
+        ${catTile('', 'بدون فئة', 'dots')}
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="f-date">التاريخ</label>
+      <input class="input num" id="f-date" name="date" type="date" value="${U.esc(d)}">
+      <div class="quickdates">
+        <button class="chip" type="button" data-act="dateQuick" data-id="0">النهاردة</button>
+        <button class="chip" type="button" data-act="dateQuick" data-id="-1">امبارح</button>
+        <button class="chip" type="button" data-act="dateQuick" data-id="-2">قبل يومين</button>
+      </div>
+    </div>
+
+    <button class="details-toggle" type="button" data-act="toggleDetails" aria-expanded="false">تفاصيل إضافية</button>
+    <div class="details-body" id="detailsBody" hidden>
+      <div class="field">
+        <label for="f-title">الاسم <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+        <input class="input" id="f-title" name="title" placeholder="مثال: فاتورة الكهرباء" value="${U.esc(title)}">
+        <p class="hint">لو سيبته فاضي، السجل هيتسمى بتاريخه لوحده.</p>
+      </div>
+      <div class="field">
+        <label for="f-ref">رقم المرجع أو الإيصال <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+        <input class="input" id="f-ref" name="ref" placeholder="رقم العملية أو كود الإيصال" value="${U.esc(entry ? entry.ref || '' : '')}">
+      </div>
+      <div class="field">
+        <label for="f-notes">ملاحظات <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+        <textarea class="input" id="f-notes" name="notes" placeholder="أي تفصيلة تحب تفتكرها بعدين">${U.esc(entry ? entry.notes || '' : '')}</textarea>
+      </div>
+      <div class="field">
+        <label>الإثبات</label>
+        <div class="photogrid" id="photoGrid">${photoTiles()}</div>
+        <button class="btn btn-sm" type="button" data-act="proofMenu">${V.icon.plus} إضافة إثبات</button>
+        <div class="proofpick" id="proofPick" hidden>
+          <button class="btn btn-sm" type="button" data-act="shoot">صوّر الفاتورة</button>
+          <button class="btn btn-sm" type="button" data-act="gallery">من المعرض</button>
+          ${Native && Native.pickDocuments ? '<button class="btn btn-sm" type="button" data-act="pickDocs">ملف PDF أو إكسل</button>' : ''}
+        </div>
+        <p class="hint">صورة الفاتورة أو إيصال الدفع أو ملف PDF أو إكسل، بحد أقصى 30 ميجا. هي اللي تنفعك لو حصل خلاف.</p>
+      </div>
+    </div>
+
+    <datalist id="folderList">${folderOptions(null)}</datalist>
+    <input type="hidden" name="type" value="${U.esc(type)}">
+    <input type="hidden" name="category" value="${U.esc(currentCat)}">
+
+    <div class="savebar">
+      <button class="btn btn-primary btn-save" type="submit">${entry ? 'احفظ التعديل' : 'حفظ الحركة'}</button>
+    </div>
+  </form>`;
+}
+
+function openEntryForm(pre = {}, entry = null) {
+  sheetCtx = { kind: 'entry', pre, entry, opId: U.uid() };
+  draftPhotos = entry ? (entry.photos || []).slice() : [];
+  draftDocs = entry ? (entry.docs || []).map((d) => ({ ...d })) : [];
+  openSheet(entry ? 'تعديل الحركة' : (pre.planId ? 'تسجيل القسط' : 'حركة جديدة'), entryFormHTML(pre, entry));
+  setTimeout(() => {
+    const t = $('#f-amount');
+    if (t && !entry && !pre.amount) t.focus();
+  }, 320);
+}
+
+let savingEntry = false;
+
+/* things a browser tab cannot do: say so in words, never fail silently */
+const NEED_APP = 'دي بتحتاج تطبيق الموبايل';
+const needApp = () => toast(NEED_APP);
+const hasNative = (fn) => !!Native && (typeof fn !== 'string' || typeof Native[fn] === 'function');
+
+async function saveEntry(form) {
+  if (savingEntry) return;                 /* the same press can never land twice */
+  savingEntry = true;
+  const submit = form.querySelector('button[type="submit"]');
+  if (submit) { submit.disabled = true; submit.dataset.label = submit.textContent; submit.textContent = 'بيسجل…'; }
+  try {
+    const fd = new FormData(form);
+    const date = (fd.get('date') || '').toString() || U.todayISO();
+    const titleRaw = (fd.get('title') || '').toString().trim();
+    const amountRaw = (fd.get('amount') || '').toString().replace(/[,\s]/g, '').replace('٫', '.').trim();
+    const amount = amountRaw === '' ? null : Number(amountRaw);
+    const ctx = sheetCtx || {};
+    const typeIn = (fd.get('type') || 'expense').toString();
+    const catId = (fd.get('category') || '').toString();
+    let folderId = null, fromFolderId = null, toFolderId = null, catName = '';
+    if (typeIn === 'transfer') {
+      const from = (fd.get('from') || '').toString().trim();
+      const to = (fd.get('to') || '').toString().trim();
+      if (!from || !to) { toast('اكتب منين ولفين'); return; }
+      if (Categories.norm(from) === Categories.norm(to)) { toast('منين ولفين لازم يختلفوا'); return; }
+      fromFolderId = await resolveFolder(from);
+      toFolderId = await resolveFolder(to);
+    } else if (catId) {
+      if (catId.indexOf('folder:') === 0) {
+        folderId = catId.slice(7);
+        catName = (V.folderOf(S, folderId) || {}).name || '';
+      } else {
+        const c = Categories.byId(catId);
+        catName = c ? c.name : '';
+        folderId = await resolveFolder(catName);
+      }
+    }
+    const title = titleRaw || catName || U.fmtDate(date);
+    const base = ctx.entry || {};
+    const entry = {
+      id: base.id || U.uid(),
+      title,
+      amount: isNaN(amount) ? null : amount,
+      date,
+      folderId,
+      fromFolderId: typeIn === 'transfer' ? fromFolderId : null,
+      toFolderId: typeIn === 'transfer' ? toFolderId : null,
+      ref: (fd.get('ref') || '').toString().trim(),
+      notes: (fd.get('notes') || '').toString().trim(),
+      photos: draftPhotos.slice(),
+      docs: draftDocs.map((d) => ({ ...d })),
+      type: base.type && base.id ? base.type : (typeIn === 'transfer' ? 'transfer' : typeIn === 'income' ? 'income' : (ctx.pre && ctx.pre.planId ? 'installment' : 'payment')),
+      planId: typeIn === 'expense' ? (base.planId || (ctx.pre && ctx.pre.planId) || null) : null,
+      createdAt: base.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      opId: base.opId || (ctx.pre && ctx.pre.opId) || U.uid()
+    };
+    if (!base.id && S.entries.some((x) => x.opId && x.opId === entry.opId)) return;
+    closeSheet();
+    const okEntry = await DB.put('entries', entry);
+    if (okEntry === false) { toast('مقدرتش أحفظ الدفعة، مجاش حاجة. جرّب تاني'); await load(); render(); return; }
+    if (!base.id && entry.planId) {
+      const plan = S.plans.find((x) => x.id === entry.planId);
+      if (plan) {
+        const before = JSON.parse(JSON.stringify(plan));
+        const n = Math.max(1, Number(ctx.payCount) || 1);
+        const okPlan = await DB.put('plans', Plans.pay(plan, n, entry.id));
+        if (okPlan === false) {
+          /* the payment and the plan move together or not at all */
+          await DB.del('entries', entry.id);
+          await DB.put('plans', before);
+          toast('مقدرتش أسجل الدفعة، مجاش حاجة. جرّب تاني');
+          await load(); render(); return;
+        }
+      }
+    }
+    await load();
+    render();
+    toast(base.id ? 'اتحفظ التعديل' : 'اتسجلت الدفعة');
+  } finally {
+    savingEntry = false;
+    if (submit) { submit.disabled = false; submit.textContent = submit.dataset.label || 'حفظ الحركة'; }
+  }
+}
+
+/* ---------- entry detail ---------- */
+function openEntryDetail(id) {
+  const e = S.entries.find((x) => x.id === id);
+  if (!e) return;
+  const f = V.folderOf(S, e.folderId);
+  const plan = e.planId ? S.plans.find((p) => p.id === e.planId) : null;
+  const photos = (e.photos || []).map((pid) => `<img data-photo="${U.esc(pid)}" data-act="viewPhoto" data-id="${U.esc(pid)}" alt="">`).join('');
+  const docs = (e.docs || []).map((d) => `<div class="docrow">
+      <span class="doc-ext">${U.esc((d.ext || '').toUpperCase())}</span>
+      <span class="doc-name">${U.esc(d.name)}<span class="tiny"> · ${d.missing ? 'الملف مش موجود على الموبايل' : fmtSize(d.size || 0)}</span></span>
+      ${d.missing ? '' : `<button class="btn btn-sm" type="button" data-act="openDoc" data-id="${U.esc(d.id)}" data-ext="${U.esc(d.ext)}">افتح</button>
+      <button class="btn btn-sm" type="button" data-act="saveDoc" data-id="${U.esc(d.id)}" data-ext="${U.esc(d.ext)}" data-name="${U.esc(d.name)}">نزّل</button>`}
+    </div>`).join('');
+  const facts = [
+    ['التاريخ', U.fmtDate(e.date)],
+    ['الفولدر', f ? f.name : 'بدون فولدر'],
+    e.ref ? ['رقم المرجع', e.ref] : null,
+    plan ? ['تابع لقسط', plan.title] : null,
+    ['مُثبت بملف', (e.photos && e.photos.length) || (e.docs || []).some((d) => !d.missing) ? 'أيوه' : 'لأ']
+  ].filter(Boolean).map(([k, v]) => `<div class="fact"><span class="k">${U.esc(k)}</span><span class="v">${U.esc(v)}</span></div>`).join('');
+
+  openSheet('تفاصيل الدفعة', `
+    <div class="detail-amount num">${U.money(e.amount)}</div>
+    <div style="font-size:16px;font-weight:600;margin-top:2px">${U.esc(e.title)}</div>
+    ${photos ? `<div class="detail-photos">${photos}</div>` : (docs ? '' : `<p class="hint">من غير صورة إثبات. ضيف صورة من «تعديل».</p>`)}
+    ${docs ? `<div class="doclist">${docs}</div>` : ''}
+    <div class="factlist">${facts}</div>
+    ${e.notes ? `<div class="field"><label>ملاحظات</label><p class="tiny" style="white-space:pre-wrap">${U.esc(e.notes)}</p></div>` : ''}
+    <div class="actiongrid">
+      <button class="btn btn-sm" type="button" data-act="editEntry" data-id="${U.esc(e.id)}">${V.icon.edit} تعديل</button>
+      <button class="btn btn-sm" type="button" data-act="moveEntry" data-id="${U.esc(e.id)}">${V.icon.move} نقل لفولدر</button>
+      <button class="btn btn-sm" type="button" data-act="copyEntry" data-id="${U.esc(e.id)}">${V.icon.copy} نسخ لفولدر</button>
+      ${e.photos && e.photos.length ? `<button class="btn btn-sm" type="button" data-act="shareEntry" data-id="${U.esc(e.id)}">${V.icon.share} ابعت الإثبات</button>` : ''}
+      <button class="btn btn-sm btn-danger" type="button" data-act="delEntry" data-id="${U.esc(e.id)}">${V.icon.trash} امسح</button>
+    </div>
+  `);
+}
+
+/* ---------- move / copy ---------- */
+function moveCopySheet(id, mode) {
+  const e = S.entries.find((x) => x.id === id);
+  if (!e) return;
+  sheetCtx = { kind: 'move', id, mode };
+  const list = S.folders.map((f) => `<button class="chip${e.folderId === f.id ? ' on' : ''}" type="button" data-act="pickFolder" data-id="${U.esc(f.id)}">${U.esc(f.name)}</button>`).join('');
+  openSheet(mode === 'move' ? 'انقل الفاتورة' : 'انسخ الفاتورة', `
+    <p class="tiny">${mode === 'move' ? 'اختار الفولدر اللي هتنقلها له.' : 'هتتعمل نسخة جديدة في الفولدر اللي تختاره، والأصل هيفضل مكانه.'}</p>
+    <div class="chips" style="flex-wrap:wrap;padding-top:14px">
+      <button class="chip${!e.folderId ? ' on' : ''}" type="button" data-act="pickFolder" data-id="">بدون فولدر</button>
+      ${list}
+    </div>
+    <div class="field">
+      <label for="f-newfolder">أو فولدر جديد</label>
+      <div style="display:flex;gap:8px">
+        <input class="input" id="f-newfolder" placeholder="اسم الفولدر">
+        <button class="btn btn-sm" type="button" data-act="pickNewFolder">${mode === 'move' ? 'انقل' : 'انسخ'}</button>
+      </div>
+    </div>
+  `);
+}
+
+async function doMoveCopy(entryId, folderId, mode) {
+  const e = S.entries.find((x) => x.id === entryId);
+  if (!e) return;
+  closeSheet();
+  if (mode === 'move') {
+    e.folderId = folderId || null;
+    e.updatedAt = new Date().toISOString();
+    await DB.put('entries', e);
+    toast('اتنقلت');
+  } else {
+    const photos = [];
+    const docs = [];
+    for (const pid of e.photos || []) {
+      const nid = U.uid();
+      if (Native) {
+        if (Native.fileCopy('photo', pid, nid, '')) photos.push(nid);
+        continue;
+      }
+      const rec = await DB.get('photos', pid);
+      if (!rec) continue;
+      await DB.put('photos', { id: nid, blob: rec.blob, size: rec.size, type: rec.type });
+      photos.push(nid);
+    }
+    for (const d of e.docs || []) {
+      const nid = U.uid();
+      if (Native && Native.fileCopy('doc', d.id, nid, d.ext)) docs.push({ ...d, id: nid });
+    }
+    const copy = { ...e, id: U.uid(), folderId: folderId || null, photos, docs, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+    await DB.put('entries', copy);
+    toast('اتعملت نسخة');
+  }
+  await load();
+  render();
+}
+
+/* One payment for n dues. The amount is n times the due, and the record says how many it covers. */
+function startPayment(p, n) {
+  const f = V.folderOf(S, p.folderId);
+  const count = Math.max(1, Number(n) || 1);
+  const total = (Number(p.amount) || 0) * count;
+  openEntryForm({
+    planId: p.id,
+    title: p.title,
+    amount: total,
+    date: U.todayISO(),
+    folderName: f ? f.name : '',
+    payCount: count,
+    note: count === 1 ? '' : `بيدفع ${count} أقساط`
+  });
+}
+
+/* ---------- plan form ---------- */
+function planFormHTML(p) {
+  const rep = p ? p.repeat : 'monthly';
+  const rem = p ? Number(p.reminderDays) || 0 : 0;
+  const folderName = p ? (V.folderOf(S, p.folderId) || {}).name || '' : '';
+  const kind = p ? (p.kind || 'installment') : 'installment';
+  return `<form id="planForm" autocomplete="off">
+    <div class="field">
+      <label for="p-kind">النوع</label>
+      <select class="select" id="p-kind" name="kind">
+        <option value="installment"${kind === 'installment' ? ' selected' : ''}>قسط</option>
+        <option value="debt"${kind === 'debt' ? ' selected' : ''}>دين</option>
+        <option value="loan"${kind === 'loan' ? ' selected' : ''}>قرض</option>
+      </select>
+      <p class="hint" style="margin-top:6px">القسط بيخلص بعدد دفعات، والدين والقرض ليهم آخر ميعاد وفترة سماح.</p>
+    </div>
+    <div class="field">
+      <label for="p-title">اسم القسط أو الدين</label>
+      <input class="input" id="p-title" name="title" placeholder="مثال: قسط العربية" value="${U.esc(p ? p.title : '')}">
+    </div>
+    <div class="field-row">
+      <div class="field" style="margin-top:0">
+        <label for="p-amount">قيمة القسط</label>
+        <input class="input num" id="p-amount" name="amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0" value="${p && p.amount != null ? U.esc(p.amount) : ''}">
+      </div>
+      <div class="field" style="margin-top:0">
+        <label for="p-due">أول ميعاد</label>
+        <input class="input num" id="p-due" name="due" type="date" value="${U.esc(p ? p.nextDue : U.todayISO())}">
+      </div>
+    </div>
+    <div class="field">
+      <label for="p-repeat">التكرار</label>
+      <select class="select" id="p-repeat" name="repeat">
+        <option value="monthly"${rep === 'monthly' ? ' selected' : ''}>كل شهر</option>
+        <option value="weekly"${rep === 'weekly' ? ' selected' : ''}>كل أسبوع</option>
+        <option value="yearly"${rep === 'yearly' ? ' selected' : ''}>كل سنة</option>
+        <option value="once"${rep === 'once' ? ' selected' : ''}>مرة واحدة</option>
+      </select>
+    </div>
+    <div class="field-row">
+      <div class="field" style="margin-top:0">
+        <label for="p-count">عدد الأقساط <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+        <input class="input num" id="p-count" name="count" type="number" inputmode="numeric" min="1" placeholder="12" value="${p && p.count ? U.esc(p.count) : ''}">
+      </div>
+      <div class="field" style="margin-top:0">
+        <label for="p-rem">تنبيه قبلها</label>
+        <select class="select" id="p-rem" name="reminderDays">
+          <option value="0"${rem === 0 ? ' selected' : ''}>يوم الميعاد</option>
+          <option value="1"${rem === 1 ? ' selected' : ''}>يوم</option>
+          <option value="3"${rem === 3 ? ' selected' : ''}>3 أيام</option>
+          <option value="7"${rem === 7 ? ' selected' : ''}>أسبوع</option>
+        </select>
+      </div>
+    </div>
+    <div class="field">
+      <label for="p-folder">الفولدر</label>
+      <input class="input" id="p-folder" name="folder" list="folderList" placeholder="اختياري" value="${U.esc(folderName)}">
+      <datalist id="folderList">${folderOptions(null)}</datalist>
+    </div>
+    <div class="field-row">
+      <div class="field" style="margin-top:0">
+        <label for="p-end">آخر ميعاد <span style="font-weight:400;color:var(--ink-3)">(للدين)</span></label>
+        <input class="input num" id="p-end" name="end" type="date" value="${U.esc(p && p.end ? p.end : '')}">
+      </div>
+      <div class="field" style="margin-top:0">
+        <label for="p-grace">أيام السماح بعدها</label>
+        <input class="input num" id="p-grace" name="graceDays" type="number" inputmode="numeric" min="0" placeholder="0" value="${p && p.graceDays ? U.esc(p.graceDays) : ''}">
+      </div>
+    </div>
+    <p class="hint" style="margin-top:-4px">السماح هو المهلة اللي بعد آخر ميعاد قبل ما تبدأ الغرامة. Ingobia ينبهك قبلها.</p>
+    <div class="field">
+      <label for="p-notes">ملاحظات <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+      <textarea class="input" id="p-notes" name="notes" placeholder="مثال: بيخصم آخر الشهر">${U.esc(p ? p.notes || '' : '')}</textarea>
+    </div>
+    <div class="formfoot">
+      <button class="btn btn-primary" type="submit">${p ? 'احفظ' : 'ضيف القسط'}</button>
+      <button class="btn btn-ghost" type="button" data-act="closeSheet">إلغاء</button>
+    </div>
+    ${p ? `<button class="btn btn-danger btn-block" type="button" data-act="delPlan" data-id="${U.esc(p.id)}" style="margin-top:10px">${V.icon.trash} امسح القسط</button>` : ''}
+  </form>`;
+}
+
+function openPlanForm(p = null) {
+  sheetCtx = { kind: 'plan', plan: p };
+  openSheet(p ? 'تعديل القسط' : 'قسط جديد', planFormHTML(p));
+  setTimeout(() => { const t = $('#p-title'); if (t && !p) t.focus(); }, 320);
+}
+
+async function savePlan(form) {
+  const fd = new FormData(form);
+  const title = (fd.get('title') || '').toString().trim();
+  if (!title) { toast('اكتب اسم القسط'); return; }
+  const amountRaw = (fd.get('amount') || '').toString().replace(',', '.').trim();
+  const amount = amountRaw === '' ? null : Number(amountRaw);
+  const ctx = sheetCtx || {};
+  const base = ctx.plan || {};
+  const startIso = (fd.get('due') || '').toString() || U.todayISO();
+  const kind = (fd.get('kind') || 'installment').toString();
+  const plan = {
+    id: base.id || U.uid(),
+    kind,
+    title,
+    amount: isNaN(amount) ? null : amount,
+    start: startIso,
+    end: kind === 'installment' ? '' : ((fd.get('end') || '').toString()),
+    graceDays: kind === 'installment' ? 0 : (Number((fd.get('graceDays') || '0').toString()) || 0),
+    nextDue: startIso,
+    repeat: (fd.get('repeat') || 'monthly').toString(),
+    count: Number((fd.get('count') || '').toString()) || null,
+    reminderDays: Number((fd.get('reminderDays') || '0').toString()) || 0,
+    folderId: await resolveFolder(fd.get('folder')),
+    notes: (fd.get('notes') || '').toString().trim(),
+    paidCount: base.paidCount || 0,
+    active: base.active === undefined ? true : base.active,
+    createdAt: base.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString()
+  };
+  /* the schedule follows the definition; dues he already paid stay paid */
+  const keep = (base.dues || []).length && base.start === plan.start && base.count === plan.count && base.repeat === plan.repeat;
+  const paidBefore = (base.dues || []).filter((d) => d.status === 'paid');
+  plan.dues = keep ? base.dues.map((d) => Object.assign({}, d)) : Plans.build(plan);
+  if (!keep) paidBefore.forEach((pd, i) => { if (plan.dues[i]) { plan.dues[i].status = 'paid'; plan.dues[i].paidAt = pd.paidAt; plan.dues[i].entryId = pd.entryId; } });
+  plan.paidCount = Plans.paidCount(plan);
+  plan.nextDue = Plans.nextDue(plan) || startIso;
+  if (plan.count && plan.paidCount >= plan.count) plan.active = false;
+  closeSheet();
+  await DB.put('plans', plan);
+  await load();
+  render();
+  toast(base.id ? 'اتحفظ' : 'اتضاف القسط');
+}
+
+/* ---------- salary ---------- */
+async function saveSalary(form) {
+  const fd = new FormData(form);
+  const amountRaw = (fd.get('amount') || '').toString().replace(',', '.').trim();
+  const amount = amountRaw === '' ? 0 : Number(amountRaw);
+  const dayRaw = (fd.get('resetDay') || '1').toString();
+  const resetDay = dayRaw === 'last' ? 'last' : Number(dayRaw) || 1;
+  const resetTime = (fd.get('resetTime') || '09:00').toString();
+  const before = Salary.norm(S.salary);
+  const next = Object.assign({}, before, {
+    amount: isNaN(amount) ? 0 : amount,
+    resetDay,
+    resetTime
+  });
+  if (!before.cycleStart || !(Number(before.amount) > 0)) next.cycleStart = new Date().toISOString();
+  S.salary = Salary.norm(next);
+  closeSheet();
+  await DB.put('meta', { k: 'salary', v: S.salary });
+  await load();
+  render();
+  toast('اتحفظ الراتب');
+}
+
+/* ---------- backup ---------- */
+async function doExport() {
+  toast('بجهز النسخة…');
+  const out = { app: 'daftar', version: 2, exportedAt: new Date().toISOString(), folders: S.folders, plans: S.plans, entries: [] };
+  for (const e of S.entries) {
+    const photos = [];
+    for (const pid of e.photos || []) {
+      const b64 = await Photos.toBase64(pid);
+      if (b64) photos.push({ id: pid, dataUrl: 'data:image/jpeg;base64,' + b64 });
+    }
+    /* the documents travel with their own bytes, not just their names */
+    const docs = [];
+    for (const d of e.docs || []) {
+      let data = '';
+      try { data = Native && typeof Native.docBase64 === 'function' ? Native.docBase64(d.id, d.ext) : ''; } catch (err) { data = ''; }
+      docs.push({ id: d.id, name: d.name, ext: d.ext, size: d.size, data });
+    }
+    out.entries.push({ ...e, photosData: photos, docsData: docs });
+  }
+  const json = JSON.stringify(out);
+  const filename = `daftar-${U.todayISO()}.json`;
+  if (Native) {
+    const path = Native.saveBackup(json, filename);
+    if (!path) { toast('مش قادر أحفظ النسخة'); return; }
+  } else {
+    U.download(new Blob([json], { type: 'application/json' }), filename);
+  }
+  await DB.put('meta', { k: 'lastBackup', v: U.todayISO() });
+  await load();
+  render();
+  toast('النسخة اتحفظت');
+}
+
+async function doImport(file) {
+  await doImportText(await file.text());
+}
+
+async function doImportText(text) {
+  try {
+    const data = JSON.parse(text);
+    if (!data || data.app !== 'daftar' || !Array.isArray(data.entries)) throw new Error('bad');
+    let addedEntries = 0, addedPhotos = 0, addedDocs = 0, lostDocs = 0;
+    for (const f of data.folders || []) {
+      if (!S.folders.some((x) => x.id === f.id)) { await DB.put('folders', f); S.folders.push(f); }
+    }
+    for (const p of data.plans || []) {
+      if (!S.plans.some((x) => x.id === p.id)) { await DB.put('plans', p); S.plans.push(p); }
+    }
+    for (const e of data.entries) {
+      if (S.entries.some((x) => x.id === e.id)) continue;
+      const photos = [];
+      for (const ph of e.photosData || []) {
+        const nid = ph.id || U.uid();
+        const b64 = String(ph.dataUrl || '').split(',')[1] || '';
+        if (!b64) continue;
+        await Photos.fromBase64(nid, b64);
+        photos.push(nid);
+        addedPhotos++;
+      }
+      const docs = [];
+      for (const dd of e.docsData || []) {
+        let okDoc = false;
+        if (Native && typeof Native.docSave === 'function' && dd.data) {
+          try { okDoc = Native.docSave(dd.id, dd.ext, dd.data) === true; } catch (err2) { okDoc = false; }
+        }
+        if (okDoc) { docs.push({ id: dd.id, name: dd.name, ext: dd.ext, size: dd.size }); addedDocs++; }
+        else { docs.push({ id: dd.id, name: dd.name, ext: dd.ext, size: dd.size, missing: true }); lostDocs++; }
+      }
+      const { photosData, docsData, ...rest } = e;
+      const finalDocs = (e.docsData && e.docsData.length) ? docs : (e.docs || []);
+      await DB.put('entries', { ...rest, photos, docs: finalDocs });
+      addedEntries++;
+    }
+    await load();
+    render();
+    const docPart = addedDocs ? ` و${addedDocs} ملف` : '';
+    const lostPart = lostDocs ? ` (${lostDocs} ملف قديم كان اسمه بس ومفيش محتواه)` : '';
+    toast(`اترجعت ${addedEntries} سجل و${addedPhotos} صورة${docPart}${lostPart}`);
+  } catch (err) {
+    toast('الملف مش نسخة Ingobia صحيحة');
+  }
+}
+
+/* ---------- photo viewer ---------- */
+function viewPhoto(pid) {
+  const idq = U.esc(pid);
+  /* shown in a browser tab too, so a tap answers in words instead of doing nothing */
+  const tools = `<div class="actiongrid" style="margin-top:14px">
+        <button class="btn btn-sm" type="button" data-act="savePhoto" data-id="${idq}">${V.icon.down} نزّلها على الموبايل</button>
+        <button class="btn btn-sm" type="button" data-act="printPhoto" data-id="${idq}">${V.icon.copy} اطبع</button>
+        <button class="btn btn-sm" type="button" data-act="sharePhoto" data-id="${idq}">${V.icon.share} شارك</button>
+      </div>`;
+  openSheet('الفاتورة', `<div class="viewer"><img data-photo="${idq}" alt=""></div>${tools}`);
+}
+
+/* ---------- files that arrive from the picker or the share sheet ---------- */
+function refuseText(r) {
+  const n = r.name || '';
+  if (r.error === 'type') return `«${n}» نوعه مش مقبول. المقبول PDF والصور والإكسل بس.`;
+  if (r.error === 'size') return `«${n}» أكبر من ${Lim.maxMB} ميجا.`;
+  if (r.error === 'image') return `«${n}» مقدرتش أقرا الصورة.`;
+  return `«${n}» مقدرتش أقراه.`;
+}
+
+async function handleFiles(results, fromShare) {
+  const ok = (results || []).filter((r) => r && !r.error);
+  const bad = (results || []).filter((r) => r && r.error);
+  if (bad.length) toast(bad.length === 1 ? refuseText(bad[0]) : `${bad.length} ملفات اترفضت (نوع غلط أو أكبر من ${Lim.maxMB} ميجا).`);
+  if (!ok.length) { pendingUpload = null; return; }
+
+  if (pendingUpload && !document.getElementById('entryForm')) {
+    const folderId = pendingUpload.folderId || null;
+    pendingUpload = null;
+    for (const r of ok) {
+      const base = String(r.name || '').replace(/\.[^.]+$/, '') || U.fmtDate(U.todayISO());
+      const entry = {
+        id: U.uid(), title: base, amount: null, date: U.todayISO(), folderId, ref: '', notes: '',
+        photos: r.kind === 'photo' ? [r.id] : [],
+        docs: r.kind === 'doc' ? [{ id: r.id, name: r.name, ext: r.ext, size: r.size }] : [],
+        type: 'payment', planId: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+      };
+      await DB.put('entries', entry);
+    }
+    await load();
+    render();
+    toast(ok.length === 1 ? 'اترفع الملف' : `اترفع ${ok.length} ملفات`);
+    return;
+  }
+  pendingUpload = null;
+  if (!document.getElementById('entryForm')) openEntryForm({});
+  for (const r of ok) {
+    if (r.kind === 'photo') draftPhotos.push(r.id);
+    else draftDocs.push({ id: r.id, name: r.name, ext: r.ext, size: r.size });
+  }
+  const grid = $('#photoGrid');
+  if (grid) { grid.innerHTML = photoTiles(); Photos.hydrate(); }
+  toast(fromShare ? 'الملف جاهز، كمّل البيانات واحفظ' : 'الملف اتضاف');
+}
+
+async function takeShared() {
+  if (!Native || typeof Native.takeShared !== 'function') return;
+  let list = [];
+  try { list = JSON.parse(Native.takeShared() || '[]'); } catch (e) { list = []; }
+  if (!list.length) return;
+  pendingUpload = null;
+  await handleFiles(list, true);
+}
+window.daftarCheckShared = () => { takeShared(); };
+window.daftarFiles = (results) => { handleFiles(results, false); };
+
+/* ---------- where data lives ---------- */
+async function setStorageMode(mode) {
+  if (!['local', 'cloud', 'both'].includes(mode)) return;
+  await DB.put('meta', { k: 'storageMode', v: mode });
+  await load();
+  render();
+  toast(mode === 'local' || CloudStore.ready ? 'اتحفظ اختيارك' : 'اتسجل اختيارك، والسحابة لسه مش متوصلة');
+}
+
+/* ---------- budget + csv ---------- */
+async function saveBudget(form) {
+  const ctx = sheetCtx || {};
+  const f = S.folders.find((x) => x.id === ctx.id);
+  if (!f) return;
+  const raw = ((new FormData(form)).get('budget') || '').toString().replace(',', '.').trim();
+  const val = raw === '' ? 0 : Number(raw);
+  if (isNaN(val) || val < 0) { toast('اكتب مبلغ صحيح'); return; }
+  f.budget = val;
+  f.updatedAt = new Date().toISOString();
+  closeSheet();
+  await DB.put('folders', f);
+  await load();
+  render();
+  toast(val > 0 ? 'اتحفظت الميزانية' : 'اتشالت الميزانية');
+}
+
+async function exportCsv() {
+  const text = Reports.csv(S.entries, S.folders);
+  const name = `ingobia-${U.todayISO()}.csv`;
+  if (Native && typeof Native.saveText === 'function') {
+    const ok = Native.saveText(name, 'text/csv', text);
+    toast(ok ? 'اتنزل في التنزيلات (Downloads/Ingobia)' : 'مقدرتش أنزّل الملف');
+    return;
+  }
+  try {
+    U.download(new Blob([text], { type: 'text/csv;charset=utf-8' }), name);
+    toast('اتنزل الملف');
+  } catch (err) { needApp(); }
+}
+
+/* ---------- actions ---------- */
+async function shareEntry(id) {
+  const e = S.entries.find((x) => x.id === id);
+  if (!e) return;
+  const text = `${e.title} — ${U.money(e.amount)} — ${U.fmtDate(e.date)}`;
+  if (Native) {
+    const pid = e.photos && e.photos[0];
+    const b64 = pid ? await Photos.toBase64(pid) : '';
+    try { Native.shareProof(b64, text); } catch (err) { toast('المشاركة مش متاحة'); }
+    return;
+  }
+  try {
+    const pid = e.photos && e.photos[0];
+    if (pid && navigator.canShare) {
+      const rec = await DB.get('photos', pid);
+      const file = new File([rec.blob], 'ithbat.jpg', { type: 'image/jpeg' });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], text });
+        return;
+      }
+    }
+    if (navigator.share) { await navigator.share({ text }); return; }
+    needApp();
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    needApp();
+  }
+}
+
+function doIcs() {
+  if (Native) { toast('التنبيهات شغالة جوه التطبيق'); return; }
+  const active = S.plans.filter((p) => p.active !== false);
+  if (!active.length) { toast('مفيش أقساط تضيفها'); return; }
+  const ics = Ics.build(active);
+  U.download(new Blob([ics], { type: 'text/calendar;charset=utf-8' }), 'daftar-installments.ics');
+  toast('نزّل الملف، افتحه وضيفه للتقويم');
+}
+
+async function wipeAll() {
+  await DB.clear('entries');
+  await DB.clear('folders');
+  await DB.clear('plans');
+  await DB.clear('photos');
+  await DB.clear('meta');
+  if (Native && Native.wipeFiles) { try { Native.wipeFiles(); } catch (e) { /* ignore */ } }
+  await load();
+  S.tab = 'home';
+  S.folder = null;
+  render();
+  toast('اتمسح كله');
+}
+
+/* ---------- events ---------- */
+document.addEventListener('click', async (ev) => {
+  const nav = ev.target.closest('.tab[data-tab]');
+  if (nav) {
+    S.tab = nav.dataset.tab;
+    if (S.tab !== 'archive') { S.folder = null; S.q = ''; }
+    render();
+    return;
+  }
+  const t = ev.target.closest('[data-act]');
+  if (!t) return;
+  const act = t.dataset.act;
+  const id = t.dataset.id;
+
+  switch (act) {
+    case 'newEntry': openEntryForm(); break;
+    case 'newEntryInFolder': openEntryForm({ folderName: (V.folderOf(S, id) || {}).name || '' }); break;
+    case 'openEntry': openEntryDetail(id); break;
+    case 'closeSheet': closeSheet(); break;
+    case 'shoot': $('#camInput').click(); break;
+    case 'gallery': $('#galInput').click(); break;
+    case 'rmPhoto': draftPhotos = draftPhotos.filter((p) => p !== id); $('#photoGrid').innerHTML = photoTiles(); Photos.hydrate(); break;
+    case 'pickType': {
+      const form = document.getElementById('entryForm');
+      if (!form) break;
+      const ctx = sheetCtx || {};
+      const keep = {
+        amount: (document.getElementById('f-amount') || {}).value || '',
+        date: (document.getElementById('f-date') || {}).value || '',
+        title: (document.getElementById('f-title') || {}).value || '',
+        notes: (document.getElementById('f-notes') || {}).value || '',
+        ref: (document.getElementById('f-ref') || {}).value || '',
+        from: (document.getElementById('f-from') || {}).value || '',
+        to: (document.getElementById('f-to') || {}).value || ''
+      };
+      const pre = Object.assign({}, ctx.pre || {}, keep, { type: id });
+      sheetCtx = { kind: 'entry', pre, entry: ctx.entry || null, opId: ctx.opId, payCount: ctx.payCount };
+      openSheet(ctx.entry ? 'تعديل الحركة' : 'حركة جديدة', entryFormHTML(pre, ctx.entry || null));
+      break;
+    }
+    case 'pickCat': {
+      const form = document.getElementById('entryForm');
+      if (!form) break;
+      form.querySelectorAll('.cattile').forEach((b) => b.classList.toggle('on', b.dataset.id === id));
+      const hidden = form.querySelector('input[name="category"]');
+      if (hidden) hidden.value = id || '';
+      break;
+    }
+    case 'toggleDetails': {
+      const body = document.getElementById('detailsBody');
+      if (!body) break;
+      body.hidden = !body.hidden;
+      t.setAttribute('aria-expanded', body.hidden ? 'false' : 'true');
+      break;
+    }
+    case 'proofMenu': {
+      const pick = document.getElementById('proofPick');
+      if (pick) pick.hidden = !pick.hidden;
+      break;
+    }
+    case 'dateQuick': { const d = $('#f-date'); if (d) d.value = U.addDays(U.todayISO(), Number(id)); break; }
+    case 'gotoPlans': S.tab = 'plans'; render(); break;
+    case 'gotoArchive': S.tab = 'archive'; render(); break;
+    case 'openFolder': S.tab = 'archive'; S.folder = id; S.q = ''; render(); break;
+    case 'clearFolder': S.folder = null; render(); break;
+    case 'editEntry': { const e = S.entries.find((x) => x.id === id); if (e) openEntryForm({}, e); break; }
+    case 'moveEntry': moveCopySheet(id, 'move'); break;
+    case 'copyEntry': moveCopySheet(id, 'copy'); break;
+    case 'shareEntry': await shareEntry(id); break;
+    case 'pickFolder': { const ctx = sheetCtx || {}; await doMoveCopy(ctx.id, id || null, ctx.mode); break; }
+    case 'pickNewFolder': {
+      const name = ($('#f-newfolder') || {}).value || '';
+      if (!name.trim()) { toast('اكتب اسم الفولدر'); break; }
+      const fid = await resolveFolder(name);
+      const ctx = sheetCtx || {};
+      await doMoveCopy(ctx.id, fid, ctx.mode);
+      break;
+    }
+    case 'delEntry': {
+      if (t.dataset.armed === '1') {
+        const e = S.entries.find((x) => x.id === id);
+        if (e) {
+          let blocked = false;
+          for (const d of e.docs || []) {
+            if (!Native) continue;
+            let gone = false;
+            try { gone = Native.docDelete(d.id, d.ext) !== false; } catch (x) { gone = false; }
+            if (!gone) blocked = true;
+          }
+          if (blocked) { toast('مقدرتش أمسح ملف من الموبايل، فسجلت الحركة زي ما هي'); t.dataset.armed = '0'; break; }
+          for (const pid of e.photos || []) await Photos.remove(pid);
+          await DB.del('entries', id);
+        }
+        await load();
+        render();
+        toast('اتمسحت');
+      } else {
+        t.dataset.armed = '1';
+        t.innerHTML = `${V.icon.trash} متأكد؟ اضغط تاني`;
+      }
+      break;
+    }
+    case 'newFolder': {
+      const name = prompt('اسم الفولدر');
+      if (name && name.trim()) { await resolveFolder(name); await load(); render(); toast('اتعمل الفولدر'); }
+      break;
+    }
+    case 'renameFolder': {
+      const f = V.folderOf(S, id);
+      if (!f) break;
+      const name = prompt('الاسم الجديد', f.name);
+      if (name && name.trim()) { f.name = name.trim(); await DB.put('folders', f); await load(); render(); toast('اتغير الاسم'); }
+      break;
+    }
+    case 'delFolder': {
+      const f = S.folders.find((x) => x.id === id);
+      if (!f) break;
+      if (t.dataset.armed !== '1') { t.dataset.armed = '1'; t.textContent = 'متأكد؟ الحركات هتنقل لـ«حاجة تانية»'; break; }
+      let target = S.folders.find((x) => x.name === 'حاجة تانية' && x.id !== f.id);
+      if (!target) { target = { id: U.uid(), name: 'حاجة تانية', budget: 0, createdAt: new Date().toISOString() }; await DB.put('folders', target); }
+      let moved = 0;
+      for (const e of S.entries.filter((x) => x.folderId === f.id)) {
+        e.folderId = target.id;
+        e.updatedAt = new Date().toISOString();
+        if (await DB.put('entries', e) !== false) moved++;
+      }
+      for (const pl of S.plans.filter((x) => x.folderId === f.id)) { pl.folderId = target.id; await DB.put('plans', pl); }
+      await DB.del('folders', f.id);
+      closeSheet();
+      S.folder = null;
+      await load();
+      render();
+      toast(moved ? `اتمسح الفولدر، و${moved} حركة اتنقلت لـ«حاجة تانية»` : 'اتمسح الفولدر');
+      break;
+    }
+    case 'newPlan': openPlanForm(); break;
+    case 'editPlan': { const p = S.plans.find((x) => x.id === id); if (p) openPlanForm(p); break; }
+    case 'payPlan': {
+      const p = S.plans.find((x) => x.id === id);
+      if (!p) break;
+      const offer = Plans.offer(p, U.todayISO());
+      if (offer.lateCount > 1) { sheetCtx = { kind: 'payCount', planId: p.id }; openSheet('بتدفع كام قسط؟', V.payCountSheet(p, offer)); break; }
+      startPayment(p, 1);
+      break;
+    }
+    case 'payCountPick': {
+      const ctx = sheetCtx || {};
+      const p = S.plans.find((x) => x.id === ctx.planId);
+      if (p) startPayment(p, Math.max(1, Number(id) || 1));
+      break;
+    }
+    case 'delPlan': {
+      if (t.dataset.armed === '1') {
+        await DB.del('plans', id);
+        closeSheet();
+        await load();
+        render();
+        toast('اتمسح القسط');
+      } else {
+        t.dataset.armed = '1';
+        t.innerHTML = `${V.icon.trash} متأكد؟ اضغط تاني`;
+      }
+      break;
+    }
+    case 'ics': doIcs(); break;
+    case 'viewPhoto': viewPhoto(id); break;
+    case 'pickDocs': pendingUpload = null; if (!hasNative('pickDocuments')) { needApp(); break; } Native.pickDocuments(); break;
+    case 'uploadToFolder': pendingUpload = { folderId: id }; if (!hasNative('pickDocuments')) { needApp(); break; } Native.pickDocuments(); break;
+    case 'rmDoc': {
+      const d = draftDocs.find((x) => x.id === id);
+      if (d && Native) {
+        let gone = false;
+        try { gone = Native.docDelete(d.id, d.ext) !== false; } catch (x) { gone = false; }
+        if (!gone) { toast('مقدرتش أمسح الملف من الموبايل، سيبته في السجل'); break; }
+      }
+      draftDocs = draftDocs.filter((x) => x.id !== id);
+      $('#photoGrid').innerHTML = photoTiles();
+      Photos.hydrate();
+      break;
+    }
+    case 'openDoc': if (!hasNative('openDoc')) { needApp(); break; } Native.openDoc(id, t.dataset.ext); break;
+    case 'saveDoc': if (Native) { const ok = Native.saveDoc(id, t.dataset.ext, t.dataset.name || ''); toast(ok ? 'اتحفظ في التنزيلات (Downloads/Ingobia)' : 'مقدرتش أحفظ الملف'); } break;
+    case 'setStorage': await setStorageMode(t.dataset.mode); break;
+    case 'savePhoto': if (!hasNative('savePhoto')) { needApp(); break; } { const ok = Native.savePhoto(id); toast(ok ? 'اتحفظت في معرض الصور (Pictures/Ingobia)' : NEED_APP); } break;
+    case 'printPhoto': if (!hasNative('printPhoto')) { needApp(); break; } try { Native.printPhoto(id); } catch (e) { needApp(); } break;
+    case 'sharePhoto': if (!hasNative('shareProof')) { needApp(); break; } { const b = await Photos.toBase64(id); try { Native.shareProof(b, ''); } catch (e) { needApp(); } } break;
+    case 'dailyToggle': if (!hasNative('scheduleReminders')) { needApp(); break; } S.daily.on = !(S.daily.on !== false); await DB.put('meta', { k: 'daily', v: S.daily }); await load(); render(); toast(S.daily.on ? 'التذكير اليومي اشتغل' : 'التذكير اليومي اتقفل'); break;
+    case 'fixNotif': if (!hasNative('openNotificationSettings')) { needApp(); break; } try { Native.openNotificationSettings(); } catch (e) { needApp(); } break;
+    case 'fixExact': if (!hasNative('askExactAlarms')) { needApp(); break; } try { Native.askExactAlarms(); } catch (e) { needApp(); } break;
+    case 'openSalary': openSheet('الراتب', V.salarySheet(S)); break;
+    case 'openReports': S.reportKey = S.reportKey || Reports.thisKey(); openSheet('تقرير الشهر', V.reportSheet(S, S.reportKey)); break;
+    case 'repPrev': S.reportKey = Reports.shift(S.reportKey || Reports.thisKey(), -1); openSheet('تقرير الشهر', V.reportSheet(S, S.reportKey)); break;
+    case 'repNext': S.reportKey = Reports.shift(S.reportKey || Reports.thisKey(), 1); openSheet('تقرير الشهر', V.reportSheet(S, S.reportKey)); break;
+    case 'openMoves': openSheet('كل الحركات', V.movesSheet(S)); break;
+    case 'movesMonth': S.movesKey = id || 'all'; openSheet('كل الحركات', V.movesSheet(S)); break;
+    case 'movesKind': S.movesKind = id || 'all'; openSheet('كل الحركات', V.movesSheet(S)); break;
+    case 'movesFolder': S.movesFolder = id || ''; openSheet('كل الحركات', V.movesSheet(S)); break;
+    case 'openMove': closeSheet(); openEntryDetail(id); break;
+    case 'openCycles': openSheet('دورات الراتب', V.cyclesSheet(S)); break;
+    case 'openCycle': {
+      const c = id === 'current'
+        ? { id: 'current', start: U.toISO(Salary.cycle(S.salary).start) }
+        : (S.cycles || []).find((x) => x.id === id);
+      if (c) openSheet('دورة راتب', V.cycleDetail(S, c));
+      break;
+    }
+    case 'openBudget': {
+      const f = S.folders.find((x) => x.id === id);
+      if (f) { sheetCtx = { kind: 'budget', id }; openSheet('ميزانية الفولدر', V.budgetForm(S, f)); }
+      break;
+    }
+    case 'clearBudget': {
+      const f = S.folders.find((x) => x.id === id);
+      if (f) { closeSheet(); f.budget = 0; await DB.put('folders', f); await load(); render(); toast('اتشالت الميزانية'); }
+      break;
+    }
+    case 'exportCsv': await exportCsv(); break;
+    case 'editSalary': sheetCtx = { kind: 'salary' }; openSheet('الراتب والتصفير', V.salaryForm(S)); break;
+    case 'resetSalary': {
+      if (t.dataset.armed === '1') {
+        closeSheet();
+        const cyc0 = Salary.cycle(S.salary);
+        const run0 = Salary.remaining(S.salary, S.entries, cyc0.start);
+        S.cycles = (S.cycles || []).concat([{
+          id: U.uid(),
+          start: U.toISO(cyc0.start),
+          end: U.toISO(new Date()),
+          total: run0.spent,
+          count: run0.list.length
+        }]);
+        await DB.put('meta', { k: 'cycles', v: S.cycles });
+        S.salary = Salary.norm(Object.assign({}, S.salary, { cycleStart: new Date().toISOString() }));
+        await DB.put('meta', { k: 'salary', v: S.salary });
+        await load();
+        render();
+        toast('بدأت دورة جديدة');
+      } else {
+        openSheet('تصفير المصاريف', `
+          <p class="hint" style="margin-top:0">هتبدأ دورة جديدة من دلوقتي، والراتب يرجع كامل. الدفعات القديمة بتفضل في الأرشيف زي ما هي.</p>
+          <div class="formfoot">
+            <button class="btn btn-primary" type="button" data-act="resetSalary" data-armed="1">أيوه، ابدأ دورة جديدة</button>
+            <button class="btn btn-ghost" type="button" data-act="closeSheet">لأ، سيبها</button>
+          </div>`);
+      }
+      break;
+    }
+    case 'allowAlarms': if (!hasNative('askExactAlarms')) { needApp(); break; } Native.askExactAlarms(); break;
+    case 'setFont': {
+      S.fontScale = Number(id) || 1;
+      await DB.put('meta', { k: 'fontScale', v: S.fontScale });
+      applyFont();
+      render();
+      toast(S.fontScale > 1 ? 'كبّرت الخط' : S.fontScale < 1 ? 'صغّرت الخط' : 'الخط زي الأصل');
+      break;
+    }
+    case 'export': await doExport(); break;
+    case 'import': if (Native) Native.importBackup(); else $('#importInput').click(); break;
+    case 'wipe': {
+      if (t.dataset.armed === '1') { await wipeAll(); }
+      else { t.dataset.armed = '1'; t.innerHTML = `${V.icon.trash} متأكد؟ كل حاجة هتتمسح`; }
+      break;
+    }
+    default: break;
+  }
+});
+
+document.addEventListener('submit', async (ev) => {
+  const form = ev.target;
+  if (form.id === 'entryForm') { ev.preventDefault(); await saveEntry(form); }
+  else if (form.id === 'planForm') { ev.preventDefault(); await savePlan(form); }
+  else if (form.id === 'salaryForm') { ev.preventDefault(); await saveSalary(form); }
+  else if (form.id === 'budgetForm') { ev.preventDefault(); await saveBudget(form); }
+});
+
+document.addEventListener('focusin', (ev) => {
+  if (ev.target.id === 'f-amount') ev.target.value = String(ev.target.value || '').replace(/[,\s]/g, '');
+});
+
+document.addEventListener('focusout', (ev) => {
+  if (ev.target.id === 'f-amount') {
+    const raw = String(ev.target.value || '').replace(/[,\s]/g, '').replace('٫', '.');
+    const n = Number(raw);
+    ev.target.value = raw === '' || isNaN(n) ? raw : U.moneyNum(n);
+  }
+});
+
+document.addEventListener('input', (ev) => {
+  if (ev.target.id === 'q') {
+    S.q = ev.target.value;
+    render({ focusSearch: true });
+  }
+});
+
+document.addEventListener('change', async (ev) => {
+  const inp = ev.target;
+  if (inp.id === 'camInput' || inp.id === 'galInput') {
+    const files = Array.from(inp.files || []);
+    inp.value = '';
+    if (!files.length) return;
+    toast('بجهز الصورة…');
+    for (const f of files) {
+      if (f.size > Lim.maxBytes) { toast(`«${f.name || 'الصورة'}» أكبر من ${Lim.maxMB} ميجا.`); continue; }
+      const pid = await Photos.add(f);
+      draftPhotos.push(pid);
+    }
+    const grid = $('#photoGrid');
+    if (grid) { grid.innerHTML = photoTiles(); Photos.hydrate(); }
+    toast(files.length === 1 ? 'الصورة اتضافت' : 'الصور اتضافت');
+  }
+  if (inp.id === 'importInput') {
+    const f = (inp.files || [])[0];
+    inp.value = '';
+    if (f) await doImport(f);
+  }
+});
+
+backdrop.addEventListener('click', closeSheet);
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && sheet.classList.contains('open')) closeSheet();
+});
+
+window.addEventListener('scroll', () => {
+  $('#topbar').classList.toggle('scrolled', window.scrollY > 4);
+}, { passive: true });
+
+window.closeSheet = closeSheet;
+window.daftarImport = (text) => { doImportText(text); };
+window.daftarSaveFailed = () => { toast('مقدرتش أحفظ التغيير. جرّب تاني'); };
+window.daftarResume = () => { refreshPerm(); if (typeof render === 'function' && S.tab === 'home') render(); };
+
+/* ---------- boot ---------- */
+(async function boot() {
+  await load();
+  render();
+  takeShared();
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+  }
+})();

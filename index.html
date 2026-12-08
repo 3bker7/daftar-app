@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ingobia — التطبيق</title>
+<title>Ingobia — Follow where my money</title>
+<meta name="description" content="Ingobia — سجّل كل دفعة بإثباتها، وتابع أقساطك. معاينة في المتصفح أو تحميل تطبيق الأندرويد.">
 <style>
   :root { --paper:#faf7f4; --ink:#241f21; --ink2:#6a6265; --teal:#4f8e7e; }
   * { box-sizing: border-box; }
@@ -14,11 +15,14 @@
   .mark { width:84px; height:84px; margin:0 auto 18px; border-radius:22px; background:var(--ink);
     display:grid; place-items:center; }
   h1 { font-size:30px; margin:0 0 6px; letter-spacing:-.02em; }
-  p { color:var(--ink2); font-size:15px; line-height:1.7; margin:0 0 22px; }
-  a.btn { display:block; background:var(--ink); color:#fff; text-decoration:none;
-    padding:16px 20px; border-radius:16px; font-weight:600; font-size:16px; }
-  a.btn small { display:block; font-weight:400; opacity:.7; font-size:12px; margin-top:2px; }
-  .hint { font-size:12.5px; color:#9b9396; margin-top:16px; }
+  .tag { color:var(--ink2); font-size:15px; margin:0 0 24px; }
+  a.btn { display:block; text-decoration:none; padding:16px 20px; border-radius:16px;
+    font-weight:600; font-size:16px; margin-bottom:12px; }
+  a.primary { background:var(--ink); color:#fff; }
+  a.secondary { background:#fff; color:var(--ink); border:1px solid #e3dcd6; }
+  a.btn small { display:block; font-weight:400; opacity:.72; font-size:12px; margin-top:3px; }
+  .hint { font-size:12.5px; color:#9b9396; margin-top:14px; line-height:1.7; }
+  .ver { font-size:12px; color:#9b9396; margin-top:18px; }
 </style>
 </head>
 <body>
@@ -29,9 +33,13 @@
     </svg>
   </div>
   <h1>Ingobia</h1>
-  <p>Follow where my money — فواتيرك وأقساطك بإثباتها، على الموبايل.</p>
-  <a class="btn" href="./daftar.apk">نزّل التطبيق<small>Android · 234 كيلو</small></a>
-  <p class="hint">لما الملف ينزل، افتحه واختار «تثبيت». لو الموبايل سأل، اسمح بالتثبيت من المتصفح.</p>
+  <p class="tag">Follow where my money</p>
+
+  <a class="btn primary" href="./app/">معاينة في المتصفح<small>الإصدار 1.7 · من غير تثبيت</small></a>
+  <a class="btn secondary" href="./daftar.apk">تحميل للأندرويد<small>الإصدار 1.6 · 234 كيلو</small></a>
+
+  <p class="hint">المعاينة بتفتح التطبيق جوه المتصفح على طول. التحميل بينزّل ملف، افتحه واختار «تثبيت».</p>
+  <p class="ver">الإصدارات: معاينة 1.7 · أندرويد 1.6</p>
 </main>
 </body>
 </html>

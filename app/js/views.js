@@ -1,0 +1,712 @@
+/* ============ views ============ */
+const V = (() => {
+  const { esc, money, moneyNum, fmtDate, fmtShort, fmtMonth, fmtWeek, todayISO, dueText, dayDiff } = U;
+
+  /* one simple shape per category, always paired with its word */
+  const catShapes = {
+    food: '<circle cx="12" cy="12" r="7.5"/><path d="M9 8.5v7M15 8.5v7"/>',
+    cart: '<path d="M4 5h2l2.5 9h8L19 8H7"/><circle cx="9.5" cy="18" r="1.4"/><circle cx="16.5" cy="18" r="1.4"/>',
+    cup: '<path d="M5 7h10v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V7Z"/><path d="M15 9h2.5a2 2 0 0 1 0 4H15"/>',
+    bottle: '<path d="M10 3.5h4v3l1.5 2.5v10a1.5 1.5 0 0 1-1.5 1.5h-4a1.5 1.5 0 0 1-1.5-1.5v-10L10 6.5v-3Z"/>',
+    bus: '<rect x="5" y="4.5" width="14" height="12" rx="2"/><path d="M5 11h14"/><circle cx="8.5" cy="18" r="1.3"/><circle cx="15.5" cy="18" r="1.3"/>',
+    fuel: '<path d="M6 20V5.5A1.5 1.5 0 0 1 7.5 4h5A1.5 1.5 0 0 1 14 5.5V20"/><path d="M4.5 20h11"/><path d="M14 9h2.5a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V9l-2.5-3"/>',
+    bolt: '<path d="M13 3 6.5 13.5H11L10 21l7-11h-4.5L13 3Z"/>',
+    drop: '<path d="M12 3.5c3.5 4.2 6 7.1 6 10a6 6 0 0 1-12 0c0-2.9 2.5-5.8 6-10Z"/>',
+    flame: '<path d="M12 3.5c3 3.4 5.5 6 5.5 9.2A5.5 5.5 0 0 1 12 18.5a5.5 5.5 0 0 1-5.5-5.8C6.5 9.5 9 6.9 12 3.5Z"/>',
+    wifi: '<path d="M4 9.5a12 12 0 0 1 16 0"/><path d="M7 13a8 8 0 0 1 10 0"/><circle cx="12" cy="17" r="1.4"/>',
+    phone: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M10.5 18.5h3"/>',
+    home: '<path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4v-5H9v5H5a1 1 0 0 1-1-1v-8.5Z"/>',
+    sofa: '<path d="M4 12V8.5A1.5 1.5 0 0 1 5.5 7h13A1.5 1.5 0 0 1 20 8.5V12"/><path d="M3 12h18v5H3z"/>',
+    heart: '<path d="M12 20s-7-4.3-7-9a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 4.7-7 9-7 9Z"/>',
+    book: '<path d="M5 4.5h6.5A2.5 2.5 0 0 1 14 7v13H7.5A2.5 2.5 0 0 0 5 22V4.5Z"/><path d="M14 7a2.5 2.5 0 0 1 2.5-2.5H19V20h-5"/>',
+    shirt: '<path d="M8 4.5 5 6.5 3.5 10l3 1.5V20h11v-8.5l3-1.5L19 6.5l-3-2a3.5 3.5 0 0 1-8 0Z"/>',
+    gamepad: '<rect x="3.5" y="8" width="17" height="8.5" rx="4"/><path d="M8 11v2.5M6.7 12.2h2.6M15.5 11.8h.1M17.4 13.4h.1"/>',
+    gift: '<rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M4 13h16M12 9v11"/><path d="M12 9C9 9 7.5 7.8 7.5 6.2A2.2 2.2 0 0 1 12 5.5 2.2 2.2 0 0 1 16.5 6.2C16.5 7.8 15 9 12 9Z"/>',
+    users: '<circle cx="9" cy="9" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M15 6.5a3 3 0 0 1 0 5.8M16.5 19a5.4 5.4 0 0 0-1.2-3.4"/>',
+    card: '<rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M3.5 10h17M7 14.5h3"/>',
+    wrench: '<path d="M14.5 4a4.5 4.5 0 0 1 5.5 5.5l-9 9a3 3 0 1 1-4.2-4.2l9-9A4.5 4.5 0 0 1 14.5 4Z"/>',
+    car: '<path d="M5 15.5v2h2.5v-2M16.5 15.5v2H19v-2"/><path d="M4 15.5h16v-3l-2-4.5H6L4 12.5v3Z"/><circle cx="8" cy="17.5" r="1.2"/><circle cx="16" cy="17.5" r="1.2"/>',
+    plane: '<path d="M3 13.5 21 4l-6 9.5 6 6-4 .5-3.5-4-3 2v3l-1.5 1.5-1-5.5L3 13.5Z"/>',
+    dumbbell: '<path d="M4 9.5v5M7 7.5v9M17 7.5v9M20 9.5v5M7 12h10"/>',
+    monitor: '<rect x="3.5" y="5" width="17" height="11" rx="2"/><path d="M9 20h6M12 16v4"/>',
+    baby: '<circle cx="12" cy="10" r="5"/><path d="M6 20c1.5-3 3.5-4.5 6-4.5S16.5 17 18 20"/>',
+    paw: '<circle cx="8" cy="9" r="1.8"/><circle cx="12" cy="7" r="1.8"/><circle cx="16" cy="9" r="1.8"/><path d="M12 12c2.5 0 4.5 2 4.5 4a3 3 0 0 1-3 3c-1 0-1.5-.5-1.5-.5s-.5.5-1.5.5a3 3 0 0 1-3-3c0-2 2-4 4.5-4Z"/>',
+    'hand-heart': '<path d="M12 15s-4-2.4-4-5a2.3 2.3 0 0 1 4-1.5A2.3 2.3 0 0 1 16 10c0 2.6-4 5-4 5Z"/><path d="M4 14v6h16v-6"/>',
+    cigarette: '<path d="M3 16h13v3H3z"/><path d="M18 16h3v3h-3z"/><path d="M16 12c1.5-1.5 0-3 1.5-4.5"/>',
+    dots: '<circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/>',
+    wallet: '<rect x="3.5" y="6.5" width="17" height="11" rx="2.5"/><path d="M15 12h3"/><path d="M3.5 10h17"/>',
+    laptop: '<rect x="5" y="5.5" width="14" height="9" rx="1.5"/><path d="M3 17.5h18"/>',
+    tag: '<path d="M12.5 3.5H20V11l-8.5 8.5L3.5 11.5 12.5 3.5Z"/><circle cx="16.5" cy="7" r="1.2"/>',
+    star: '<path d="m12 4 2.4 5 5.6.7-4 3.9 1 5.4L12 16.4 6.9 19l1-5.4-4-3.9 5.6-.7L12 4Z"/>',
+    swap: '<path d="M4 8h13l-3-3M20 16H7l3 3"/>',
+    folder: '<path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2.5h8a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19.5H5A1.5 1.5 0 0 1 3.5 18V7.5Z"/>'
+  };
+  const catIcon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${catShapes[name] || catShapes.dots}</svg>`;
+
+  const icon = {
+    receipt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h9.5a2 2 0 0 1 2 2V21l-3-1.6-2.6 1.6L9 19.4 6 21V3.5Z"/><path d="M9 8.5h5M9 12h5"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+    search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>',
+    bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 15.5V11a6 6 0 1 0-12 0v4.5L4.5 18h15L18 15.5Z"/><path d="M10 21h4"/></svg>',
+    folder: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2.5h8a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19.5H5A1.5 1.5 0 0 1 3.5 18V7.5Z"/></svg>',
+    check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
+    alert: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5 21 20H3L12 4.5Z"/><path d="M12 10v4.5M12 17.4v.2"/></svg>',
+    cal: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3.5v4M15 3.5v4"/></svg>',
+    down: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 11.5 12 16l4.5-4.5"/><path d="M5 19.5h14"/></svg>',
+    up: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V9M7.5 12.5 12 8l4.5 4.5"/><path d="M5 4.5h14"/></svg>',
+    share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 7.5 12 3.5l4 4"/><path d="M6 12.5V19a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 19v-6.5"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9L17.5 7"/></svg>',
+    edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5h4L20 8l-4-4L4.5 15.5v4Z"/><path d="M14.5 5.5 18.5 9.5"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/></svg>',
+    move: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5A1.5 1.5 0 0 1 5.5 6H9l2 2.5h7.5A1.5 1.5 0 0 1 20 10v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18V7.5Z"/><path d="M12 16.5v-5M9.5 13.5 12 11l2.5 2.5"/></svg>'
+  };
+
+  const folderOf = (S, id) => S.folders.find((f) => f.id === id) || null;
+  const sortedEntries = (list) => list.slice().sort((a, b) => (a.date === b.date ? (b.createdAt || '').localeCompare(a.createdAt || '') : b.date.localeCompare(a.date)));
+
+  const matchQ = (e, q, S) => {
+    if (!q) return true;
+    const f = folderOf(S, e.folderId);
+    const hay = [e.title, e.notes, e.ref, f ? f.name : '', e.amount != null ? String(e.amount) : '', e.date].join(' ').toLowerCase();
+    return hay.includes(q.toLowerCase().trim());
+  };
+
+  const visibleEntries = (S) => {
+    let list = S.entries;
+    if (S.folder) list = list.filter((e) => e.folderId === S.folder);
+    if (S.q) list = list.filter((e) => matchQ(e, S.q, S));
+    return sortedEntries(list);
+  };
+
+  const thumb = (e) => {
+    const pid = e.photos && e.photos[0];
+    if (pid) return `<span class="thumb"><img data-photo="${esc(pid)}" alt=""></span>`;
+    return `<span class="thumb">${icon.receipt}</span>`;
+  };
+
+  const entryRow = (e, S) => {
+    const f = folderOf(S, e.folderId);
+    const sub = [f ? f.name : 'بدون فولدر', e.type === 'installment' ? 'قسط' : null].filter(Boolean).join(' · ');
+    return `<button class="row" type="button" data-act="openEntry" data-id="${esc(e.id)}">
+      ${thumb(e)}
+      <span class="row-body">
+        <span class="row-title">${esc(e.title)}</span>
+        <span class="row-sub">${esc(sub)}${e.photos && e.photos.length ? ' · مُثبت بالصورة' : ''}${e.docs && e.docs.length ? ' · ' + esc((e.docs[0].ext || '').toUpperCase()) + (e.docs.length > 1 ? ' +' + (e.docs.length - 1) : '') : ''}</span>
+      </span>
+      <span class="row-end">
+        <span class="row-amount num">${money(e.amount)}</span>
+        <span class="row-date">${esc(fmtShort(e.date))}</span>
+      </span>
+    </button>`;
+  };
+
+  const grouped = (list, S) => {
+    if (!list.length) return '';
+    let out = '';
+    let month = '';
+    list.forEach((e) => {
+      const m = e.date.slice(0, 7);
+      if (m !== month) { month = m; out += `<div class="monthlabel">${esc(fmtMonth(e.date))}</div>`; }
+      out += entryRow(e, S);
+    });
+    return out;
+  };
+
+  const emptyBlock = (title, text, action) => `<div class="empty">
+      <div class="glyph">${icon.receipt}</div>
+      <h3>${esc(title)}</h3>
+      <p>${esc(text)}</p>
+      ${action || ''}
+    </div>`;
+
+  /* ---------------- salary ---------------- */
+  const salaryBlock = (S) => {
+    const sal = Salary.norm(S.salary);
+    const cyc = Salary.cycle(sal);
+    const run = Salary.remaining(sal, S.entries, cyc.start);
+    const daysLeft = Math.max(0, Math.ceil((cyc.next - new Date()) / 86400000));
+    const whenPill = cyc.due
+      ? 'وقت التصفير'
+      : (daysLeft === 0 ? 'التصفير النهاردة' : (daysLeft === 1 ? 'فاضل يوم' : 'فاضل ' + daysLeft + ' يوم'));
+
+    if (!Number(sal.amount)) {
+      return `<button class="salarycard" type="button" data-act="editSalary">
+        <span class="salarycard-top"><span class="eyebrow">الراتب الشهري</span></span>
+        <span class="salarycard-amount">حدّد راتبك</span>
+        <span class="salarycard-foot"><span>وتعرف فلوسك راحت فين، وتفضل عارف فاضل كام</span></span>
+      </button>`;
+    }
+
+    const pct = sal.amount > 0 ? Math.min(100, Math.round((run.spent / sal.amount) * 100)) : 0;
+    const over = run.left < 0;
+    return `<button class="salarycard" type="button" data-act="openSalary">
+      <span class="salarycard-top">
+        <span class="eyebrow">الراتب الشهري</span>
+        <span class="pill ${over || cyc.due ? 'pill-red' : 'pill-teal'}">${over ? 'زيادة ' + esc(U.moneyNum(Math.abs(run.left))) : whenPill}</span>
+      </span>
+      <span class="salarycard-amount num">${U.moneyNum(run.left)}<small>ج.م فاضل</small></span>
+      <span class="salarybar"><i style="width:${pct}%;${over ? 'background:var(--red)' : ''}"></i></span>
+      <span class="salarycard-foot">
+        <span>سجلت <b class="num">${U.moneyNum(run.spent)}</b></span>
+        <span>من <b class="num">${U.moneyNum(sal.amount)}</b></span>
+      </span>
+    </button>
+    <div class="tiny" style="margin-top:8px;text-align:center">الدورة من ${esc(U.fmtDate(U.toISO(cyc.start)))} لـ ${esc(U.fmtDate(U.toISO(cyc.next)))} · ${daysLeft === 0 ? 'التصفير النهاردة' : 'فاضل ' + daysLeft + ' يوم'}</div>`;
+  };
+
+  const permNotice = (S) => {
+    const p = S.perm || {};
+    let h = '';
+    if (p.notif === false) h += `<div class="notice notice-warn">${icon.alert}<div><b>التنبيهات مقفولة.</b> مش هتوصلك تذكيرات الأقساط ولا الراتب.<div style="margin-top:8px"><button class="btn btn-sm btn-primary" type="button" data-act="fixNotif">افتح إعدادات التنبيهات</button></div></div></div>`;
+    if (p.exact === false) h += `<div class="notice notice-warn">${icon.alert}<div><b>المنبّه الدقيق مقفول.</b> التذكير ممكن يتأخر كام دقيقة.<div style="margin-top:8px"><button class="btn btn-sm" type="button" data-act="fixExact">اسمح بالمنبّه الدقيق</button></div></div></div>`;
+    return h;
+  };
+
+  const salaryNotice = (S) => {
+    const sal = Salary.norm(S.salary);
+    if (!Number(sal.amount)) return '';
+    const cyc = Salary.cycle(sal);
+    if (!cyc.due) return '';
+    return `<div class="notice notice-warn">${icon.alert}<div><b>ميعاد التصفير جان.</b> تحب تصفّر مصاريف الراتب وتبدأ دورة جديدة؟<div style="margin-top:8px"><button class="btn btn-sm btn-primary" type="button" data-act="resetSalary">صفّر وابدأ دورة جديدة</button></div></div></div>`;
+  };
+
+  const salarySheet = (S) => {
+    const sal = Salary.norm(S.salary);
+    const cyc = Salary.cycle(sal);
+    const run = Salary.remaining(sal, S.entries, cyc.start);
+    const pct = sal.amount > 0 ? Math.min(100, Math.round((run.spent / sal.amount) * 100)) : 0;
+    const over = run.left < 0;
+    const rows = run.rows.map((r) => {
+      const f = folderOf(S, r.folderId);
+      const share = run.spent > 0 ? Math.round((r.total / run.spent) * 100) : 0;
+      return `<div class="spendrow">
+        <div class="spendrow-top">
+          <span>${esc(f ? f.name : 'بدون فولدر')}</span>
+          <span class="num">${U.money(r.total)}</span>
+        </div>
+        <div class="spendbar"><i style="width:${share}%"></i></div>
+        <div class="tiny">${r.count} ${r.count === 1 ? 'دفعة' : 'دفعات'} · ${share}%</div>
+      </div>`;
+    }).join('');
+
+    return `<div class="sheet-hero">
+        <div class="sheet-hero-top">
+          <span class="eyebrow">فاضل من الراتب</span>
+          <button class="iconbtn" type="button" data-act="resetSalary" aria-label="تصفير المصاريف">${icon.trash}</button>
+        </div>
+        <div class="sheet-hero-amount num ${over ? 'over' : ''}">${U.moneyNum(run.left)}<small>ج.م</small></div>
+        <div class="salarybar"><i style="width:${pct}%;${over ? 'background:var(--red)' : ''}"></i></div>
+        <div class="sheet-hero-foot">
+          <span>صرفت <b class="num">${U.moneyNum(run.spent)}</b> من <b class="num">${U.moneyNum(sal.amount)}</b></span>
+          <span>${esc(U.fmtShort(U.toISO(cyc.start)))} — ${esc(U.fmtShort(U.toISO(cyc.next)))}</span>
+        </div>
+      </div>
+
+      ${cyc.due ? `<div class="notice notice-warn">${icon.alert}<div><b>ميعاد التصفير جان.</b> صفّر لما تكون جاهز، ومش هيتصفّر لوحده.</div></div>` : ''}
+
+      <div class="section" style="margin-top:20px">
+        <div class="section-head"><h2>راح فين</h2><span class="tiny">اللي سجلته · ${run.rows.length} ${run.rows.length === 1 ? 'جهة' : 'جهات'}</span></div>
+        ${rows || `<p class="tiny">لسه مفيش مصاريف في الدورة دي.</p>`}
+      </div>
+
+      <div class="actiongrid" style="margin-top:22px">
+        <button class="btn btn-sm" type="button" data-act="editSalary">${icon.edit} تعديل الراتب</button>
+        <button class="btn btn-sm btn-danger" type="button" data-act="resetSalary">${icon.trash} تصفير المصاريف</button>
+      </div>
+      <p class="hint">التصفير بيبدأ دورة جديدة من دلوقتي. الدفعات القديمة بتفضل في الأرشيف زي ما هي.</p>`;
+  };
+
+  const salaryForm = (S) => {
+    const sal = Salary.norm(S.salary);
+    const days = [];
+    for (let d = 1; d <= 28; d++) days.push(`<option value="${d}"${Number(sal.resetDay) === d ? ' selected' : ''}>${d}</option>`);
+    days.push(`<option value="last"${sal.resetDay === 'last' ? ' selected' : ''}>آخر يوم في الشهر</option>`);
+    return `<form id="salaryForm" autocomplete="off">
+      <div class="field">
+        <label for="s-amount">الراتب الشهري</label>
+        <input class="input num" id="s-amount" name="amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0" value="${Number(sal.amount) ? U.esc(sal.amount) : ''}">
+      </div>
+      <div class="field-row">
+        <div class="field" style="margin-top:0">
+          <label for="s-day">يوم التصفير</label>
+          <select class="select" id="s-day" name="resetDay">${days.join('')}</select>
+        </div>
+        <div class="field" style="margin-top:0">
+          <label for="s-time">الساعة</label>
+          <input class="input num" id="s-time" name="resetTime" type="time" value="${U.esc(sal.resetTime || '09:00')}">
+        </div>
+      </div>
+      <p class="hint">لما الميعاد يجي، Ingobia يسألك قبل ما يصفّر. مش بيصفّر لوحده.</p>
+      <div class="formfoot">
+        <button class="btn btn-primary" type="submit">احفظ</button>
+        <button class="btn btn-ghost" type="button" data-act="closeSheet">إلغاء</button>
+      </div>
+    </form>`;
+  };
+
+  /* ---------------- home ---------------- */
+  const home = (S) => {
+    const monthKey = todayISO().slice(0, 7);
+    const mv = Reports.moves(S.entries, S.folders, { key: monthKey });
+    const rep = Reports.byFolder(S.entries, S.folders, monthKey);
+    const nextOne = S.plans.filter((p) => p.active !== false)
+      .map((p) => ({ p, sum: Plans.summary(p) }))
+      .filter((x) => x.sum.nextDue)
+      .sort((a, b) => String(a.sum.nextDue).localeCompare(String(b.sum.nextDue)))[0];
+    const recent = sortedEntries(S.entries).slice(0, 2);
+    const cats = rep.rows.slice(0, 4);
+
+    let html = `<section class="summary">
+      <p class="eyebrow">ملخص فلوسك · ${esc(Reports.label(monthKey))}</p>
+      <div class="summary-net">
+        <span>الفرق</span>
+        <b class="num" dir="ltr">${moneyNum(mv.net)} <small>ج.م</small></b>
+      </div>
+      <div class="summary-grid">
+        <div class="sum-cell"><span>المصاريف</span><b class="num mv-out" dir="ltr">${moneyNum(mv.out)}</b></div>
+        <div class="sum-cell"><span>الدخل</span><b class="num mv-in" dir="ltr">${moneyNum(mv.income)}</b></div>
+        <div class="sum-cell"><span>التحويلات</span><b class="num" dir="ltr">${moneyNum(mv.moved)}</b></div>
+      </div>
+    </section>
+    <div class="section" style="margin-top:12px">${salaryBlock(S)}</div>`;
+
+    html += `<div class="section">
+      <div class="section-head"><h2>راح فين؟</h2><span class="tiny">${esc(Reports.label(monthKey))}</span></div>
+      <div class="card wentcard">
+        <div class="went-total"><span>مصاريف الشهر</span><b class="num" dir="ltr">${moneyNum(rep.total)} <small>ج.م</small></b></div>
+        ${cats.length ? `<div class="went-list">${cats.map((r) => `<div class="went-row">
+            <span class="went-name">${esc(r.name)}</span>
+            <span class="went-amt num" dir="ltr">${moneyNum(r.total)}</span>
+            <span class="went-share">${r.share}٪</span>
+          </div>`).join('')}</div>` : `<p class="hint">لسه مفيش مصاريف الشهر ده.</p>`}
+        <div class="btnrow">
+          <button class="btn btn-quiet" type="button" data-act="openReports">عرض تقرير المصاريف</button>
+          <button class="btn btn-quiet" type="button" data-act="openMoves">كل الحركات</button>
+        </div>
+      </div>
+    </div>`;
+
+    if (nextOne) {
+      const { p, sum } = nextOne;
+      const late = sum.status === 'late';
+      html += `<div class="section">
+        <div class="section-head"><h2>أقرب قسط</h2><button class="linkbtn" type="button" data-act="gotoPlans">كل الأقساط</button></div>
+        <button class="next" type="button" data-act="payPlan" data-id="${esc(p.id)}">
+          <span class="next-top">
+            <span class="next-name">${esc(p.title)}</span>
+            <span class="next-amount num" dir="ltr">${moneyNum(p.amount)} <small>ج.م</small></span>
+          </span>
+          <span class="next-meta">
+            <span class="pill ${late ? 'pill-red' : sum.daysToNext != null && sum.daysToNext <= (Number(p.reminderDays) || 0) ? 'pill-amber' : 'pill-teal'}">${esc(sum.statusText)}</span>
+            <span class="tiny">${esc(fmtWeek(sum.nextDue))}</span>
+          </span>
+        </button>
+      </div>`;
+    } else if (!S.plans.length) {
+      html += `<div class="section"><div class="card" style="padding:16px 17px">
+        <h2 style="font-size:16px;font-weight:600">عندك قسط أو دين؟</h2>
+        <p class="tiny" style="margin-top:6px">سجّله مرة واحدة، وIngobia يفضل يوريك فاضل كام يوم، وينبهك قبل الميعاد وقبل ما الغرامة تبدأ.</p>
+        <button class="btn btn-quiet btn-block" type="button" data-act="newPlan" style="margin-top:12px">ضيف قسط أو دين</button>
+      </div></div>`;
+    }
+
+    html += `<div class="section">
+      <div class="section-head"><h2>آخر حاجة سجلتها</h2>${S.entries.length > 2 ? '<button class="linkbtn" type="button" data-act="gotoArchive">الأرشيف</button>' : ''}</div>
+      ${recent.length
+        ? `<div class="card" style="padding:4px 16px"><div class="rows">${recent.map((e) => entryRow(e, S)).join('')}</div></div>`
+        : `<div class="card" style="padding:16px 17px"><p class="tiny">لسه مفيش حاجة متسجلة. أول حركة تسجلها هتلاقيها هنا.</p></div>`}
+    </div>`;
+
+    html += permNotice(S);
+    html += salaryNotice(S);
+
+    html += `<div class="newbar"><button class="btn btn-primary btn-save" type="button" data-act="newEntry">سجل حركة جديدة</button></div>`;
+
+    return html;
+  };
+
+  /* ---------------- archive ---------------- */
+  const folderCard = (S, f) => {
+    const list = S.entries.filter((e) => e.folderId === f.id);
+    const total = list.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const budget = Number(f.budget) > 0 ? Number(f.budget) : 0;
+    const monthKey = todayISO().slice(0, 7);
+    const monthTotal = list.filter((e) => String(e.date || '').startsWith(monthKey)).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const budgetLine = budget
+      ? `<span class="folder-budget ${monthTotal > budget ? 'over' : ''}">${monthTotal > budget ? 'زيادة ' + moneyNum(monthTotal - budget) : 'فاضل ' + moneyNum(budget - monthTotal)} من ${moneyNum(budget)}</span>`
+      : '';
+    return `<button class="folder-card" type="button" data-act="openFolder" data-id="${esc(f.id)}">
+      <span class="folder-icon">${icon.folder}</span>
+      <span class="folder-name">${esc(f.name)}</span>
+      <span class="folder-meta">${list.length} ${list.length === 1 ? 'فاتورة' : 'فواتير'}${list.length ? ' · ' + money(total) : ''}</span>
+      ${budgetLine}
+    </button>`;
+  };
+
+  /* ---------------- month report ---------------- */
+  const reportSheet = (S, key) => {
+    const rep = Reports.byFolder(S.entries, S.folders, key);
+    const isNow = key === Reports.thisKey();
+    const rows = rep.rows.map((r) => {
+      const budgetNote = r.budget
+        ? (r.total > r.budget
+            ? `<span class="over">زيادة ${moneyNum(r.total - r.budget)} عن الميزانية</span>`
+            : `<span>فاضل ${moneyNum(r.budget - r.total)} من ميزانية ${moneyNum(r.budget)}</span>`)
+        : '';
+      return `<div class="rep-row">
+        <div class="rep-top">
+          <span class="rep-name">${esc(r.name)}</span>
+          <span class="rep-amt num">${moneyNum(r.total)} <small>ج.م</small></span>
+        </div>
+        <div class="rep-bar"><i style="width:${Math.max(2, r.share)}%"></i></div>
+        <div class="rep-meta">
+          <span>${r.share}٪ من الشهر</span>
+          <span>${r.count} ${r.count === 1 ? 'دفعة' : 'دفعات'}</span>
+          ${budgetNote}
+        </div>
+      </div>`;
+    }).join('');
+
+    return `<div class="rep-nav">
+        <button class="btn btn-sm" type="button" data-act="repPrev">الشهر اللي فات</button>
+        <b>${esc(Reports.label(key))}</b>
+        <button class="btn btn-sm" type="button" data-act="repNext"${isNow ? ' disabled' : ''}>الشهر اللي جاي</button>
+      </div>
+      <div class="rep-total num">${moneyNum(rep.total)}<small>ج.م</small></div>
+      <p class="rep-line">${esc(Reports.sentence(rep))}</p>
+      ${rows || `<p class="hint">مفيش حاجة متسجلة في الشهر ده.</p>`}
+      <div class="formfoot">
+        <button class="btn btn-sm" type="button" data-act="openMoves">كل الحركات</button>
+        <button class="btn btn-sm" type="button" data-act="exportCsv">${icon.down} CSV</button>
+        <button class="btn btn-ghost" type="button" data-act="closeSheet">اقفل</button>
+      </div>`;
+  };
+
+  /* ---------------- every movement, one list ---------------- */
+  const moveRow = (S, e) => {
+    const kind = Reports.kindOf(e);
+    const sign = kind === 'expense' ? '−' : kind === 'income' ? '+' : '';
+    const cls = kind === 'expense' ? 'mv-out' : kind === 'income' ? 'mv-in' : '';
+    const folderName = (fid) => (fid ? ((folderOf(S, fid) || {}).name || '') : '');
+    const folder = folderName(e.folderId);
+    const transferLine = kind === 'transfer'
+      ? `من ${folderName(e.fromFolderId) || 'محفظة'} → ${folderName(e.toFolderId) || 'محفظة'}`
+      : folder;
+    const sub = [fmtShort(e.date), transferLine].filter(Boolean).join(' · ');
+    return `<button class="row" type="button" data-act="openMove" data-id="${esc(e.id)}">
+      <span class="row-body">
+        <span class="row-title">${esc(e.title || 'بدون اسم')}</span>
+        <span class="row-sub">${esc(sub)}</span>
+      </span>
+      <span class="row-end"><span class="row-amount num ${cls}" dir="ltr">${sign}${moneyNum(e.amount)} ج.م</span></span>
+    </button>`;
+  };
+
+  const countWord = (n) => (n === 1 ? 'حركة واحدة' : n === 2 ? 'حركتين' : n >= 3 && n <= 10 ? n + ' حركات' : n + ' حركة');
+
+  /* The whole picture: which month, what came out, what came in, then every movement itself. */
+  const movesSheet = (S) => {
+    const key = S.movesKey || 'all';
+    const kind = S.movesKind || 'all';
+    const folderId = S.movesFolder || '';
+    const mv = Reports.moves(S.entries, S.folders, { key, kind, folderId });
+    const monthChips = [`<button class="chip${key === 'all' ? ' on' : ''}" type="button" data-act="movesMonth" data-id="all">كل الشهور</button>`]
+      .concat(Reports.months(S.entries).slice(0, 8).map((k) =>
+        `<button class="chip${key === k ? ' on' : ''}" type="button" data-act="movesMonth" data-id="${esc(k)}">${esc(Reports.label(k))}</button>`)).join('');
+    const kindChips = [`<button class="chip${kind === 'all' ? ' on' : ''}" type="button" data-act="movesKind" data-id="all">الكل</button>`]
+      .concat(Categories.KINDS.filter((k) => !k.hidden).map((k) =>
+        `<button class="chip${kind === k.id ? ' on' : ''}" type="button" data-act="movesKind" data-id="${k.id}">${esc(k.label)}</button>`)).join('');
+    const folderChips = [`<button class="chip${!folderId ? ' on' : ''}" type="button" data-act="movesFolder" data-id="">كل الفولدرات</button>`]
+      .concat(S.folders.map((f) =>
+        `<button class="chip${folderId === f.id ? ' on' : ''}" type="button" data-act="movesFolder" data-id="${esc(f.id)}">${esc(f.name)}</button>`)).join('');
+    const shown = mv.list.slice(0, 300);
+    const rows = shown.map((e) => moveRow(S, e)).join('');
+    const more = mv.list.length > shown.length ? `<p class="hint">فيه ${mv.list.length - shown.length} حركة أقدم مش ظاهرة هنا. ضيّق الشهر عشان تشوفها.</p>` : '';
+    return `<div class="chips">${monthChips}</div>
+      <div class="chips">${kindChips}</div>
+      <div class="chips">${folderChips}</div>
+      <div class="mv-totals">
+        <div class="mv-cell"><span>خرج من محفظتك</span><b class="num mv-out" dir="ltr">${moneyNum(mv.out)} <small>ج.م</small></b></div>
+        <div class="mv-cell"><span>دخل محفظتك</span><b class="num mv-in" dir="ltr">${moneyNum(mv.income)} <small>ج.م</small></b></div>
+        <div class="mv-cell"><span>الفرق</span><b class="num" dir="ltr">${moneyNum(mv.net)} <small>ج.م</small></b></div>
+        ${mv.moved > 0 ? `<div class="mv-cell"><span>التحويلات</span><b class="num" dir="ltr">${moneyNum(mv.moved)} <small>ج.م</small></b></div>` : ''}
+      </div>
+      <p class="hint">${countWord(mv.count)}${key === 'all' ? ' في كل الشهور' : ' في ' + esc(Reports.label(key))}${folderId ? ' في فولدر واحد' : ''}.</p>
+      ${rows ? `<div class="rows">${rows}</div>${more}` : '<p class="hint">مفيش حركات بالفلتر ده.</p>'}`;
+  };
+
+  /* ---------------- salary cycle history ---------------- */
+  const cycleRow = (S, c, current) => {
+    const total = Number(c.total) || 0;
+    const title = current ? 'الدورة الحالية' : `${esc(fmtShort(c.start))} → ${esc(fmtShort(c.end))}`;
+    const sub = current ? `${esc(fmtShort(c.start))} · ${(c.count || 0)} ${(c.count || 0) === 1 ? 'دفعة' : 'دفعات'}` : `${(c.count || 0)} ${(c.count || 0) === 1 ? 'دفعة' : 'دفعات'}`;
+    return `<button class="row" type="button" data-act="openCycle" data-id="${esc(c.id || '')}">
+      <span class="row-body">
+        <span class="row-title">${title}</span>
+        <span class="row-sub">${sub}</span>
+      </span>
+      <span class="row-end"><span class="row-amount num">${money(total)}</span></span>
+    </button>`;
+  };
+
+  const cyclesSheet = (S) => {
+    const sal = Salary.norm(S.salary);
+    const cyc = Salary.cycle(sal);
+    const run = Salary.remaining(sal, S.entries, cyc.start);
+    const current = { id: 'current', start: U.toISO(cyc.start), end: U.todayISO(), total: run.spent, count: run.list.length };
+    const past = (S.cycles || []).slice().sort((a, b) => String(b.start).localeCompare(String(a.start)));
+    return `<p class="hint" style="margin-top:0">كل دورة راتب بتتحفظ لوحدها، عشان ترجع تشوف شهر معين صرفت فيه إيه.</p>
+      <div class="card" style="padding:4px 16px"><div class="rows">${cycleRow(S, current, true)}${past.map((c) => cycleRow(S, c, false)).join('')}</div></div>
+      ${past.length ? '' : '<p class="hint">لسه مفيش دورات قديمة. أول مرة تصفّر، الدورة الحالية هتتحفظ هنا.</p>'}`;
+  };
+
+  const cycleDetail = (S, c) => {
+    const current = c.id === 'current';
+    const start = c.start;
+    const end = current ? U.todayISO() : c.end;
+    const list = (S.entries || []).filter((e) => e.date && e.date >= start && e.date <= end);
+    const total = list.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const map = new Map();
+    list.forEach((e) => {
+      const k = e.folderId || '';
+      const cur = map.get(k) || { folderId: e.folderId || null, total: 0, count: 0 };
+      cur.total += Number(e.amount) || 0;
+      cur.count += 1;
+      map.set(k, cur);
+    });
+    const rows = Array.from(map.values()).sort((a, b) => b.total - a.total).map((r) => `<div class="fact"><span class="k">${esc(Reports.folderName(S.folders, r.folderId))}</span><span class="v num">${money(r.total)}</span></div>`).join('');
+    return `<div class="rep-total num">${moneyNum(total)}<small>ج.م</small></div>
+      <p class="rep-line">من ${esc(fmtDate(start))}${current ? ' لحد النهاردة' : ' لحد ' + esc(fmtDate(end))}، على ${list.length} ${list.length === 1 ? 'دفعة' : 'دفعات'}.</p>
+      <div class="factlist">${rows || '<p class="hint">مفيش دفعات في الدورة دي.</p>'}</div>
+      <div class="formfoot"><button class="btn btn-ghost" type="button" data-act="openCycles">رجوع</button></div>`;
+  };
+
+  const budgetForm = (S, f) => `<p class="hint" style="margin-top:0">حدّد مبلغ شهري للفولدر. Ingobia هيوريك صرفت منه كام وفاضل كام، ويحذرك لو زوّدت.</p>
+    <form id="budgetForm">
+      <div class="field"><label for="f-budget">ميزانية «${esc(f.name)}» في الشهر (ج.م)</label>
+        <input class="input num" id="f-budget" name="budget" inputmode="decimal" value="${Number(f.budget) > 0 ? Number(f.budget) : ''}" placeholder="مثال: 800"></div>
+      <div class="formfoot">
+        <button class="btn btn-primary" type="submit">احفظ الميزانية</button>
+        ${Number(f.budget) > 0 ? '<button class="btn btn-ghost" type="button" data-act="clearBudget">شيل الميزانية</button>' : ''}
+        <button class="btn btn-ghost" type="button" data-act="closeSheet">إلغاء</button>
+      </div>
+    </form>`;
+
+  const archive = (S) => {
+    const list = visibleEntries(S);
+    const f = S.folder ? folderOf(S, S.folder) : null;
+
+    let html = `<div class="searchwrap">
+      ${icon.search}
+      <input class="search" id="q" type="search" placeholder="دوّر باسم الفاتورة أو المبلغ" value="${esc(S.q)}" autocomplete="off">
+    </div>`;
+
+    if (f) {
+      const total = list.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+      html += `<div class="section" style="margin-top:16px">
+        <div class="card" style="padding:16px 17px">
+          <div style="display:flex;align-items:center;gap:10px">
+            <span class="folder-icon">${icon.folder}</span>
+            <div style="flex:1;min-width:0">
+              <div style="font-size:16px;font-weight:600">${esc(f.name)}</div>
+              <div class="tiny">${list.length} ${list.length === 1 ? 'فاتورة' : 'فواتير'}${list.length ? ' · ' + money(total) : ''}</div>
+            </div>
+            <button class="iconbtn" type="button" data-act="renameFolder" data-id="${esc(f.id)}" aria-label="تغيير اسم الفولدر">${icon.edit}</button>
+            <button class="iconbtn" type="button" data-act="delFolder" data-id="${esc(f.id)}" aria-label="مسح الفولدر">${icon.trash}</button>
+          </div>
+          <button class="btn btn-primary btn-sm btn-block" type="button" data-act="newEntryInFolder" data-id="${esc(f.id)}" style="margin-top:14px">${icon.plus} ضيف فاتورة هنا</button>
+          <div style="display:flex;gap:8px;margin-top:8px">
+            ${Native && Native.pickDocuments ? `<button class="btn btn-sm" type="button" data-act="uploadToFolder" data-id="${esc(f.id)}" style="flex:1">${icon.up} ارفع ملف PDF أو إكسل</button>` : ''}
+            <button class="btn btn-sm" type="button" data-act="clearFolder" style="flex:1">كل الفولدرات</button>
+          </div>
+          ${(() => {
+            const budget = Number(f.budget) > 0 ? Number(f.budget) : 0;
+            const monthKey = todayISO().slice(0, 7);
+            const monthTotal = list.filter((e) => String(e.date || '').startsWith(monthKey)).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+            const line = budget
+              ? `<div class="budget-line ${monthTotal > budget ? 'over' : ''}">${monthTotal > budget ? 'زيادة ' + money(monthTotal - budget) + ' عن الميزانية' : 'فاضل ' + money(budget - monthTotal) + ' من ميزانية ' + money(budget)}</div>`
+              : '';
+            return `${line}<button class="btn btn-sm btn-block" type="button" data-act="openBudget" data-id="${esc(f.id)}" style="margin-top:8px">${budget ? 'تعديل الميزانية' : 'حدّد ميزانية شهرية للفولدر'}</button>`;
+          })()}
+        </div>
+      </div>`;
+    } else if (S.folders.length) {
+      html += `<div class="section">
+        <div class="section-head"><h2>الفولدرات</h2><button class="linkbtn" type="button" data-act="newFolder">فولدر جديد</button></div>
+        <div class="foldergrid">${S.folders.map((x) => folderCard(S, x)).join('')}</div>
+      </div>`;
+    }
+
+    html += `<div class="section">
+      <div class="section-head"><h2>${f ? 'اللي جوه الفولدر' : 'كل الدفعات'}</h2><span class="tiny">${list.length} ${list.length === 1 ? 'سجل' : 'سجلات'}</span></div>
+      ${list.length ? `<div class="card" style="padding:4px 16px"><div class="rows">${grouped(list, S)}</div></div>`
+        : S.q ? emptyBlock('مفيش نتايج', 'جرّب كلمة تانية أو امسح البحث.')
+        : emptyBlock(f ? 'الفولدر فاضي' : 'الأرشيف فاضي', f ? 'ضيف أول فاتورة جوه الفولدر ده.' : 'كل دفعة تسجلها بتتحفظ هنا بصورتها وتاريخها.', `<button class="btn btn-primary" type="button" data-act="${f ? 'newEntryInFolder" data-id="' + esc(f.id) : 'newEntry'}">سجّل دفعة</button>`)}
+    </div>`;
+
+    if (!S.folders.length && !S.q) {
+      html += `<div class="section"><div class="card" style="padding:16px 17px">
+        <h2 style="font-size:14.5px;font-weight:600">نظّمها فولدرات</h2>
+        <p class="tiny" style="margin-top:4px">اعمل فولدر «فواتير الكهرباء» وحط فيه كل فواتيرها. التاريخ بيتسجل لوحده، فمش محتاج تسمّي كل فاتورة.</p>
+        <button class="btn btn-quiet btn-block" type="button" data-act="newFolder" style="margin-top:12px">اعمل فولدر</button>
+      </div></div>`;
+    }
+
+    return html;
+  };
+
+  /* ---------------- plans ---------------- */
+  const planCard = (p) => {
+    const sum = Plans.summary(p);
+    const late = sum.status === 'late';
+    const soon = sum.daysToNext != null && sum.daysToNext >= 0 && sum.daysToNext <= (Number(p.reminderDays) || 0);
+    const pill = late ? 'pill-red' : sum.status === 'grace' ? 'pill-amber' : soon ? 'pill-amber' : 'pill-teal';
+    const repeatText = p.repeat === 'weekly' ? 'كل أسبوع' : p.repeat === 'yearly' ? 'كل سنة' : p.repeat === 'once' ? 'مرة واحدة' : 'كل شهر';
+    const paid = sum.paid;
+    const prog = p.count ? Math.min(100, Math.round((paid / p.count) * 100)) : null;
+    const graceLine = sum.graceEnd
+      ? `<div class="plan-due"><span class="pill ${sum.daysToGraceEnd != null && sum.daysToGraceEnd <= 30 ? 'pill-red' : 'pill-teal'}">${sum.daysToGraceEnd != null && sum.daysToGraceEnd >= 0 ? 'فاضل ' + sum.daysToGraceEnd + ' يوم للسماح' : 'خلص السماح'}</span><span class="tiny">آخر يوم ${esc(fmtDate(sum.graceEnd))}</span></div>`
+      : '';
+    return `<div class="plan${late ? ' late' : ''}">
+      <div class="plan-top">
+        <div style="min-width:0">
+          <div class="plan-name">${esc(p.title)}${sum.kind !== 'installment' ? ` <span class="tiny">· ${esc(sum.kindText)}</span>` : ''}</div>
+          <div class="plan-meta">${repeatText}${p.count ? ' · ' + paid + ' من ' + p.count : paid ? (paid === 1 ? ' · دفعته مرة' : paid === 2 ? ' · دفعته مرتين' : ' · دفعته ' + paid + ' مرات') : ''}${late ? ' · ' + esc(sum.statusText) : ''}</div>
+        </div>
+        <div class="plan-amt num">${money(p.amount)}</div>
+      </div>
+      ${prog != null ? `<div class="progress"><i style="width:${prog}%"></i></div>` : ''}
+      <div class="plan-due">
+        <span class="pill ${pill}">${sum.nextDue ? esc(dueText(sum.nextDue)) : 'خلص'}</span>
+        ${sum.nextDue ? `<span class="tiny">${esc(fmtDate(sum.nextDue))}</span>` : ''}
+        ${p.reminderDays ? `<span class="tiny">· تنبيه قبلها بـ ${U.dayWord(Number(p.reminderDays))}</span>` : ''}
+      </div>
+      ${graceLine}
+      <div class="plan-actions">
+        <button class="btn btn-primary btn-sm" type="button" data-act="payPlan" data-id="${esc(p.id)}">${icon.check} ادفع القسط</button>
+        <button class="btn btn-sm" type="button" data-act="editPlan" data-id="${esc(p.id)}">تعديل</button>
+      </div>
+    </div>`;
+  };
+
+  /* A late payer says how many dues this payment covers, so no due disappears. */
+  const payCountSheet = (p, offer) => `<p class="hint" style="margin-top:0">«${esc(p.title)}» عليه ${offer.lateCount} أقساط فاتت مواعيدها. بتدفع كام قسط دلوقتي؟</p>
+    <div class="rows">${offer.choices.map((c) => `<button class="row" type="button" data-act="payCountPick" data-id="${c.n}">
+      <span class="row-body"><span class="row-title">${c.n === 1 ? 'قسط واحد' : c.n === 2 ? 'قسطين' : c.n + ' أقساط'}</span><span class="row-sub">آخر قسط منهم ${esc(fmtDate(c.last))}</span></span>
+      <span class="row-end"><span class="row-amount num">${moneyNum(c.total)} ج.م</span></span>
+    </button>`).join('')}</div>
+    <p class="hint">اللي هتدفعه بيتسجل مرة واحدة بالمبلغ ده، وكل قسط منهم بيتعلّم مدفوع.</p>
+    <div class="formfoot"><button class="btn btn-ghost" type="button" data-act="closeSheet">إلغاء</button></div>`;
+
+  const plans = (S) => {
+    const active = S.plans.filter((p) => p.active !== false).sort((a, b) => a.nextDue.localeCompare(b.nextDue));
+    const done = S.plans.filter((p) => p.active === false);
+
+    const notice = Native
+      ? `<div class="notice notice-soft">${icon.bell}<div>التنبيه بيوصلك على الموبايل حتى والتطبيق مقفول، قبل الميعاد اللي محدد لكل قسط. لو مفيش تنبيهات بتوصل، اسمح لـ Ingobia بالتنبيهات من إعدادات الموبايل.</div></div>`
+      : `<div class="notice notice-soft">${icon.bell}<div>التنبيه جوه Ingobia بيبان لما تفتحه. عشان يوصلك والبرنامج مقفول، نزّل مواعيد الأقساط على تقويم موبايلك.</div></div>`;
+    let html = `${notice}
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button class="btn btn-primary btn-sm" type="button" data-act="newPlan" style="flex:1">${icon.plus} قسط جديد</button>
+        ${Native ? '' : `<button class="btn btn-sm" type="button" data-act="ics" style="flex:1">${icon.cal} نزّل للتقويم</button>`}
+      </div>`;
+
+    html += `<div class="section">
+      ${active.length ? active.map(planCard).join('') : emptyBlock('مفيش أقساط', 'ضيف قسط مرة واحدة بموعده، وIngobia هيحسبلك فاضل كام يوم كل مرة.', `<button class="btn btn-primary" type="button" data-act="newPlan">ضيف قسط</button>`)}
+    </div>`;
+
+    if (done.length) {
+      html += `<div class="section"><div class="section-head"><h2>خلصوا</h2></div>
+        ${done.map((p) => `<div class="card" style="padding:13px 16px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:12px">
+          <div><div style="font-weight:600;font-size:14.5px">${esc(p.title)}</div><div class="tiny">${p.count ? p.paidCount + ' من ' + p.count + ' أقساط' : 'متوقف'}</div></div>
+          <button class="iconbtn" type="button" data-act="editPlan" data-id="${esc(p.id)}" aria-label="تعديل">${icon.edit}</button>
+        </div>`).join('')}
+      </div>`;
+    }
+    return html;
+  };
+
+  /* ---------------- settings ---------------- */
+  const settings = (S) => {
+    const photos = S.entries.reduce((n, e) => n + (e.photos ? e.photos.length : 0), 0);
+    const size = S.storage ? `${(S.storage / 1048576).toFixed(1)} ميجا` : '—';
+    const sal = Salary.norm(S.salary);
+    const cyc = Salary.cycle(sal);
+    return `<div class="setting">
+        <h3>حجم الخط</h3>
+        <p>كبّر الخط لو الكتابة صغيرة عليك، أو صغّره لو كبيرة. الاختيار بيفضل محفوظ.</p>
+        <div class="setting-row">
+          ${[[0.9, 'أصغر'], [1, 'عادي'], [1.12, 'كبير'], [1.25, 'أكبر']].map(([v, t]) =>
+            `<button class="btn btn-sm${Number(S.fontScale || 1) === v ? ' btn-primary' : ''}" type="button" data-act="setFont" data-id="${v}">${t}</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="setting">
+        <h3>الراتب والتصفير</h3>
+        <p>حدّد راتبك ويوم التصفير. Ingobia يحسب اللي صرفته من بداية الدورة ويوريك راح فين، ويسألك قبل ما يصفّر.</p>
+        <div class="setting-row">
+          <button class="btn btn-sm" type="button" data-act="editSalary">${icon.edit} ${Number(sal.amount) ? 'تعديل الراتب' : 'حدّد راتبك'}</button>
+          <button class="btn btn-sm" type="button" data-act="resetSalary">${icon.trash} تصفير المصاريف</button>
+          <button class="btn btn-sm" type="button" data-act="openCycles">${icon.cal} دورات الراتب</button>
+        </div>
+        ${Number(sal.amount) ? `<p class="hint">الدورة بدأت ${esc(U.fmtDate(U.toISO(cyc.start)))} · التصفير الجاي ${esc(U.fmtDate(U.toISO(cyc.next)))}</p>` : ''}
+      </div>
+
+      <div class="setting">
+        <h3>مكان حفظ البيانات</h3>
+        <p>اختار تحفظ على الموبايل بس، أو في السحابة، أو الاتنين عشان تفتحها من أي مكان.</p>
+        <div class="chips" style="flex-wrap:wrap">
+          ${[['local', 'على الموبايل'], ['cloud', 'سحابي'], ['both', 'الاتنين']].map(([m, label]) => `<button class="chip${DB.state.wanted === m ? ' on' : ''}" type="button" data-act="setStorage" data-mode="${m}">${label}</button>`).join('')}
+        </div>
+        <p class="hint">${CloudStore.ready ? 'السحابة متوصلة.' : (DB.state.wanted === 'local' ? 'دلوقتي كل حاجة محفوظة على الموبايل بس.' : 'اخترت السحابة بس لسه مش متوصلة، فكل حاجة بتتحفظ على الموبايل لحد ما تتوصل.')}</p>
+      </div>
+
+      <div class="setting">
+        <h3>تذكير المصاريف اليومي</h3>
+        <p>Ingobia يفكّرك كل يوم الساعة ${esc((S.daily || {}).time || '21:00')} تسجّل اللي صرفته النهاردة، عشان تعرف فلوسك رايحة فين. لو سجّلت حاجة النهاردة قبلها، مش هيزعجك.</p>
+        <div class="setting-row">
+          <button class="btn btn-sm" type="button" data-act="dailyToggle">${icon.bell} ${(S.daily || {}).on === false ? 'شغّل التذكير' : 'اقفل التذكير'}</button>
+        </div>
+      </div>
+
+      <div class="setting">
+        <h3>النسخة الاحتياطية</h3>
+        <p>كل حاجة محفوظة على جهازك انت بس، مفيش سيرفر. النسخة دي بتشمل السجلات والصور، مش ملفات PDF والإكسل.</p>
+        <div class="setting-row">
+          <button class="btn btn-sm" type="button" data-act="export">${icon.down} صدّر نسخة</button>
+          <button class="btn btn-sm" type="button" data-act="import">${icon.up} رجّع نسخة</button>
+          <button class="btn btn-sm" type="button" data-act="exportCsv">${icon.down} نزّل CSV</button>
+        </div>
+        <p class="hint">${S.entries.length} سجل · ${photos} صورة · ${size}${S.lastBackup ? ' · آخر نسخة ' + esc(fmtShort(S.lastBackup)) : ''}</p>
+      </div>
+
+      <div class="setting">
+        <h3>ثبّت Ingobia على الشاشة</h3>
+        <p>يفتح زي التطبيقات، من غير شريط المتصفح.</p>
+        <ol class="steps">
+          <li>أندرويد: من قائمة ⋮ فوق اختار «إضافة إلى الشاشة الرئيسية».</li>
+          <li>آيفون: من زر المشاركة اختار «إضافة إلى الشاشة الرئيسية».</li>
+        </ol>
+      </div>
+
+      <div class="setting">
+        <h3>التنبيهات</h3>
+        ${Native
+          ? `<p>Ingobia بينبهك قبل ميعاد كل قسط، حتى والتطبيق مقفول. لو التنبيهات مش بتوصلك، افتح إعدادات الموبايل واسمح لـ Ingobia بالإشعارات، وشيله من توفير البطارية.</p>
+             <button class="btn btn-sm btn-quiet" type="button" data-act="allowAlarms">${icon.bell} اسمح بالتنبيهات</button>`
+          : `<p>Ingobia مش بيقدر يبعتلك إشعار وهو مقفول، لأن المتصفح بيمنع ده. الحل: نزّل مواعيد الأقساط على تقويم الموبايل، والتقويم هو اللي ينبهك.</p>
+             <button class="btn btn-sm btn-quiet" type="button" data-act="ics">${icon.cal} نزّل مواعيد الأقساط</button>`}
+      </div>
+
+      <div class="setting">
+        <h3>امسح كل البيانات</h3>
+        <p>يمسح كل السجلات والصور والفولدرات من الجهاز. مفيش رجوع بعدها.</p>
+        <button class="btn btn-sm btn-danger" type="button" data-act="wipe">${icon.trash} امسح الكل</button>
+      </div>
+
+      <p class="tiny" style="text-align:center;margin-top:18px">الإصدار ${esc(window.APP_VERSION || '')}${Native ? '' : ' · نسخة المتصفح'}</p>
+      <p class="tiny" style="text-align:center">Ingobia — بياناتك على جهازك، بإثبات كل دفعة.</p>`;
+  };
+
+  return { catIcon, home, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
+})();

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ar-EG" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: file: content:; font-src 'self'; connect-src 'self' data: blob: file:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ingobia — Follow where my money</title>
+<meta name="description" content="Ingobia — Follow where my money. سجّل كل دفعة بإثباتها، نظّمها في فولدرات، وخلي الأقساط قدامك بمواعيدها.">
+<meta name="theme-color" content="#faf7f4">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ingobia">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="stylesheet" href="./app.css">
+</head>
+<body>
+
+<div class="app">
+  <header class="topbar" id="topbar">
+    <div class="topbar-inner">
+      <div class="brandmark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 3.5h9.5a2 2 0 0 1 2 2V21l-3-1.6-2.6 1.6L9 19.4 6 21V3.5Z" transform="translate(0.5,0)"/>
+          <path d="M9 8.5h5M9 12h5"/>
+        </svg>
+      </div>
+      <div class="brandtext">
+        <h1 id="screenTitle">Ingobia</h1>
+        <p id="screenSub">Follow where my money</p>
+      </div>
+    </div>
+  </header>
+
+  <main id="view" class="view" aria-live="polite"></main>
+
+  <nav class="tabbar" aria-label="أقسام التطبيق">
+    <button class="tab" data-tab="home" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1v-9.5Z"/></svg>
+      <span>الرئيسية</span>
+    </button>
+    <button class="tab" data-tab="archive" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+      <span>الأرشيف</span>
+    </button>
+    <button class="tab tab-add" data-act="newEntry" type="button" aria-label="سجّل دفعة">
+      <span class="tab-add-circle">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </span>
+    </button>
+    <button class="tab" data-tab="plans" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10a2 2 0 0 1 2 2V21l-3.5-2-3.5 2-3.5-2L5 21V5.5a2 2 0 0 1 2-2Z"/><path d="M9 9h6M9 13h4"/></svg>
+      <span>الأقساط</span>
+    </button>
+    <button class="tab" data-tab="settings" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l1.6-1.2-1.8-3.1-1.9.8a7.6 7.6 0 0 0-2.6-1.5L14.4 3H9.6l-.3 2.5a7.6 7.6 0 0 0-2.6 1.5l-1.9-.8L3 9.3l1.6 1.2a7.6 7.6 0 0 0 0 3L3 14.7l1.8 3.1 1.9-.8a7.6 7.6 0 0 0 2.6 1.5l.3 2.5h4.8l.3-2.5a7.6 7.6 0 0 0 2.6-1.5l1.9.8 1.8-3.1-1.6-1.2Z"/></svg>
+      <span>الإعدادات</span>
+    </button>
+  </nav>
+</div>
+
+<div class="sheet-backdrop" id="backdrop" hidden></div>
+<section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+  <div class="sheet-grip" aria-hidden="true"></div>
+  <div class="sheet-head">
+    <h2 id="sheetTitle"></h2>
+    <button class="iconbtn" data-act="closeSheet" type="button" aria-label="إغلاق">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+  <div class="sheet-body" id="sheetBody"></div>
+</section>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<input type="file" id="camInput" accept="image/*" capture="environment" hidden>
+<input type="file" id="galInput" accept="image/*" multiple hidden>
+<input type="file" id="importInput" accept="application/json,.json" hidden>
+
+<script src="./js/version.js"></script>
+<script src="./js/util.js"></script>
+<script src="./js/plans.js"></script>
+<script src="./js/categories.js"></script>
+<script src="./js/salary.js"></script>
+<script src="./js/reports.js"></script>
+<script src="./js/views.js"></script>
+<script src="./js/app.js"></script>
+</body>
+</html>

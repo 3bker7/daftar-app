@@ -1,0 +1,18 @@
+{
+  "name": "Ingobia — Follow where my money",
+  "short_name": "Ingobia",
+  "description": "سجّل كل دفعة بصورة إثباتها، نظّمها في فولدرات، وخلي الأقساط تفضل قدامك بمواعيدها.",
+  "lang": "ar-EG",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#faf7f4",
+  "theme_color": "#faf7f4",
+  "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

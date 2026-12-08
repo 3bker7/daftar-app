@@ -1,0 +1,160 @@
+/* ============ plans, dues and debts ============
+   Three separate things, kept apart on purpose:
+   - the plan: what he agreed to (amount, count, repeat, first date)
+   - the schedule: one row per due date, each with its own state
+   - the payments: entries he actually recorded, each pointing at the dues it paid
+   A due is never skipped or deleted. A missed one stays متأخر until it is paid. */
+const Plans = (() => {
+  const KINDS = {
+    installment: 'قسط',
+    debt: 'دين',
+    loan: 'قرض'
+  };
+
+  const step = (iso, repeat) => {
+    if (repeat === 'weekly') return U.addDays(iso, 7);
+    if (repeat === 'yearly') return U.addYears(iso, 1);
+    if (repeat === 'once') return null;
+    return U.addMonths(iso, 1);
+  };
+
+  const back = (iso, repeat, n) => {
+    let d = iso;
+    for (let i = 0; i < n; i++) {
+      const prev = repeat === 'weekly' ? U.addDays(d, -7) : repeat === 'yearly' ? U.addYears(d, -1) : U.addMonths(d, -1);
+      if (!prev) break;
+      d = prev;
+    }
+    return d;
+  };
+
+  /* The schedule itself. A plan with no count gets two years of dues, enough to show
+     what is coming without inventing an end date he never gave. */
+  const build = (p) => {
+    const repeat = p.repeat || 'monthly';
+    const start = p.start || p.nextDue || U.todayISO();
+    const end = p.end || '';
+    const wanted = Number(p.count) || 0;
+    const cap = wanted || 24;
+    const dues = [];
+    let d = start;
+    for (let i = 0; i < cap && d; i++) {
+      if (end && d > end) break;
+      dues.push({ id: 'd' + (i + 1), n: i + 1, due: d, status: 'due', paidAt: null, entryId: null });
+      d = step(d, repeat);
+    }
+    return dues;
+  };
+
+  /* Older records only had a next date and a paid counter, so the schedule is
+     rebuilt backwards from the next date and the paid ones are marked as already paid. */
+  const migrate = (p) => {
+    const plan = Object.assign({}, p);
+    if (Array.isArray(plan.dues) && plan.dues.length) return plan;
+    const repeat = plan.repeat || 'monthly';
+    const paid = Number(plan.paidCount) || 0;
+    const hasStart = !!plan.start;
+    const anchor = hasStart ? plan.start : (plan.nextDue || U.todayISO());
+    /* an old record has no start: its next date minus what he already paid is where it began */
+    plan.start = (!hasStart && paid > 0) ? back(anchor, repeat, paid) : anchor;
+    plan.dues = build(plan);
+    for (let i = 0; i < paid && i < plan.dues.length; i++) {
+      plan.dues[i].status = 'paid';
+      plan.dues[i].paidAt = null;
+    }
+    return plan;
+  };
+
+  /* every public helper works on a migrated copy, so an old record can never read as empty */
+  const unpaid = (p) => (migrate(p).dues || []).filter((d) => d.status !== 'paid');
+  const paidList = (p) => (migrate(p).dues || []).filter((d) => d.status === 'paid');
+  const paidCount = (p) => paidList(p).length;
+  const nextDue = (p) => {
+    const u = unpaid(p);
+    return u.length ? u[0].due : null;
+  };
+  const late = (p, today) => unpaid(p).filter((d) => d.due < (today || U.todayISO()));
+
+  /* A debt ends on a date; after it there is a grace window, and a penalty after that. */
+  const graceEnd = (p) => {
+    if (!p.end) return '';
+    return U.addDays(p.end, Number(p.graceDays) || 0);
+  };
+  const daysToGraceEnd = (p, today) => {
+    const g = graceEnd(p);
+    if (!g) return null;
+    return U.dayDiff(today || U.todayISO(), g);
+  };
+
+  const status = (p, today) => {
+    const t = today || U.todayISO();
+    if (!unpaid(p).length) return { id: 'done', text: 'خلص' };
+    if (p.active === false) return { id: 'done', text: 'وقف' };
+    const l = late(p, t);
+    if (l.length) return { id: 'late', text: 'متأخر ' + l.length + (l.length === 1 ? ' قسط' : ' أقساط') };
+    const g = daysToGraceEnd(p, t);
+    if (g != null && g >= 0 && g <= 30) return { id: 'grace', text: 'فاضل ' + g + ' يوم للسماح' };
+    return { id: 'ok', text: 'ماشي' };
+  };
+
+  /* Paying n dues marks exactly n of them, oldest first. Nothing is skipped. */
+  const pay = (p, n, entryId, today) => {
+    const src = migrate(p);
+    const plan = Object.assign({}, src, { dues: (src.dues || []).map((d) => Object.assign({}, d)) });
+    const t = today || U.todayISO();
+    let left = Math.max(1, Number(n) || 1);
+    plan.dues.forEach((d) => {
+      if (left > 0 && d.status !== 'paid') {
+        d.status = 'paid';
+        d.paidAt = t;
+        d.entryId = entryId || null;
+        left--;
+      }
+    });
+    plan.paidCount = paidCount(plan);
+    if (plan.count && plan.paidCount >= Number(plan.count)) plan.active = false;
+    if (!unpaid(plan).length) plan.active = false;
+    plan.nextDue = nextDue(plan);
+    plan.updatedAt = new Date().toISOString();
+    return plan;
+  };
+
+  /* How many dues are already past their date, and what paying them all would cost. */
+  const offer = (p, today) => {
+    const l = late(p, today);
+    const amount = Number(p.amount) || 0;
+    return {
+      lateCount: l.length,
+      choices: l.length > 1 ? l.map((d, i) => ({ n: i + 1, total: amount * (i + 1), last: d.due })) : [],
+      total: amount
+    };
+  };
+
+  /* One row per obligation for the list, with what is due next and what is late. */
+  const summary = (p, today) => {
+    const t = today || U.todayISO();
+    const s = status(p, t);
+    const l = late(p, t);
+    const nd = nextDue(p);
+    const total = Number(p.amount) || 0;
+    return {
+      id: p.id,
+      title: p.title,
+      kind: p.kind || 'installment',
+      kindText: KINDS[p.kind || 'installment'] || KINDS.installment,
+      amount: total,
+      nextDue: nd,
+      daysToNext: nd ? U.dayDiff(t, nd) : null,
+      lateCount: l.length,
+      lateTotal: l.reduce((s2, d) => s2 + total, 0),
+      left: unpaid(p).length,
+      paid: paidCount(p),
+      status: s.id,
+      statusText: s.text,
+      graceEnd: graceEnd(p),
+      daysToGraceEnd: daysToGraceEnd(p, t)
+    };
+  };
+
+  return { KINDS, step, back, build, migrate, unpaid, paidList, paidCount, nextDue, late, graceEnd, daysToGraceEnd, status, pay, offer, summary };
+})();

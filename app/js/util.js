@@ -1,0 +1,370 @@
+/* ============ helpers ============ */
+const U = (() => {
+  const nf = new Intl.NumberFormat('ar-EG-u-nu-latn', { maximumFractionDigits: 2 });
+  const dLong = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
+  const dShort = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric', month: 'short' });
+  const dMonth = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { month: 'long', year: 'numeric' });
+  const dWeek = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' });
+
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const money = (n) => (n == null || isNaN(n) ? '—' : nf.format(n) + ' ج.م');
+  const moneyNum = (n) => (n == null || isNaN(n) ? '—' : nf.format(n));
+
+  const parseISO = (iso) => {
+    const [y, m, d] = String(iso).split('-').map(Number);
+    return new Date(y, (m || 1) - 1, d || 1, 12, 0, 0);
+  };
+  const toISO = (dt) => {
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  };
+  const todayISO = () => toISO(new Date());
+  const fmtDate = (iso) => (iso ? dLong.format(parseISO(iso)) : '—');
+  const fmtShort = (iso) => (iso ? dShort.format(parseISO(iso)) : '—');
+  const fmtMonth = (iso) => (iso ? dMonth.format(parseISO(iso)) : '—');
+  const fmtWeek = (iso) => (iso ? dWeek.format(parseISO(iso)) : '—');
+  const dayDiff = (a, b) => Math.round((parseISO(b) - parseISO(a)) / 86400000);
+  const addDays = (iso, n) => { const d = parseISO(iso); d.setDate(d.getDate() + n); return toISO(d); };
+  const addMonths = (iso, n) => {
+    const d = parseISO(iso);
+    const day = d.getDate();
+    d.setDate(1);
+    d.setMonth(d.getMonth() + n);
+    const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    d.setDate(Math.min(day, last));
+    return toISO(d);
+  };
+  const addYears = (iso, n) => addMonths(iso, n * 12);
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+  const dayWord = (n) => (n === 1 ? 'يوم' : n === 2 ? 'يومين' : n <= 10 ? `${n} أيام` : `${n} يوم`);
+  const dueText = (iso) => {
+    const d = dayDiff(todayISO(), iso);
+    if (d === 0) return 'النهاردة';
+    if (d === 1) return 'بكرة';
+    if (d === 2) return 'بعد بكرة';
+    if (d > 0) return `فاضل ${dayWord(d)}`;
+    return `متأخر ${dayWord(Math.abs(d))}`;
+  };
+
+  const download = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+
+  return { esc, money, moneyNum, dayWord, parseISO, toISO, todayISO, fmtDate, fmtShort, fmtMonth, fmtWeek, dayDiff, addDays, addMonths, addYears, uid, dueText, download };
+})();
+
+/* ============ platform ============ */
+const Native = (typeof window !== 'undefined' && window.Android && typeof window.Android.dataLoad === 'function') ? window.Android : null;
+
+/* ============ limits (one place) ============ */
+const Lim = (() => {
+  let l = null;
+  try { if (Native && typeof Native.limits === 'function') l = JSON.parse(Native.limits()); } catch (e) { l = null; }
+  return l || { maxBytes: 30 * 1024 * 1024, maxMB: 30, formats: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'heic', 'heif', 'pdf', 'xls', 'xlsx', 'xlsm', 'xlsb'] };
+})();
+
+/* ============ storage ============ */
+const LocalDB = (() => {
+  /* --- inside the Android app: files owned by the app, through the bridge --- */
+  if (Native) {
+    const mem = { entries: [], folders: [], plans: [], meta: [] };
+    let ready = null;
+    const keyOf = (store) => (store === 'meta' ? 'k' : 'id');
+    const loadAll = () => {
+      if (!ready) {
+        ready = new Promise((res) => {
+          try {
+            const data = JSON.parse(Native.dataLoad() || '{}');
+            Object.keys(mem).forEach((k) => { if (Array.isArray(data[k])) mem[k] = data[k]; });
+          } catch (e) { /* start empty */ }
+          res();
+        });
+      }
+      return ready;
+    };
+    const persist = (store) => {
+      let ok = false;
+      try { ok = Native.dataSave(store, JSON.stringify(mem[store] || [])) !== false; } catch (e) { ok = false; }
+      if (!ok && typeof window !== 'undefined' && window.daftarSaveFailed) window.daftarSaveFailed();
+      return ok;
+    };
+    return {
+      native: true,
+      async getAll(s) { await loadAll(); return (mem[s] || []).slice(); },
+      async get(s, k) { await loadAll(); return (mem[s] || []).find((x) => x[keyOf(s)] === k); },
+      async put(s, v) {
+        await loadAll();
+        const key = keyOf(s);
+        const list = mem[s] || (mem[s] = []);
+        const i = list.findIndex((x) => x[key] === v[key]);
+        const before = i >= 0 ? list[i] : null;
+        if (i >= 0) list[i] = v; else list.push(v);
+        const ok = persist(s);
+        /* the write is reported honestly: a failed save leaves memory matching what is on the phone */
+        if (!ok) { if (i >= 0) list[i] = before; else list.pop(); }
+        return ok;
+      },
+      async del(s, k) {
+        await loadAll();
+        const key = keyOf(s);
+        const list = mem[s] || [];
+        const i = list.findIndex((x) => x[key] === k);
+        if (i < 0) return true;
+        const before = list[i];
+        mem[s] = list.filter((x) => x[key] !== k);
+        const ok = persist(s);
+        if (!ok) mem[s].splice(i, 0, before);
+        return ok;
+      },
+      async clear(s) { await loadAll(); const before = mem[s] || []; mem[s] = []; const ok = persist(s); if (!ok) mem[s] = before; return ok; }
+    };
+  }
+
+  /* --- in a browser: IndexedDB on the device --- */
+  let dbp = null;
+  const open = () => {
+    if (dbp) return dbp;
+    dbp = new Promise((res, rej) => {
+      const req = indexedDB.open('daftar', 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('entries')) db.createObjectStore('entries', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('folders')) db.createObjectStore('folders', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('plans')) db.createObjectStore('plans', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'k' });
+      };
+      req.onsuccess = () => res(req.result);
+      req.onerror = () => rej(req.error);
+    });
+    return dbp;
+  };
+  const run = async (store, mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => {
+      const tx = db.transaction(store, mode);
+      const st = tx.objectStore(store);
+      let req;
+      try { req = fn(st); } catch (e) { rej(e); return; }
+      tx.oncomplete = () => res(req ? req.result : undefined);
+      tx.onerror = () => rej(tx.error);
+      tx.onabort = () => rej(tx.error);
+    });
+  };
+  return {
+    native: false,
+    getAll: (s) => run(s, 'readonly', (st) => st.getAll()),
+    get: (s, k) => run(s, 'readonly', (st) => st.get(k)),
+    put: (s, v) => run(s, 'readwrite', (st) => st.put(v)),
+    del: (s, k) => run(s, 'readwrite', (st) => st.delete(k)),
+    clear: (s) => run(s, 'readwrite', (st) => st.clear())
+  };
+})();
+
+/* ============ where data lives: device, cloud, or both ============
+   Every read and write in the app goes through DB. DB hands it to the stores that
+   are switched on. Adding a cloud store means filling in CloudStore and flipping
+   ready to true; no screen changes. */
+const CloudStore = {
+  name: 'cloud',
+  ready: false,           /* stays false until a provider is chosen and signed in */
+  async getAll() { throw new Error('cloud not configured'); },
+  async get() { throw new Error('cloud not configured'); },
+  async put() { throw new Error('cloud not configured'); },
+  async del() { throw new Error('cloud not configured'); },
+  async clear() { throw new Error('cloud not configured'); }
+  /* later: putFile(kind, id, ext), getFile(kind, id, ext), delFile(kind, id, ext) for photos and documents */
+};
+
+const Router = (() => {
+  const state = { wanted: 'local' };   /* what he picked: local | cloud | both */
+  const effective = () => (CloudStore.ready ? state.wanted : 'local');
+  const LOCAL_ONLY_META = ['storageMode'];   /* the setting itself always lives on the device */
+  const useCloud = (s, k) => CloudStore.ready && state.wanted !== 'local' && !(s === 'meta' && LOCAL_ONLY_META.includes(k));
+  const readFrom = (s, k) => (CloudStore.ready && state.wanted === 'cloud' && !(s === 'meta' && LOCAL_ONLY_META.includes(k)) ? CloudStore : LocalDB);
+  const writeLocal = () => !CloudStore.ready || state.wanted !== 'cloud';
+  return {
+    native: LocalDB.native,
+    state, effective,
+    setWanted(m) { state.wanted = ['local', 'cloud', 'both'].includes(m) ? m : 'local'; },
+    getAll(s) { return readFrom(s).getAll(s); },
+    get(s, k) { return readFrom(s, k).get(s, k); },
+    async put(s, v) {
+      const key = s === 'meta' ? v.k : null;
+      if (writeLocal() || (s === 'meta' && LOCAL_ONLY_META.includes(key))) await LocalDB.put(s, v);
+      if (useCloud(s, key)) await CloudStore.put(s, v);
+    },
+    async del(s, k) {
+      if (writeLocal() || (s === 'meta' && LOCAL_ONLY_META.includes(k))) await LocalDB.del(s, k);
+      if (useCloud(s, k)) await CloudStore.del(s, k);
+    },
+    async clear(s) {
+      if (writeLocal()) await LocalDB.clear(s);
+      if (useCloud(s)) await CloudStore.clear(s);
+    }
+  };
+})();
+const DB = Router;
+
+/* ============ photos ============ */
+const Photos = (() => {
+  const cache = new Map();
+
+  const compress = async (file, maxDim = 1700, quality = 0.82) => {
+    try {
+      const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
+      const w = Math.max(1, Math.round(bmp.width * scale));
+      const h = Math.max(1, Math.round(bmp.height * scale));
+      const cv = document.createElement('canvas');
+      cv.width = w; cv.height = h;
+      cv.getContext('2d').drawImage(bmp, 0, 0, w, h);
+      if (bmp.close) bmp.close();
+      const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', quality));
+      return blob || file;
+    } catch (e) {
+      return file;
+    }
+  };
+
+  const toDataURL = (blob) => new Promise((res) => {
+    const fr = new FileReader();
+    fr.onload = () => res(fr.result);
+    fr.readAsDataURL(blob);
+  });
+
+  if (Native) {
+    return {
+      async add(file) {
+        const blob = await compress(file);
+        const dataUrl = await toDataURL(blob);
+        const id = U.uid();
+        const path = Native.photoSave(id, String(dataUrl).split(',')[1] || '');
+        if (path) cache.set(id, path);
+        return id;
+      },
+      url(id) { return id ? (cache.get(id) || Native.photoPath(id)) : ''; },
+      remove(id) {
+        if (!id) return;
+        cache.delete(id);
+        try { Native.photoDelete(id); } catch (e) { /* ignore */ }
+      },
+      hydrate() {
+        document.querySelectorAll('[data-photo]').forEach((el) => {
+          const id = el.getAttribute('data-photo');
+          if (!id) return;
+          el.src = cache.get(id) || Native.photoPath(id);
+        });
+      },
+      async toBase64(id) { return id ? Native.photoBase64(id) : ''; },
+      async fromBase64(id, b64) {
+        const path = Native.photoSave(id, b64);
+        if (path) cache.set(id, path);
+        return id;
+      }
+    };
+  }
+
+  const add = async (file) => {
+    const blob = await compress(file);
+    const id = U.uid();
+    await DB.put('photos', { id, blob, size: blob.size, type: blob.type });
+    return id;
+  };
+
+  const url = (id) => (id ? (cache.get(id) || '') : '');
+
+  const remove = async (id) => {
+    if (!id) return;
+    if (cache.has(id)) { URL.revokeObjectURL(cache.get(id)); cache.delete(id); }
+    await DB.del('photos', id);
+  };
+
+  const fromDataURL = async (dataUrl) => {
+    const r = await fetch(dataUrl);
+    return r.blob();
+  };
+
+  const hydrate = () => {
+    document.querySelectorAll('[data-photo]').forEach((el) => {
+      const id = el.getAttribute('data-photo');
+      if (!id) return;
+      if (cache.has(id)) { el.src = cache.get(id); return; }
+      DB.get('photos', id).then((rec) => {
+        if (!rec) return;
+        const u = URL.createObjectURL(rec.blob);
+        cache.set(id, u);
+        el.src = u;
+      });
+    });
+  };
+
+  return {
+    add, url, remove, hydrate, toDataURL, fromDataURL,
+    async toBase64(id) {
+      const rec = await DB.get('photos', id);
+      if (!rec) return '';
+      const dataUrl = await toDataURL(rec.blob);
+      return String(dataUrl).split(',')[1] || '';
+    },
+    async fromBase64(id, b64) {
+      const blob = await fromDataURL('data:image/jpeg;base64,' + b64);
+      await DB.put('photos', { id, blob, size: blob.size, type: blob.type });
+      return id;
+    }
+  };
+})();
+
+/* ============ calendar file (browser build only) ============ */
+const Ics = (() => {
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = (dt) => `${dt.getUTCFullYear()}${pad(dt.getUTCMonth() + 1)}${pad(dt.getUTCDate())}T${pad(dt.getUTCHours())}${pad(dt.getUTCMinutes())}${pad(dt.getUTCSeconds())}Z`;
+  const local = (iso, hour = 9) => {
+    const d = U.parseISO(iso);
+    return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(hour)}0000`;
+  };
+  const esc = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+
+  const build = (plans) => {
+    const now = stamp(new Date());
+    const out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Ingobia//Installments//AR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:أقساط Ingobia'];
+    plans.filter((p) => p.active !== false).forEach((p) => {
+      let due = p.nextDue;
+      for (let i = 0; i < 12; i++) {
+        const alarm = Math.max(0, Number(p.reminderDays) || 0);
+        out.push(
+          'BEGIN:VEVENT',
+          `UID:${p.id}-${i}@daftar`,
+          `DTSTAMP:${now}`,
+          `DTSTART:${local(due)}`,
+          `DTEND:${local(due, 10)}`,
+          `SUMMARY:${esc('قسط ' + p.title + (p.amount != null ? ' — ' + U.moneyNum(p.amount) + ' ج.م' : ''))}`,
+          `DESCRIPTION:${esc((p.notes ? p.notes + '\n' : '') + 'من تطبيق Ingobia')}`,
+          'BEGIN:VALARM',
+          `TRIGGER:-P${alarm}D`,
+          'ACTION:DISPLAY',
+          `DESCRIPTION:${esc('قسط ' + p.title)}`,
+          'END:VALARM',
+          'END:VEVENT'
+        );
+        if (p.repeat === 'once') break;
+        due = p.repeat === 'weekly' ? U.addDays(due, 7) : p.repeat === 'yearly' ? U.addYears(due, 1) : U.addMonths(due, 1);
+      }
+    });
+    out.push('END:VCALENDAR');
+    return out.join('\r\n');
+  };
+
+  return { build };
+})();
