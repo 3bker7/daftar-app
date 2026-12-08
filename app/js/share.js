@@ -143,7 +143,7 @@ const Sharing = (() => {
     const { folders, files } = pickable(S);
     const chosen = (k) => (sel && sel.has(k) ? ' on' : '');
     const item = (it) => `<button class="shareitem${chosen(it.key)}" type="button" data-act="sharePick" data-id="${esc(it.key)}">
-        <span class="share-ico">${it.kind === 'folder' ? V.icon.folder : V.icon.doc}</span>
+        <span class="share-ico">${it.kind === 'folder' ? V.icon.folder : V.icon.receipt}</span>
         <span class="share-main"><span class="share-name">${esc(it.name)}</span><span class="share-meta">${esc(it.meta)}</span></span>
         <span class="share-check">${chosen(it.key) ? '✓' : ''}</span>
       </button>`;

@@ -499,7 +499,7 @@ function openEntryDetail(id) {
     ${e.notes ? `<div class="field"><label>ملاحظات</label><p class="tiny" style="white-space:pre-wrap">${U.esc(e.notes)}</p></div>` : ''}
     <div class="actiongrid">
       <button class="btn btn-sm" type="button" data-act="printEntry" data-id="${U.esc(e.id)}">${V.icon.copy} اطبع</button>
-      ${e.photos && e.photos.length ? `<button class="btn btn-sm" type="button" data-act="entryToPdf" data-id="${U.esc(e.id)}">${V.icon.doc} صوّرها PDF</button>` : ''}
+      ${e.photos && e.photos.length ? `<button class="btn btn-sm" type="button" data-act="entryToPdf" data-id="${U.esc(e.id)}">${V.icon.receipt} صوّرها PDF</button>` : ''}
       <button class="btn btn-sm" type="button" data-act="editEntry" data-id="${U.esc(e.id)}">${V.icon.edit} تعديل</button>
       <button class="btn btn-sm" type="button" data-act="moveEntry" data-id="${U.esc(e.id)}">${V.icon.move} نقل لفولدر</button>
       <button class="btn btn-sm" type="button" data-act="copyEntry" data-id="${U.esc(e.id)}">${V.icon.copy} نسخ لفولدر</button>

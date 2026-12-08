@@ -363,7 +363,7 @@ const V = (() => {
     const out = shown.filter((e) => Reports.kindOf(e) !== 'income').reduce((s2, e) => s2 + (Number(e.amount) || 0), 0);
     const income = shown.filter((e) => Reports.kindOf(e) === 'income').reduce((s2, e) => s2 + (Number(e.amount) || 0), 0);
     return `<div class="friendbar">
-        <button class="btn btn-sm" type="button" data-act="backFriends">${icon.back} كل الأصدقاء</button>
+        <button class="btn btn-sm" type="button" data-act="backFriends">كل الأصدقاء</button>
         <span class="friendbadge">قراءة بس</span>
       </div>
       <section class="summary friend">
