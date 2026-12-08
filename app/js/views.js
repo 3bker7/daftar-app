@@ -165,6 +165,21 @@ const V = (() => {
     return h;
   };
 
+  /* When the phone's data cannot be read, the app stops and says so. It never
+     shows an empty app, because an empty app looks like lost money. */
+  const dataBroken = (S) => {
+    const bad = (S.dataBroken && S.dataBroken.bad) || [];
+    return `<div class="onboard">
+      <h1 class="onboard-title">مش قادر أقرا بياناتك</h1>
+      <p class="onboard-sub">حاولت أقرا اللي على الموبايل تلات مرات ومقدرتش. عشان كده مش هكتب أي حاجة دلوقتي: مفيش حاجة بتتكتب فوق بياناتك.</p>
+      <div class="notice notice-warn">${icon.alert}<div><b>البيانات اللي على الموبايل زي ما هي.</b> المشكلة في القراءة مش في الحفظ. جرّب تاني، ولو فضلت زي ما هي اقفل التطبيق من خلفية الموبايل وافتحه.</div></div>
+      ${bad.length ? `<p class="hint">الملفات اللي مش متقرئية: ${esc(bad.join(' · '))}</p>` : ''}
+      <div class="savebar" style="background:var(--paper)">
+        <button class="btn btn-primary btn-save" type="button" data-act="retryData">جرّب تاني</button>
+      </div>
+    </div>`;
+  };
+
   /* what each section is called and does, in one line, for the preview */
   const SECTIONS = {
     home: { name: 'الرئيسية', note: 'ملخص الشهر، الراتب، وأقرب قسط.' },
@@ -184,6 +199,52 @@ const V = (() => {
         <div class="tiny" style="margin-top:4px">${esc((SECTIONS[id] || {}).note || '')}</div>
       </div>`).join('')}
       <p class="hint">${ids.length} أقسام، ومفيش حاجة بتتمسح لو قفلت قسم بعدين.</p>`;
+  };
+
+  /* One card per world he chose. The home is the map of his sections, not one
+     section pretending to be everything. */
+  const worldCards = (S) => {
+    const tabs = Profile.tabs();
+    const has = (t) => tabs.indexOf(t) > -1;
+    const cards = [];
+    if (has('plans') && S.plans.length) {
+      /* الفاضل = عدد الأقساط اللي لسه = مبلغ القسط × العدد */
+      let left = 0; let late = 0; let open = 0;
+      S.plans.forEach((p) => {
+        const sum = Plans.summary(p);
+        const n = Plans.unpaid(p).length;
+        open += n;
+        left += n * (Number(p.amount) || 0);
+        late += sum.lateCount || 0;
+      });
+      cards.push({ tab: 'plans', name: 'الأقساط', icon: 'cal', big: moneyNum(left), unit: 'ج.م فاضل', line: `${open} ${open === 1 ? 'قسط' : 'أقساط'}${late ? ' · متأخر ' + late : ''}`, bad: late > 0 });
+    }
+    if (has('company')) {
+      const t = Company.totals();
+      cards.push({ tab: 'company', name: 'أقساط الشركة', icon: 'card', big: moneyNum(t.left), unit: 'ج.م فاضل', line: `${t.customers} عميل${t.lateCount ? ' · متأخر ' + t.lateCount : ''}`, bad: t.lateCount > 0 });
+    }
+    if (has('store')) {
+      const t = Stock.totals();
+      cards.push({ tab: 'store', name: 'المخزن', icon: 'folder', big: moneyNum(t.value), unit: 'ج.م قيمة المخزن', line: `${t.items} صنف${t.low ? ' · ' + t.low + ' تحت الحد' : ''}`, bad: t.low > 0 });
+    }
+    if (has('archive')) {
+      const photos = S.entries.reduce((n, e) => n + ((e.photos || []).length), 0);
+      const docs = S.entries.reduce((n, e) => n + ((e.docs || []).length), 0);
+      cards.push({ tab: 'archive', name: 'الأرشيف والفواتير', icon: 'receipt', big: `${S.entries.length}`, unit: S.entries.length === 1 ? 'سجل' : 'سجل', line: `${photos} صورة · ${docs} ملف`, bad: false });
+    }
+    if (has('friends')) {
+      const list = Friends.list || [];
+      cards.push({ tab: 'friends', name: 'أصدقائي', icon: 'users', big: `${list.length}`, unit: list.length === 1 ? 'صديق' : 'صديق', line: list.length ? 'محافظ للعرض بس' : 'لسه مفيش حد', bad: false });
+    }
+    if (!cards.length) return '';
+    return `<div class="section">
+      <div class="section-head"><h2>عوالمك</h2><span class="tiny">${cards.length} عوالم</span></div>
+      <div class="worlds">${cards.map((c) => `<button class="world" type="button" data-tab="${c.tab}">
+        <span class="world-top"><span class="world-ico">${catIcon(c.icon)}</span><span class="world-name">${esc(c.name)}</span></span>
+        <span class="world-big num" dir="ltr">${esc(c.big)}<small>${esc(c.unit)}</small></span>
+        <span class="world-line${c.bad ? ' bad' : ''}">${esc(c.line)}</span>
+      </button>`).join('')}</div>
+    </div>`;
   };
 
   /* the one thing that protects him when the phone is gone */
@@ -305,6 +366,7 @@ const V = (() => {
       </div>
     </section>` : '';
     html += `<div class="section" style="margin-top:12px">${salaryBlock(S)}</div>`;
+    html += worldCards(S);
 
     if (cards.went) html += `<div class="section">
       <div class="section-head"><h2>راح فين؟</h2><span class="tiny">${esc(Reports.label(monthKey))}</span></div>
@@ -353,6 +415,7 @@ const V = (() => {
         : `<div class="card" style="padding:16px 17px"><p class="tiny">لسه مفيش حاجة متسجلة. أول حركة تسجلها هتلاقيها هنا.</p></div>`}
     </div>`;
 
+    if ((S.restored || []).length) html += `<div class="notice notice-soft">${icon.check}<div><b>رجعت نسخة سابقة من الموبايل.</b> الملف الأخير مكانش مقروء، فالتطبيق قرا اللي قبله.</div></div>`;
     html += permNotice(S);
     html += salaryNotice(S);
 
@@ -1398,6 +1461,17 @@ const V = (() => {
       </div>
 
       <div class="setting">
+        <h3>مكان بياناتك</h3>
+        <p>${Native
+          ? 'انت دلوقتي في التطبيق المثبّت، وبياناته محفوظة في ملفات جوه التطبيق على الموبايل.'
+          : 'انت دلوقتي في نسخة المتصفح، وبياناتها محفوظة في المتصفح.'}
+          التطبيق المثبّت والمتصفح مكانين منفصلين ومش بيشوفوا بعض، فلو سجلت في واحد التاني هيفضل فاضي.</p>
+        <p class="hint">اللي على الموبايل في المكان ده دلوقتي: ${S.entries.length} سجل · ${S.plans.length} قسط · ${Stock.state.items.length} صنف · ${Company.state.customers.length} عميل</p>
+        ${(S.restored || []).length ? `<p class="hint">رجعت نسخة سابقة من: ${esc(S.restored.join(' · '))}</p>` : ''}
+        ${S.dataBroken ? `<p class="hint" style="color:var(--red)">فيه ملف مش متقرئ، ومفيش حاجة بتتكتب لحد ما يتحل.</p>` : ''}
+      </div>
+
+      <div class="setting">
         <h3>ثبّت Ingobia على الشاشة</h3>
         <p>يفتح زي التطبيقات، من غير شريط المتصفح.</p>
         <ol class="steps">
@@ -1425,5 +1499,5 @@ const V = (() => {
       <p class="tiny" style="text-align:center">Ingobia — بياناتك على جهازك، بإثبات كل دفعة.</p>`;
   };
 
-  return { catIcon, sectionPreview, SECTIONS, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
+  return { catIcon, sectionPreview, SECTIONS, dataBroken, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
 })();

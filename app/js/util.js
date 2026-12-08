@@ -96,26 +96,48 @@ const LocalDB = (() => {
     const mem = { entries: [], folders: [], plans: [], meta: [], customers: [], companyPlans: [], items: [], stockMoves: [], returns: [], priceHistory: [], imports: [] };
     let ready = null;
     const keyOf = (store) => (store === 'meta' ? 'k' : 'id');
+    /* One rule, and it is the one that keeps his money safe: the app never writes
+       over a store it could not read. A failed read used to look like an empty app,
+       and the next save then put that emptiness on the phone. Now a failed read
+       stops every write until it is read properly. */
+    const guard = { state: 'new' };
     const loadAll = () => {
       if (!ready) {
         ready = new Promise((res) => {
-          try {
-            const data = JSON.parse(Native.dataLoad() || '{}');
-            Object.keys(mem).forEach((k) => { if (Array.isArray(data[k])) mem[k] = data[k]; });
-          } catch (e) { /* start empty */ }
+          let data = null;
+          for (let attempt = 0; attempt < 3 && !data; attempt++) {
+            try {
+              const raw = Native.dataLoad();
+              data = JSON.parse(raw || '{}');
+              if (!data || typeof data !== 'object') data = null;
+            } catch (e) { data = null; }
+          }
+          if (!data) { guard.state = 'failed'; res(); return; }
+          const bad = Array.isArray(data._bad) ? data._bad.filter((k) => typeof k === 'string') : [];
+          Object.keys(mem).forEach((k) => { if (Array.isArray(data[k])) mem[k] = data[k]; });
+          guard.state = bad.length ? 'failed' : 'ok';
+          guard.bad = bad;
+          guard.restored = Array.isArray(data._restored) ? data._restored : [];
           res();
         });
       }
       return ready;
     };
     const persist = (store) => {
+      if (guard.state !== 'ok') {
+        if (typeof window !== 'undefined' && window.daftarSaveFailed) window.daftarSaveFailed();
+        return false;
+      }
       let ok = false;
       try { ok = Native.dataSave(store, JSON.stringify(mem[store] || [])) !== false; } catch (e) { ok = false; }
       if (!ok && typeof window !== 'undefined' && window.daftarSaveFailed) window.daftarSaveFailed();
       return ok;
     };
+    const retry = () => { ready = null; guard.state = 'new'; guard.bad = []; guard.restored = []; };
     return {
       native: true,
+      guard,
+      retry,
       async getAll(s) { await loadAll(); return (mem[s] || []).slice(); },
       async get(s, k) { await loadAll(); return (mem[s] || []).find((x) => x[keyOf(s)] === k); },
       async put(s, v) {
@@ -186,6 +208,10 @@ const LocalDB = (() => {
   };
   return {
     native: false,
+    /* a browser read that throws is reported by the caller; there is no
+       half-empty memory here, so the guard stays open */
+    guard: { state: 'ok', bad: [], restored: [] },
+    retry: () => {},
     getAll: (s) => run(s, 'readonly', (st) => st.getAll()),
     get: (s, k) => run(s, 'readonly', (st) => st.get(k)),
     put: (s, v) => run(s, 'readwrite', (st) => st.put(v)),

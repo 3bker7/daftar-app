@@ -73,6 +73,12 @@ async function load() {
     const dl = await DB.get('meta', 'daily');
     S.daily = Object.assign({ on: true, time: '21:00' }, dl ? dl.v : {});
   } catch (e) { /* keep default */ }
+  /* if the phone's data could not be read, say it and write nothing */
+  try {
+    const g = LocalDB.guard || { state: 'ok' };
+    S.dataBroken = g.state === 'failed' ? { bad: g.bad || [], restored: g.restored || [] } : null;
+    S.restored = (g.restored || []).slice();
+  } catch (e) { S.dataBroken = null; }
   refreshPerm();
   syncReminders();
 }
@@ -142,6 +148,14 @@ const HEAD = {
 
 function render(opts = {}) {
   const bar = document.querySelector('.tabbar');
+  if (S.dataBroken) {
+    $('#screenTitle').textContent = 'Ingobia';
+    $('#screenSub').textContent = 'Follow where my money';
+    view.innerHTML = V.dataBroken(S);
+    if (bar) bar.hidden = true;
+    window.scrollTo({ top: 0 });
+    return;
+  }
   if (S.onboard) {
     $('#screenTitle').textContent = 'Ingobia';
     $('#screenSub').textContent = 'Follow where my money';
@@ -1821,6 +1835,14 @@ const clickAction = async (ev) => {
       if (Profile.tabs().indexOf(S.tab) < 0) S.tab = 'home';
       render();
       toast('تمام، الأقسام جاهزة');
+      break;
+    }
+    case 'retryData': {
+      LocalDB.retry();
+      S.dataBroken = null;
+      await load();
+      render();
+      toast(S.dataBroken ? 'لسه مش قادر أقرا البيانات. جرّب تقفل التطبيق وتفتحه' : 'البيانات اتقرت');
       break;
     }
     case 'previewSections':

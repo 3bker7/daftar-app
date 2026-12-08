@@ -709,6 +709,22 @@ textarea.input { min-height: 74px; resize: vertical; }
 .seg.on { border-color: var(--ink); background: var(--paper-2); font-weight: 600; }
 .tabbar .tab span { font-size: 10.5px; }
 
+/* ---------------- the worlds on home ---------------- */
+.worlds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.world {
+  display: flex; flex-direction: column; gap: 6px; text-align: start;
+  background: var(--card); border: 1.5px solid var(--hair); border-radius: 18px; padding: 13px 14px;
+  color: var(--ink); font-family: inherit;
+}
+.world-top { display: flex; align-items: center; gap: 8px; }
+.world-ico { width: 20px; height: 20px; color: var(--ink-2); flex: none; }
+.world-ico svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.world-name { font-size: 14px; font-weight: 600; }
+.world-big { font-size: 22px; font-weight: 800; letter-spacing: -.01em; }
+.world-big small { font-size: 12px; font-weight: 500; color: var(--ink-2); margin-inline-start: 5px; }
+.world-line { font-size: 12.5px; color: var(--ink-2); }
+.world-line.bad { color: var(--red); }
+
 /* ---------------- first run ---------------- */
 .onboard { padding: 6px 2px 96px; }
 .onboard-say { text-align: center; margin: 0 0 8px; color: var(--ink-2); }
