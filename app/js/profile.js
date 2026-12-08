@@ -53,11 +53,15 @@ const Profile = (() => {
   /* The bottom bar holds at most four sections next to the add button. The rest
      sit under «المزيد» so the bar stays usable whichever options he picks. */
   const BAR_ORDER = ['home', 'archive', 'plans', 'friends', 'settings', 'company', 'store'];
-  const bar = () => {
+  /* He must never lose his place: the section he is standing in stays in the bar,
+     even when it lives under «المزيد», so the bar always shows where he is. */
+  const bar = (current) => {
     const all = tabs();
     const ordered = BAR_ORDER.filter((t) => all.indexOf(t) > -1);
     if (ordered.length <= 4) return { show: ordered, more: [] };
-    return { show: ordered.slice(0, 3), more: ordered.slice(3) };
+    const show = ordered.slice(0, 3);
+    if (current && ordered.indexOf(current) > -1 && show.indexOf(current) < 0) show.push(current);
+    return { show, more: ordered.filter((t) => show.indexOf(t) < 0) };
   };
 
   /* which home cards exist */

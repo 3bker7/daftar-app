@@ -899,10 +899,13 @@ const V = (() => {
   /* the sections that do not fit in the bottom bar */
   const TAB_LABEL = { home: 'الرئيسية', archive: 'الأرشيف', friends: 'أصدقائي', plans: 'الأقساط', company: 'شركة', store: 'مخزن', settings: 'الإعدادات' };
   const moreSheet = (S) => {
-    const rest = Profile.bar().more;
-    return `<div class="rows">${rest.map((t) => `<button class="row" type="button" data-tab="${t}">
-        <span class="row-body"><span class="row-title">${U.esc(TAB_LABEL[t] || t)}</span></span>
-      </button>`).join('')}</div>`;
+    const rest = Profile.bar(S.tab).more;
+    return `<div class="section">
+      <p class="hint" style="margin-top:0">هنا الأقسام اللي مش على الشريط تحت. اضغط على أي قسم يفتح، وهتلاقيه بعد كده على الشريط طول ما انت جواه.</p>
+      <div class="card" style="padding:6px 16px;margin-top:12px"><div class="rows">${rest.map((t) => `<button class="row" type="button" data-tab="${t}">
+        <span class="row-body"><span class="row-title">${U.esc(TAB_LABEL[t] || t)}</span><span class="row-sub">افتح القسم</span></span>
+      </button>`).join('')}</div></div>
+    </div>`;
   };
 
   /* ---------------- أصدقائي: their money, never his ---------------- */

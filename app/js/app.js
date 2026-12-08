@@ -153,7 +153,7 @@ function render(opts = {}) {
   $('#screenSub').textContent = sub;
   view.innerHTML = V[S.tab](S);
   if (bar) bar.classList.toggle('many', allowed.length >= 6);
-  const slots = Profile.bar();
+  const slots = Profile.bar(S.tab);
   document.querySelectorAll('.tab[data-tab]').forEach((b) => {
     b.hidden = slots.show.indexOf(b.dataset.tab) < 0;
     b.classList.toggle('on', b.dataset.tab === S.tab);
