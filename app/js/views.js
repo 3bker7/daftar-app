@@ -180,15 +180,40 @@ const V = (() => {
     </div>`;
   };
 
+  /* the side menu: every world he chose, with the one he stands in marked */
+  const drawerList = (S) => {
+    const tabs = Profile.tabs();
+    const counts = {
+      plans: S.plans.length,
+      company: Company.state.customers.length,
+      store: Stock.state.items.length,
+      archive: S.entries.length,
+      friends: (Friends.list || []).length
+    };
+    const current = S.tab;
+    const row = (tab, name, note, iconName) => {
+      const on = tab === current;
+      const n = counts[tab];
+      return `<button class="drawer-item${on ? ' on' : ''}" type="button" data-tab="${tab}"${on ? ' aria-current="page"' : ''}>
+        <span class="drawer-ico">${catIcon(iconName)}</span>
+        <span class="drawer-body"><span class="drawer-name">${esc(name)}</span><span class="drawer-note">${esc(note)}</span></span>
+        ${n != null ? `<span class="drawer-count num">${esc(n)}</span>` : ''}
+      </button>`;
+    };
+    let html = row('home', 'كل العوالم', 'رئيسية العوالم: كارت لكل قسم', 'star');
+    html += tabs.filter((t) => t !== 'home').map((t) => row(t, (SECTIONS[t] || {}).name || t, (SECTIONS[t] || {}).note || '', (SECTIONS[t] || {}).icon || 'folder')).join('');
+    return html;
+  };
+
   /* what each section is called and does, in one line, for the preview */
   const SECTIONS = {
-    home: { name: 'الرئيسية', note: 'ملخص الشهر، الراتب، وأقرب قسط.' },
-    archive: { name: 'الأرشيف', note: 'كل دفعة بصورة إثباتها، وتقدر تدوّر فيها.' },
-    friends: { name: 'أصدقائي', note: 'فلوس حد تاني، للعرض بس من غير ما تدخل في حسابك.' },
-    plans: { name: 'الأقساط', note: 'مواعيد الأقساط، فاضل كام، والغرامة لو اتأخرت.' },
-    company: { name: 'أقساط الشركة', note: 'أقساط العملاء اللي عليهم فلوس للشركة.' },
-    store: { name: 'المخزن', note: 'اللي دخل واللي خرج، والجرد، وقوالب Excel.' },
-    settings: { name: 'الإعدادات', note: 'النسخة الاحتياطية، الخط، والتنبيهات.' }
+    home: { name: 'الرئيسية', note: 'ملخص الشهر، الراتب، وأقرب قسط.', icon: 'home' },
+    archive: { name: 'الأرشيف', note: 'كل دفعة بصورة إثباتها، وتقدر تدوّر فيها.', icon: 'receipt' },
+    friends: { name: 'أصدقائي', note: 'فلوس حد تاني، للعرض بس من غير ما تدخل في حسابك.', icon: 'users' },
+    plans: { name: 'الأقساط', note: 'مواعيد الأقساط، فاضل كام، والغرامة لو اتأخرت.', icon: 'cal' },
+    company: { name: 'أقساط الشركة', note: 'أقساط العملاء اللي عليهم فلوس للشركة.', icon: 'card' },
+    store: { name: 'المخزن', note: 'اللي دخل واللي خرج، والجرد، وقوالب Excel.', icon: 'folder' },
+    settings: { name: 'الإعدادات', note: 'النسخة الاحتياطية، الخط، والتنبيهات.', icon: 'wrench' }
   };
 
   const sectionPreview = (list) => {
@@ -1499,5 +1524,5 @@ const V = (() => {
       <p class="tiny" style="text-align:center">Ingobia — بياناتك على جهازك، بإثبات كل دفعة.</p>`;
   };
 
-  return { catIcon, sectionPreview, SECTIONS, dataBroken, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
+  return { catIcon, sectionPreview, SECTIONS, dataBroken, drawerList, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
 })();

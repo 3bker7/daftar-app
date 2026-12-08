@@ -190,6 +190,34 @@ function render(opts = {}) {
   window.scrollTo({ top: 0 });
 }
 
+/* ---------- القائمة الجانبية ---------- */
+function openDrawer() {
+  const d = document.getElementById('drawer');
+  const list = document.getElementById('drawerList');
+  if (!d || !list) return;
+  list.innerHTML = V.drawerList(S);
+  d.hidden = false;
+  requestAnimationFrame(() => d.classList.add('open'));
+  const btn = document.getElementById('menuBtn');
+  if (btn) btn.setAttribute('aria-expanded', 'true');
+  document.body.classList.add('drawer-open');
+}
+
+function closeDrawer() {
+  const d = document.getElementById('drawer');
+  if (!d || d.hidden) return;
+  d.classList.remove('open');
+  const btn = document.getElementById('menuBtn');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+  document.body.classList.remove('drawer-open');
+  setTimeout(() => { if (!d.classList.contains('open')) d.hidden = true; }, 200);
+}
+
+const drawerOpen = () => {
+  const d = document.getElementById('drawer');
+  return !!d && !d.hidden;
+};
+
 /* ---------- sheet ---------- */
 let sheetCloseTimer = 0;
 
@@ -1486,8 +1514,9 @@ async function wipeAll() {
 /* ---------- events ---------- */
 const clickAction = async (ev) => {
   const nav = ev.target.closest('[data-tab]');
-  if (nav && (nav.classList.contains('tab') || nav.classList.contains('row'))) {
+  if (nav && (nav.classList.contains('tab') || nav.classList.contains('row') || nav.classList.contains('world') || nav.classList.contains('drawer-item'))) {
     S.tab = nav.dataset.tab;
+    if (nav.classList.contains('drawer-item')) closeDrawer();
     if (S.tab !== 'archive') { S.folder = null; S.q = ''; }
     if (document.getElementById('sheet') && !document.getElementById('sheet').hidden) closeSheet();
     render();
@@ -1837,6 +1866,8 @@ const clickAction = async (ev) => {
       toast('تمام، الأقسام جاهزة');
       break;
     }
+    case 'openDrawer': openDrawer(); break;
+    case 'closeDrawer': closeDrawer(); break;
     case 'retryData': {
       LocalDB.retry();
       S.dataBroken = null;
@@ -2100,7 +2131,9 @@ document.addEventListener('change', async (ev) => {
 
 backdrop.addEventListener('click', closeSheet);
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape' && sheet.classList.contains('open')) closeSheet();
+  if (ev.key !== 'Escape') return;
+  if (sheet.classList.contains('open')) closeSheet();
+  else if (drawerOpen()) closeDrawer();
 });
 
 window.addEventListener('scroll', () => {

@@ -18,12 +18,11 @@
 <div class="app">
   <header class="topbar" id="topbar">
     <div class="topbar-inner">
-      <div class="brandmark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M6 3.5h9.5a2 2 0 0 1 2 2V21l-3-1.6-2.6 1.6L9 19.4 6 21V3.5Z" transform="translate(0.5,0)"/>
-          <path d="M9 8.5h5M9 12h5"/>
+      <button class="brandmark" id="menuBtn" type="button" data-act="openDrawer" aria-label="القائمة" aria-expanded="false" aria-controls="drawer">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 7h16M4 12h16M4 17h11"/>
         </svg>
-      </div>
+      </button>
       <button class="avatar" id="avatarBtn" type="button" data-act="openAccount" aria-label="حسابك و ID">أ</button>
       <div class="brandtext">
         <h1 id="screenTitle">Ingobia</h1>
@@ -33,6 +32,19 @@
   </header>
 
   <main id="view" class="view" aria-live="polite"></main>
+
+  <!-- القائمة الجانبية: كل عالم اختاره، واللي هو واقف فيه -->
+  <div class="drawer" id="drawer" hidden>
+    <div class="drawer-backdrop" data-act="closeDrawer"></div>
+    <aside class="drawer-panel" role="dialog" aria-modal="true" aria-label="الأقسام">
+      <div class="drawer-head">
+        <span class="drawer-title">Ingobia</span>
+        <span class="drawer-sub">Follow where my money</span>
+      </div>
+      <div class="drawer-list" id="drawerList"></div>
+      <div class="drawer-foot">الأقسام اللي اختارها. تقدر تغيّرها من الإعدادات.</div>
+    </aside>
+  </div>
 
   <nav class="tabbar" aria-label="أقسام التطبيق">
     <button class="tab" data-tab="home" type="button">
