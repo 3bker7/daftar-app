@@ -886,7 +886,12 @@ async function savePlan(form) {
   plan.nextDue = Plans.nextDue(plan) || startIso;
   if (plan.count && plan.paidCount >= plan.count) plan.active = false;
   closeSheet();
-  await DB.put('plans', plan);
+  if (await DB.put('plans', plan) === false) {
+    toast('مقدرتش أحفظ القسط، مجاش حاجة. جرّب تاني');
+    await load();
+    render();
+    return;
+  }
   await load();
   render();
   toast(base.id ? 'اتحفظ' : 'اتضاف القسط');
@@ -909,7 +914,13 @@ async function saveSalary(form) {
   if (!before.cycleStart || !(Number(before.amount) > 0)) next.cycleStart = new Date().toISOString();
   S.salary = Salary.norm(next);
   closeSheet();
-  await DB.put('meta', { k: 'salary', v: S.salary });
+  /* الكتابة لو مارجعتش true يبقى ماحصلتش: مفيش رسالة نجاح كدابة */
+  if (await DB.put('meta', { k: 'salary', v: S.salary }) === false) {
+    toast('مقدرتش أحفظ الراتب، مجاش حاجة. جرّب تاني');
+    await load();
+    render();
+    return;
+  }
   await load();
   render();
   toast('اتحفظ الراتب');
@@ -1511,6 +1522,8 @@ async function handleFiles(results, fromShare) {
   if (pendingUpload && !document.getElementById('entryForm')) {
     const folderId = pendingUpload.folderId || null;
     pendingUpload = null;
+    let wrote = 0;
+    const lost = [];
     for (const r of ok) {
       const base = String(r.name || '').replace(/\.[^.]+$/, '') || U.fmtDate(U.todayISO());
       const entry = {
@@ -1519,11 +1532,16 @@ async function handleFiles(results, fromShare) {
         docs: r.kind === 'doc' ? [{ id: r.id, name: r.name, ext: r.ext, size: r.size }] : [],
         type: 'payment', planId: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
       };
-      await DB.put('entries', entry);
+      /* كل ملف بيتفحص لوحده: قبل كده كان بيقول «اترفع ٣ ملفات» ولو واحد مااتكتبش */
+      if (await DB.put('entries', entry) === false) lost.push(r.name || ''); else wrote++;
     }
     await load();
     render();
-    toast(ok.length === 1 ? 'اترفع الملف' : `اترفع ${ok.length} ملفات`);
+    if (lost.length) {
+      toast(`${wrote} ${wrote === 1 ? 'ملف اترفع' : 'ملفات اترفعوا'}، و${lost.length} ماحفظوش`);
+    } else {
+      toast(wrote === 1 ? 'اترفع الملف' : `اترفع ${wrote} ملفات`);
+    }
     return;
   }
   pendingUpload = null;
@@ -1627,24 +1645,29 @@ function doIcs() {
 }
 
 async function wipeAll() {
-  await DB.clear('entries');
-  await DB.clear('folders');
-  await DB.clear('plans');
-  await DB.clear('photos');
-  await DB.clear('meta');
-  await DB.clear('customers');
-  await DB.clear('companyPlans');
-  await DB.clear('items');
-  await DB.clear('stockMoves');
-  await DB.clear('returns');
-  await DB.clear('priceHistory');
+  /* كل مخزن بيتفحص لوحده: قبل كده ١١ مسح من غير أي فحص وبعدهم «اتمسح كله»،
+     فلو واحد فشل الباقي بيتمسح واللي فاضل بيرجع تاني مع أول فتح. */
+  const stores = ['entries', 'folders', 'plans', 'photos', 'meta', 'customers',
+    'companyPlans', 'items', 'stockMoves', 'returns', 'priceHistory'];
+  const stayed = [];
+  for (const st of stores) {
+    let ok = false;
+    try { ok = await DB.clear(st) !== false; } catch (e) { ok = false; }
+    if (!ok) stayed.push(st);
+  }
   Sharing.reset();
   Friends.reset();
-  if (Native && Native.wipeFiles) { try { Native.wipeFiles(); } catch (e) { /* ignore */ } }
+  let filesOk = true;
+  if (Native && Native.wipeFiles) { try { filesOk = Native.wipeFiles() !== false; } catch (e) { filesOk = false; } }
   await load();
   S.tab = 'home';
   S.folder = null;
   render();
+  if (stayed.length || !filesOk) {
+    const what = stayed.length ? `${stayed.length} ${stayed.length === 1 ? 'جزء' : 'أجزاء'} من البيانات` : 'ملفات الصور';
+    toast(`مش قادر أمسح ${what}. اللي اتمسح اتمسح، جرّب تاني`);
+    return;
+  }
   toast('اتمسح كله');
 }
 
@@ -2156,18 +2179,36 @@ const clickAction = async (ev) => {
     case 'resetSalary': {
       if (t.dataset.armed === '1') {
         closeSheet();
+        const beforeSalary = Salary.norm(S.salary);
         const cyc0 = Salary.cycle(S.salary);
         const run0 = Salary.remaining(S.salary, S.entries, cyc0.start);
-        S.cycles = (S.cycles || []).concat([{
+        const cyclesBefore = (S.cycles || []).slice();
+        const nextCycles = cyclesBefore.concat([{
           id: U.uid(),
           start: U.toISO(cyc0.start),
           end: U.toISO(new Date()),
           total: run0.spent,
           count: run0.list.length
         }]);
-        await DB.put('meta', { k: 'cycles', v: S.cycles });
-        S.salary = Salary.norm(Object.assign({}, S.salary, { cycleStart: new Date().toISOString() }));
-        await DB.put('meta', { k: 'salary', v: S.salary });
+        const nextSalary = Salary.norm(Object.assign({}, S.salary, { cycleStart: new Date().toISOString() }));
+        /* سطر الدورة وبداية الدورة كتابة واحدة: لو واحدة فشلت التانية بترجع.
+           قبل كده الفشل كان بيتسكت عليه، والصرف يتحسب مرتين. */
+        S.cycles = nextCycles;
+        if (await DB.put('meta', { k: 'cycles', v: nextCycles }) === false) {
+          S.cycles = cyclesBefore;
+          toast('مقدرتش أبدأ دورة جديدة، مجاش حاجة. جرّب تاني');
+          await load(); render();
+          break;
+        }
+        S.salary = nextSalary;
+        if (await DB.put('meta', { k: 'salary', v: nextSalary }) === false) {
+          S.salary = Salary.norm(Object.assign({}, nextSalary, { cycleStart: (Salary.norm(beforeSalary)).cycleStart }));
+          await DB.put('meta', { k: 'cycles', v: cyclesBefore });
+          S.cycles = cyclesBefore;
+          toast('مقدرتش أبدأ دورة جديدة، رجّعت كل حاجة زي ما كانت. جرّب تاني');
+          await load(); render();
+          break;
+        }
         await load();
         render();
         toast('بدأت دورة جديدة');
