@@ -101,19 +101,69 @@ const Company = (() => {
   const paidOf = (p) => (p.dues || []).filter((d) => d.status === 'paid');
   /* the down payment is money already paid, so it counts in what he collected */
   const paidTotal = (p) => (Number(p.downPayment) || 0) + (p.dues || []).reduce((n, d) => n + (Number(d.paid) || 0), 0);
-  const leftTotal = (p) => (p.dues || []).reduce((n, d) => n + Math.max(0, (Number(d.amount) || 0) - (Number(d.paid) || 0)), 0);
+  /* الغرامة بتتخزن على القسط نفسه (مبلغ وتاريخ)، وبتتحسب ضمن اللي عليه */
+  const dueLeft = (d) => Math.max(0, (Number(d.amount) || 0) + (Number(d.fine) || 0) - (Number(d.paid) || 0));
+  const leftTotal = (p) => (p.dues || []).reduce((n, d) => n + dueLeft(d), 0);
 
-  /* a late due carries a penalty only after the grace days he set */
+  /* المتأخر والغرامة لازم يتفقوا: القسط اللي جوه أيام السماح ومش عليه غرامة
+     بيتقال عليه «داخل السماح» ومش بيتحسب متأخر. والغرامة اللي بتتحسب هي اللي
+     متخزنة بس — مفيش غرامة بتتحط لوحدها. */
   const lateInfo = (p, today) => {
     const t = today || U.todayISO();
     const grace = Number(p.graceDays) || 0;
-    const late = unpaidOf(p).filter((d) => d.due < t);
-    const penalized = late.filter((d) => U.dayDiff(d.due, t) > grace);
-    const penalty = penalized.reduce((n, d) => {
+    const past = unpaidOf(p).filter((d) => d.due < t);
+    const inGrace = past.filter((d) => U.dayDiff(d.due, t) <= grace && !(Number(d.fine) > 0));
+    const late = past.filter((d) => inGrace.indexOf(d) < 0);
+    const stored = late.reduce((n, d) => n + (Number(d.fine) || 0), 0);
+    const suggested = late.filter((d) => !(Number(d.fine) > 0)).reduce((n, d) => {
       const left = Math.max(0, (Number(d.amount) || 0) - (Number(d.paid) || 0));
       return n + (left * (Number(p.penaltyPct) || 0)) / 100;
     }, 0);
-    return { count: late.length, penalty: Math.round(penalty * 100) / 100, oldest: late.length ? late[0].due : '' };
+    return {
+      count: late.length,
+      penalty: Math.round(stored * 100) / 100,
+      suggested: Math.round(suggested * 100) / 100,
+      inGrace: inGrace.length,
+      oldest: late.length ? late[0].due : ''
+    };
+  };
+
+  /* اللي محتاج غرامة تتضاف: قسط متأخر بعد السماح ومفيش عليه غرامة متخزنة */
+  const finesNeeded = (p, today) => {
+    const t = today || U.todayISO();
+    const grace = Number(p.graceDays) || 0;
+    return unpaidOf(p)
+      .filter((d) => d.due < t && U.dayDiff(d.due, t) > grace && !(Number(d.fine) > 0))
+      .map((d) => {
+        const left = Math.max(0, (Number(d.amount) || 0) - (Number(d.paid) || 0));
+        return { dueId: d.id, due: d.due, amount: Math.round(((left * (Number(p.penaltyPct) || 0)) / 100) * 100) / 100 };
+      })
+      .filter((x) => x.amount > 0);
+  };
+
+  /* «ضيف الغرامة»: بتتحط على القسط كرقم متخزن بتاريخه، وبعد كده بتبقى جزء من اللي عليه */
+  const addFine = async (planId, dueId, date) => {
+    const p = plan(planId);
+    if (!p) throw new Error('plan');
+    const at = date || U.todayISO();
+    const dues = (p.dues || []).map((d) => Object.assign({}, d));
+    const d = dues.filter((x) => x.id === dueId)[0];
+    if (!d) throw new Error('due');
+    if (d.status === 'paid') throw new Error('paid');
+    if (Number(d.fine) > 0) throw new Error('has');
+    const pct = Number(p.penaltyPct) || 0;
+    if (!(pct > 0)) throw new Error('pct');
+    if (!(d.due < at)) throw new Error('notlate');
+    const left = Math.max(0, (Number(d.amount) || 0) - (Number(d.paid) || 0));
+    const amount = Math.round(((left * pct) / 100) * 100) / 100;
+    if (!(amount > 0)) throw new Error('zero');
+    d.fine = amount;
+    d.fineAt = at;
+    const next = Object.assign({}, p, { dues, updatedAt: new Date().toISOString() });
+    if (await DB.put('companyPlans', next) === false) throw new Error('save');
+    const i = state.plans.findIndex((x) => x.id === p.id);
+    if (i > -1) state.plans[i] = next;
+    return { plan: next, due: d, amount };
   };
 
   /* paying part of a due is allowed: the money goes to the oldest unpaid first */
@@ -125,11 +175,12 @@ const Company = (() => {
     const t = date || U.todayISO();
     next.dues.forEach((d) => {
       if (rest <= 0 || d.status === 'paid') return;
-      const need = Math.max(0, (Number(d.amount) || 0) - (Number(d.paid) || 0));
+      /* الغرامة جزء من حق القسط، فبتتدفع معاه */
+      const need = Math.max(0, (Number(d.amount) || 0) + (Number(d.fine) || 0) - (Number(d.paid) || 0));
       const take = Math.min(need, rest);
       d.paid = Math.round(((Number(d.paid) || 0) + take) * 100) / 100;
       rest = Math.round((rest - take) * 100) / 100;
-      if (d.paid >= (Number(d.amount) || 0) - 0.005) { d.status = 'paid'; d.paidAt = t; }
+      if (d.paid >= (Number(d.amount) || 0) + (Number(d.fine) || 0) - 0.005) { d.status = 'paid'; d.paidAt = t; }
     });
     if (!unpaidOf(next).length) next.active = false;
     next.updatedAt = new Date().toISOString();
@@ -179,5 +230,5 @@ const Company = (() => {
     return { left: Math.round(left * 100) / 100, late, next };
   };
 
-  return { state, load, newCode, addCustomer, addPlan, checkPlan, buildDues, plansOf, customer, plan, unpaidOf, paidOf, paidTotal, leftTotal, lateInfo, pay, nextDue, totals, customerSummary };
+  return { state, load, newCode, addCustomer, addPlan, checkPlan, addFine, finesNeeded, dueLeft, buildDues, plansOf, customer, plan, unpaidOf, paidOf, paidTotal, leftTotal, lateInfo, pay, nextDue, totals, customerSummary };
 })();

@@ -385,6 +385,7 @@ const V = (() => {
   const companyPlanCard = (p) => {
     const left = Company.leftTotal(p);
     const li = Company.lateInfo(p);
+    const fines = Company.finesNeeded(p);
     const nd = Company.nextDue(p);
     const paid = Company.paidTotal(p);
     const pct = p.total ? Math.min(100, Math.round((paid / p.total) * 100)) : 0;
@@ -394,7 +395,12 @@ const V = (() => {
         <span class="row-sub">${paid ? 'دفع ' + U.moneyNum(paid) : 'لسه مدفعش'} · فاضل ${U.moneyNum(left)}${nd ? ' · الجاي ' + U.fmtShort(nd) : ''}</span>
       </div>
       <div class="progress" style="margin-top:10px"><i style="width:${pct}%"></i></div>
-      ${li.count ? `<p class="tiny" style="color:#b3453c;margin-top:8px">متأخر ${li.count}${li.penalty ? ' · غرامة ' + U.money(li.penalty) : ''}${p.graceDays ? ' · سماح ' + p.graceDays + ' يوم' : ''}</p>` : ''}
+      ${li.count ? `<p class="tiny" style="color:#b3453c;margin-top:8px">متأخر ${li.count}${li.penalty ? ' · غرامة متسجلة ' + U.money(li.penalty) : ''}${li.suggested ? ' · غرامة لسه ماتضافتش ' + U.money(li.suggested) : ''}${p.graceDays ? ' · سماح ' + p.graceDays + ' يوم' : ''}</p>` : ''}
+      ${li.inGrace ? `<p class="tiny" style="color:#8a5f1e;margin-top:6px">${icon.clock || ''} ${li.inGrace === 1 ? 'قسط واحد داخل أيام السماح' : li.inGrace + ' أقساط داخل أيام السماح'} · مش متأخر لسه ومش عليه غرامة</p>` : ''}
+      ${fines.length ? `<div class="rows" style="margin-top:10px">${fines.map((f) => `<div class="row">
+        <span class="row-body"><span class="row-title">قسط ${U.fmtShort(f.due)} · غرامة ${U.money(f.amount)}</span><span class="row-sub">ماتضافتش، لازم تضيفها بنفسك</span></span>
+        <button class="btn btn-sm" type="button" data-act="companyFine" data-id="${U.esc(p.id)}" data-due="${U.esc(f.dueId)}">ضيف الغرامة</button>
+      </div>`).join('')}</div>` : ''}
       <div class="actiongrid" style="margin-top:10px">
         <button class="btn btn-sm btn-primary" type="button" data-act="companyPay" data-id="${U.esc(p.id)}">${icon.check} سجّل دفعة</button>
       </div>

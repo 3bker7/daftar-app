@@ -1066,8 +1066,35 @@ async function stockImport(kind) {
   input.click();
 }
 
+/* بصمة الملف: نفس الملف لو اتحاول يستورده تاني بيترفض، لأن استيراده مرتين
+   بيضاعف الحركة. البصمة من محتوى الملف نفسه، مش من اسمه. */
+function fileStamp(data) {
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data || []);
+  let a = 2166136261;
+  let b = 5381;
+  for (let i = 0; i < bytes.length; i++) {
+    a = Math.imul(a ^ bytes[i], 16777619) >>> 0;
+    b = ((b * 33) + bytes[i]) >>> 0;
+  }
+  return ('0000000' + a.toString(16)).slice(-8) + ('0000000' + b.toString(16)).slice(-8) + '-' + bytes.length;
+}
+
 async function runStockImport(data) {
   let res;
+  const stamp = fileStamp(data);
+  try {
+    const seen = await DB.get('imports', stamp);
+    if (seen) {
+      openSheet('استيراد ' + (Stock.KIND_LABEL[stockSheetKind] || ''), `<div class="section">
+        <div class="card" style="padding:16px">
+          <h2 style="font-size:16px;font-weight:600;color:#a4341f">الملف ده اتستورد قبل كده</h2>
+          <p class="tiny" style="margin-top:6px">اتستورد في ${U.esc(U.fmtDate(String(seen.at || '').slice(0, 10)))} · ${U.moneyNum(seen.rows || 0)} صف · ${U.esc(Stock.KIND_LABEL[seen.kind] || '')}</p>
+          <p class="hint" style="margin-top:8px">عشان المخزن مايتضاعفش، مش هستورده تاني. لو عدّلت الملف، احفظه تاني واستورده — النسخة المعدّلة بتبقى ملف تاني.</p>
+        </div>
+      </div>`, 'المخزن');
+      return;
+    }
+  } catch (e) { /* لو المخزن مش متاح، نكمل عادي */ }
   try {
     const book = Xlsx.readBook(data);
     const picked = Stock.pickSheet(stockSheetKind, book);
@@ -1076,6 +1103,11 @@ async function runStockImport(data) {
     else if (picked.sheet) res.sheet = picked.sheet;
   } catch (e) {
     res = { ok: false, fatal: 'مش قادر أقرا الملف. اتأكد إنه من القوالب اللي نزّلتها من التطبيق.', errors: [] };
+  }
+  if (res.ok) {
+    try {
+      await DB.put('imports', { id: stamp, at: new Date().toISOString(), kind: stockSheetKind, rows: res.applied || 0 });
+    } catch (e) { /* the import itself already succeeded */ }
   }
   await load();
   render();
@@ -1850,6 +1882,25 @@ document.addEventListener('click', async (ev) => {
       if (c) openSheet('قسط جديد لـ' + c.name, V.companyPlanForm(c), 'شركة');
       break;
     }
+    case 'companyFine': {
+      const dueId = t.dataset.due || '';
+      try {
+        const res = await Company.addFine(id, dueId);
+        await load();
+        render();
+        const c = Company.customer((Company.plan(id) || {}).customerId);
+        if (c) openSheet(c.name, V.customerSheet(S, c), 'شركة');
+        toast('اتضافت غرامة ' + U.money(res.amount) + ' على قسط ' + U.fmtShort(res.due.due) + ' بتاريخ ' + U.fmtShort(res.due.fineAt));
+      } catch (e) {
+        const why = e && e.message;
+        if (why === 'has') toast('القسط ده عليه غرامة متسجلة خلاص');
+        else if (why === 'pct') toast('مفيش نسبة غرامة متحددة في القسط، حددها الأول');
+        else if (why === 'notlate') toast('القسط لسه ماجاش معاده');
+        else if (why === 'paid') toast('القسط ده مدفوع، مفيش غرامة عليه');
+        else toast('مقدرتش أضيف الغرامة، ومفيش حاجة اتغيرت');
+      }
+      break;
+    }
     case 'companyPay': {
       const cp = Company.plan(id);
       if (cp) openSheet('دفعة من العميل', V.companyPayForm(cp), 'شركة');
@@ -2001,6 +2052,9 @@ window.addEventListener('scroll', () => {
 window.closeSheet = closeSheet;
 window.daftarImport = (text) => { doImportText(text); };
 window.daftarSheet = (b64) => { runStockImport(b64); };
+/* hooks for the test page: pick which template the import is for, then hand it bytes */
+window.daftarImport = (data) => runStockImport(data);
+window.daftarImportKind = (k) => { stockSheetKind = Stock.KIND_LABEL[k] ? k : 'count'; };
 window.daftarScan = (b64) => {
   Scan.decode(b64).then((text) => handleScanned(text)).catch(() => { toast('مش قادر أقرا الباركود، قرّبه وجرّب تاني'); });
 };
