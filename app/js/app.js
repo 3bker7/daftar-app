@@ -1052,16 +1052,45 @@ async function saveStockItem(form) {
   const fd = new FormData(form);
   const name = (fd.get('name') || '').toString().trim();
   if (!name) { toast('اكتب اسم الصنف'); return; }
-  const num = (k) => Number((fd.get(k) || '').toString().replace(',', '.').trim()) || 0;
+  /* السالب مرفوض. والصفر في التكلفة أو السعر على صنف موجود مرفوض كمان:
+     لو اتخزن صفر، الصنف يبقى ببلاش والربح عليه يطلع مالوش معنى */
+  const rawNum = (k) => {
+    const t = U.digits((fd.get(k) || '').toString()).replace(',', '.').trim();
+    return t === '' ? null : Number(t);
+  };
+  const costRaw = rawNum('cost');
+  const priceRaw = rawNum('price');
+  const minRaw = rawNum('minQty');
+  const qtyRaw = rawNum('qty');
+  const bad = (v) => v != null && (!isFinite(v) || v < 0);
+  if (bad(costRaw) || bad(priceRaw) || bad(minRaw) || bad(qtyRaw)) {
+    toast('التكلفة والسعر والكمية مابياخدوش رقم بالسالب');
+    return;
+  }
+  /* الخانة الفاضية مش صفر، دي ناقصة: بتترفض باسمها */
+  const missing = [];
+  if (costRaw == null) missing.push('التكلفة');
+  if (priceRaw == null) missing.push('السعر');
+  if (missing.length) {
+    toast('اكتب ' + missing.join(' و') + '. الخانة الفاضية مش صفر');
+    return;
+  }
   const id = (form.dataset.id || '').toString();
+  /* صفر في التكلفة أو السعر معناه صنف ببلاش وقيمة صفر في المخزن وربح مالوش معنى.
+     مسموح بس لو قالها بنفسه: الضغطة التانية على الحفظ بتأكدها */
+  if ((costRaw === 0 || priceRaw === 0) && form.dataset.zeroOk !== '1') {
+    form.dataset.zeroOk = '1';
+    toast('التكلفة أو السعر صفر: قيمة الصنف في المخزن هتتحسب صفر والربح عليه مش هيتحسب. اضغط حفظ تاني لو ده صح (هدية أو عينة)');
+    return;
+  }
   const fields = {
     name,
     code: (fd.get('code') || '').toString().trim(),
     barcode: (fd.get('barcode') || '').toString().trim(),
     unit: (fd.get('unit') || '').toString().trim(),
-    minQty: num('minQty'),
-    cost: num('cost'),
-    price: num('price'),
+    minQty: Math.max(0, minRaw || 0),
+    cost: Math.max(0, costRaw || 0),
+    price: Math.max(0, priceRaw || 0),
     reason: fd.get('reason'),
     note: fd.get('note')
   };
@@ -1071,13 +1100,15 @@ async function saveStockItem(form) {
       if (!it) { toast('مش لاقي الصنف'); return; }
       const next = Object.assign({}, it, fields, { updatedAt: new Date().toISOString() });
       if (!(await Stock.saveItem(next))) throw new Error('save');
+      delete form.dataset.zeroOk;
       closeSheet();
       await load();
       render();
       toast('اتحفظ التعديل');
       return;
     }
-    const it = await Stock.addItem(Object.assign({}, fields, { qty: num('qty') }));
+    const it = await Stock.addItem(Object.assign({}, fields, { qty: Math.max(0, qtyRaw || 0) }));
+    delete form.dataset.zeroOk;
     closeSheet();
     await load();
     render();
@@ -1095,6 +1126,18 @@ async function saveStockMove(form) {
   const kind = (fd.get('kind') || 'in').toString();
   const qty = num('qty');
   if (!qty && kind !== 'count') { toast('اكتب الكمية'); return; }
+  if (kind === 'out') {
+    const pRaw = U.digits((fd.get('unitPrice') || '').toString()).replace(',', '.').trim();
+    if (pRaw === '') { toast('اكتب سعر البيع. الخانة الفاضية مش صفر'); return; }
+    const pNum = Number(pRaw);
+    if (!isFinite(pNum) || pNum < 0) { toast('سعر البيع مابياخدش رقم بالسالب'); return; }
+    /* بيع بسعر صفر بيتسجل بصفر في الفاتورة، فلازم يقولها بنفسه */
+    if (pNum === 0 && form.dataset.zeroOk !== '1') {
+      form.dataset.zeroOk = '1';
+      toast('بتسجل بيع بسعر صفر، والفاتورة هتتسجل بصفر. اضغط تاني لو ده صح (هدية أو عينة)');
+      return;
+    }
+  }
   try {
     const res = await Stock.move(it.id, {
       kind,
@@ -1108,6 +1151,7 @@ async function saveStockMove(form) {
       date: (fd.get('date') || '').toString() || U.todayISO(),
       note: fd.get('note')
     });
+    delete form.dataset.zeroOk;
     closeSheet();
     await load();
     render();
@@ -1436,7 +1480,8 @@ async function doImportText(text) {
         /* a fresh id every time: an old backup can never overwrite a photo already on the phone */
         const nid = U.uid();
         /* صورة النسخة اللي مكتوبتش: السجل بيتسجل من غيرها، والنتيجة بتقول كام واحدة ضاعت */
-        try { await Photos.fromBase64(nid, b64); madePhotos.push(nid); photos.push(nid); }
+        const mime = (/^data:([^;,]+)/.exec(String((ph && ph.dataUrl) || '')) || [])[1] || '';
+        try { await Photos.fromBase64(nid, b64, mime); madePhotos.push(nid); photos.push(nid); }
         catch (err) { lostPhotos++; }
       }
       const docs = [];
@@ -1505,13 +1550,19 @@ async function doImportText(text) {
 /* ---------- photo viewer ---------- */
 function viewPhoto(pid) {
   const idq = U.esc(pid);
+  /* العنوان بيقول الصورة دي إيه بالظبط، مش «الفاتورة» لكل حاجة */
+  const owner = (S.entries || []).find((e) => (e.photos || []).indexOf(pid) >= 0);
+  const head = !owner ? 'صورة'
+    : owner.type === 'income' ? 'إيصال دخل'
+      : owner.planId ? 'إيصال دفعة'
+        : 'الفاتورة';
   /* shown in a browser tab too, so a tap answers in words instead of doing nothing */
   const tools = `<div class="actiongrid" style="margin-top:14px">
         <button class="btn btn-sm" type="button" data-act="savePhoto" data-id="${idq}">${V.icon.down} نزّلها على الموبايل</button>
         <button class="btn btn-sm" type="button" data-act="printPhoto" data-id="${idq}">${V.icon.copy} اطبع</button>
         <button class="btn btn-sm" type="button" data-act="sharePhoto" data-id="${idq}">${V.icon.share} شارك</button>
       </div>`;
-  openSheet('الفاتورة', `<div class="viewer"><img data-photo="${idq}" alt=""></div>${tools}`);
+  openSheet(head, `<div class="viewer"><img data-photo="${idq}" alt=""></div>${tools}`);
 }
 
 /* ---------- files that arrive from the picker or the share sheet ---------- */
@@ -1928,13 +1979,20 @@ const clickAction = async (ev) => {
     case 'setStorage': await setStorageMode(t.dataset.mode); break;
     case 'savePhoto': if (!hasNative('savePhoto')) { needApp(); break; } { const ok = Native.savePhoto(id); toast(ok ? 'اتحفظت في معرض الصور (Pictures/Ingobia)' : NEED_APP); } break;
     case 'printPhoto': if (!hasNative('printPhoto')) { needApp(); break; } try { Native.printPhoto(id); } catch (e) { needApp(); } break;
-    case 'sharePhoto': if (!hasNative('shareProof')) { needApp(); break; } { const b = await Photos.toBase64(id); try { Native.shareProof(b, ''); } catch (e) { needApp(); } } break;
+    case 'sharePhoto': {
+      /* الصورة اللي مش موجودة بتتقال باسمها، مش «دي بتحتاج تطبيق الموبايل» */
+      const b = await Photos.toBase64(id);
+      if (!b) { toast('الصورة دي مش موجودة على الموبايل، فمفيش حاجة تتبعت'); break; }
+      if (!hasNative('shareProof')) { needApp(); break; }
+      try { Native.shareProof(b, ''); } catch (e) { toast('مقدرتش أفتح المشاركة، جرّب تاني'); }
+      break;
+    }
     case 'dailyToggle': if (!hasNative('scheduleReminders')) { needApp(); break; } S.daily.on = !(S.daily.on !== false); await DB.put('meta', { k: 'daily', v: S.daily }); await load(); render(); toast(S.daily.on ? 'التذكير اليومي اشتغل' : 'التذكير اليومي اتقفل'); break;
     case 'fixNotif': if (!hasNative('openNotificationSettings')) { needApp(); break; } try { Native.openNotificationSettings(); } catch (e) { needApp(); } break;
     case 'fixExact': if (!hasNative('openExactAlarmSettings')) { needApp(); break; } try { Native.openExactAlarmSettings(); } catch (e) { needApp(); } break;
     case 'openAccount': {
       await Sharing.load();
-      const ok = Sharing.copyText(Sharing.store.id);
+      const ok = await Sharing.copyText(Sharing.store.id);
       openSheet('حسابك', Sharing.accountSheet(S));
       toast(ok ? 'اتنسخ الـID' : 'الـID قدامك، انسخه بإيدك');
       break;
@@ -2110,7 +2168,7 @@ const clickAction = async (ev) => {
     case 'copyBarcode': {
       const it = Stock.item(id);
       if (!it || !it.barcode) break;
-      if (Sharing.copyText(it.barcode)) toast('اتنسخ: ' + it.barcode);
+      if (await Sharing.copyText(it.barcode)) toast('اتنسخ: ' + it.barcode);
       else toast(it.barcode);
       break;
     }
@@ -2123,7 +2181,7 @@ const clickAction = async (ev) => {
     case 'copyCustomerCode': {
       const c = Company.customer(id);
       if (!c) break;
-      if (Sharing.copyText(c.code)) toast('اتنسخ الكود: ' + c.code);
+      if (await Sharing.copyText(c.code)) toast('اتنسخ الكود: ' + c.code);
       else toast(c.code);
       break;
     }
@@ -2282,11 +2340,14 @@ document.addEventListener('focusout', (ev) => {
   }
 });
 
+let qTimer = null;
 document.addEventListener('input', (ev) => {
   if (ev.target.id === 'cy-amount' && ev.target.form) ev.target.form.dataset.amtTouched = '1';
   if (ev.target.id === 'q') {
     S.q = ev.target.value;
-    render({ focusSearch: true });
+    /* البحث مابقاش بيعيد رسم الأرشيف مع كل حرف: 150 مللي ثانية بس */
+    if (qTimer) clearTimeout(qTimer);
+    qTimer = setTimeout(() => { render({ focusSearch: true }); }, 150);
   }
 });
 

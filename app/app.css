@@ -429,8 +429,10 @@ textarea.input { min-height: 74px; resize: vertical; }
   background-repeat: no-repeat;
   background-position: left 14px center;
   background-size: 18px;
-  padding-inline-end: 14px;
-  padding-inline-start: 38px;
+  /* السهم على الشمال، وده آخر السطر في العربي: المساحة بتتحجز ناحية السهم
+     والنص الطويل مابيعديش تحته */
+  padding-inline-end: 38px;
+  padding-inline-start: 14px;
 }
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 

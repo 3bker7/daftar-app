@@ -18,9 +18,15 @@ const U = (() => {
     .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
     .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
 
+  /* التاريخ لازم يكون بصيغة 2026-12-09. أي حاجة تانية بترجع تاريخ النهاردة،
+     لأن Intl بترمي على تاريخ غلط والشاشة تفضل فاضية */
   const parseISO = (iso) => {
-    const [y, m, d] = String(iso).split('-').map(Number);
-    return new Date(y, (m || 1) - 1, d || 1, 12, 0, 0);
+    const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(iso == null ? '' : iso).trim());
+    if (!m) {
+      const now = new Date();
+      return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0);
+    }
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0);
   };
   const toISO = (dt) => {
     const y = dt.getFullYear();
@@ -376,17 +382,26 @@ const Photos = (() => {
     return r.blob();
   };
 
+  /* رابط واحد لكل صورة: لو صورتين طلبوا نفس الرقم في نفس اللحظة، واحد بس
+     بيتخزن والتاني بيترجع رابطه، وإلا كل فتح كان بيسيب رابط شغال في الذاكرة */
+  const loading = new Map();
   const hydrate = () => {
     document.querySelectorAll('[data-photo]').forEach((el) => {
       const id = el.getAttribute('data-photo');
       if (!id) return;
       if (cache.has(id)) { el.src = cache.get(id); return; }
-      DB.get('photos', id).then((rec) => {
-        if (!rec) return;
-        const u = URL.createObjectURL(rec.blob);
-        cache.set(id, u);
-        el.src = u;
-      });
+      if (!loading.has(id)) {
+        const p = DB.get('photos', id).then((rec) => {
+          loading.delete(id);
+          if (!rec) return '';
+          const u = URL.createObjectURL(rec.blob);
+          if (cache.has(id)) { URL.revokeObjectURL(u); return cache.get(id); }
+          cache.set(id, u);
+          return u;
+        }, () => { loading.delete(id); return ''; });
+        loading.set(id, p);
+      }
+      loading.get(id).then((u) => { if (u && el.isConnected !== false) el.src = u; });
     });
   };
 
@@ -398,10 +413,12 @@ const Photos = (() => {
       const dataUrl = await toDataURL(rec.blob);
       return String(dataUrl).split(',')[1] || '';
     },
-    async fromBase64(id, b64) {
+    /* نوع الصورة الحقيقي بيتحفظ زي ما هو: قبل كده كل صورة مسترجعة كانت
+       بتتسجل jpeg حتى لو png، والملف المشارك يطلع بنوع غلط */
+    async fromBase64(id, b64, mime) {
       const nb = bridge();
       if (nb) return saveNative(id, b64);
-      const blob = await fromDataURL('data:image/jpeg;base64,' + b64);
+      const blob = await fromDataURL('data:' + (mime || 'image/jpeg') + ';base64,' + b64);
       if (await DB.put('photos', { id, blob, size: blob.size, type: blob.type }) === false) throw new Error('photo');
       return id;
     }
@@ -422,7 +439,13 @@ const Ics = (() => {
     const now = stamp(new Date());
     const out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Ingobia//Installments//AR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:أقساط Ingobia'];
     plans.filter((p) => p.active !== false).forEach((p) => {
-      let due = p.nextDue;
+      /* قسط من غير تاريخ جاي جاي مابيكتبش NaN في التقويم */
+      let due = /^\d{4}-\d{1,2}-\d{1,2}/.test(String(p.nextDue || '')) ? p.nextDue : '';
+      if (!due) {
+        const first = (p.dues || []).map((d) => d && d.date).filter((d) => /^\d{4}-\d{1,2}-\d{1,2}/.test(String(d || '')))[0];
+        due = first || '';
+      }
+      if (!due) return;
       for (let i = 0; i < 12; i++) {
         const alarm = Math.max(0, Number(p.reminderDays) || 0);
         out.push(

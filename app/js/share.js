@@ -58,12 +58,14 @@ const Sharing = (() => {
     loaded = false;
   };
 
-  const copyText = (text) => {
+  /* النسخ بيتقال عليه «اتنسخ» بس لما النسخ ينجح فعلاً. قبل كده كان بيرجع
+     نجاح بمجرد ما النداء اتبعت، ولو المتصفح رفض كان الكلام غلط */
+  const copyText = async (text) => {
     try {
       if (Native && typeof Native.copyText === 'function') { Native.copyText(text); return true; }
     } catch (e) { /* fall through */ }
     try {
-      if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text); return true; }
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); return true; }
     } catch (e) { /* fall through */ }
     try {
       const ta = document.createElement('textarea');
@@ -72,9 +74,9 @@ const Sharing = (() => {
       ta.style.opacity = '0';
       document.body.appendChild(ta);
       ta.select();
-      document.execCommand('copy');
+      const ok = document.execCommand('copy');
       document.body.removeChild(ta);
-      return true;
+      return !!ok;
     } catch (e) { return false; }
   };
 

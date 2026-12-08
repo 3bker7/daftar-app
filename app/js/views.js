@@ -850,6 +850,7 @@ const V = (() => {
         <div class="field" style="margin-top:0">
           <label for="si-min">ينبهك عند</label>
           <input class="input num" id="si-min" name="minQty" type="number" inputmode="decimal" step="1" min="0" placeholder="اختياري" value="${U.plainNum(v.minQty)}">
+          <span class="tiny">صفر معناها إن التطبيق مش هينبهك لما الصنف يقل</span>
         </div>
       </div>
       <div class="field-row">
@@ -947,7 +948,8 @@ const V = (() => {
       </div>
       <div class="field">
         <label for="sr-qty">الكمية</label>
-        <input class="input num" id="sr-qty" name="qty" type="number" inputmode="decimal" step="1" min="0" placeholder="0" value="${U.plainNum(left)}">
+        <input class="input num" id="sr-qty" name="qty" type="number" inputmode="decimal" step="1" min="0" placeholder="0" value="">
+        <span class="tiny">أقصى كمية تقدر ترجعها ${U.plainNum(left)}</span>
       </div>
       <div class="field">
         <label for="sr-stage">البضاعة فين دلوقتي</label>
