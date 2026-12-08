@@ -88,12 +88,12 @@ const Xlsx = (() => {
     return btoa(s);
   };
 
-  /* rows come back with their sheet row number kept: rows[0] is row 1. */
-  const read = (data) => {
+  /* every sheet in the book, by name and in workbook order. Excel puts the sheets
+     in workbook.xml and points at the file through the rels, so both are read. */
+  const readBook = (data) => {
     const f = zip();
     if (!f) throw new Error('zip');
-    const bytes = bytesOf(data);
-    const files = f.unzipSync(bytes);
+    const files = f.unzipSync(bytesOf(data));
     const names = Object.keys(files);
     const pick = (re) => names.filter((n) => re.test(n)).sort()[0];
 
@@ -107,41 +107,73 @@ const Xlsx = (() => {
       });
     }
 
-    const shName = pick(/^xl\/worksheets\/sheet\d+\.xml$/i);
-    if (!shName) throw new Error('sheet');
-    const xml = f.strFromU8(files[shName]);
-
-    const rows = [];
-    const rowBlocks = xml.match(/<row\b[\s\S]*?(?:<\/row>|\/>)/g) || [];
-    rowBlocks.forEach((rowXml, seq) => {
-      const rAttr = Number((rowXml.match(/<row\b[^>]*\br="(\d+)"/) || [])[1]);
-      const rowNo = rAttr || (seq + 1);
-      const cells = [];
-      let auto = 0;
-      const cellBlocks = rowXml.match(/<c\b[\s\S]*?(?:<\/c>|\/>)/g) || [];
-      cellBlocks.forEach((cx) => {
-        const ref = (cx.match(/<c\b[^>]*\br="([A-Z]+)\d+"/) || [])[1];
-        const at = ref ? colIndex(ref) : auto;
-        auto = at + 1;
-        const t = (cx.match(/<c\b[^>]*\bt="([^"]+)"/) || [])[1] || '';
-        let val = '';
-        if (t === 'inlineStr') {
-          const ts = cx.match(/<t\b[^>]*>[\s\S]*?<\/t>/g) || [];
-          val = ts.map((x) => unesc(x.replace(/<[^>]*>/g, ''))).join('');
-        } else if (t === 's') {
-          const v = (cx.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
-          val = shared[Number(v)] != null ? shared[Number(v)] : '';
-        } else {
-          val = unesc((cx.match(/<v>([\s\S]*?)<\/v>/) || [])[1] || '');
-        }
-        cells[at] = val;
+    const parseSheet = (xml) => {
+      const rows = [];
+      const rowBlocks = xml.match(/<row\b[\s\S]*?(?:<\/row>|\/>)/g) || [];
+      rowBlocks.forEach((rowXml, seq) => {
+        const rAttr = Number((rowXml.match(/<row\b[^>]*\br="(\d+)"/) || [])[1]);
+        const rowNo = rAttr || (seq + 1);
+        const cells = [];
+        let auto = 0;
+        const cellBlocks = rowXml.match(/<c\b[\s\S]*?(?:<\/c>|\/>)/g) || [];
+        cellBlocks.forEach((cx) => {
+          const ref = (cx.match(/<c\b[^>]*\br="([A-Z]+)\d+"/) || [])[1];
+          const at = ref ? colIndex(ref) : auto;
+          auto = at + 1;
+          const t = (cx.match(/<c\b[^>]*\bt="([^"]+)"/) || [])[1] || '';
+          let val = '';
+          if (t === 'inlineStr') {
+            const ts = cx.match(/<t\b[^>]*>[\s\S]*?<\/t>/g) || [];
+            val = ts.map((x) => unesc(x.replace(/<[^>]*>/g, ''))).join('');
+          } else if (t === 's') {
+            const v = (cx.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
+            val = shared[Number(v)] != null ? shared[Number(v)] : '';
+          } else {
+            val = unesc((cx.match(/<v>([\s\S]*?)<\/v>/) || [])[1] || '');
+          }
+          cells[at] = val;
+        });
+        for (let i = 0; i < cells.length; i++) if (cells[i] == null) cells[i] = '';
+        rows[rowNo - 1] = cells;
       });
-      for (let i = 0; i < cells.length; i++) if (cells[i] == null) cells[i] = '';
-      rows[rowNo - 1] = cells;
-    });
-    for (let i = 0; i < rows.length; i++) if (!rows[i]) rows[i] = [];
-    return rows;
+      for (let i = 0; i < rows.length; i++) if (!rows[i]) rows[i] = [];
+      return rows;
+    };
+
+    /* workbook order: name -> rId -> target file */
+    const wbName = pick(/^xl\/workbook\.xml$/i);
+    const relName = pick(/^xl\/_rels\/workbook\.xml\.rels$/i);
+    const rels = {};
+    if (relName) {
+      const rx = f.strFromU8(files[relName]);
+      (rx.match(/<Relationship\b[^>]*>/g) || []).forEach((tag) => {
+        const id = (tag.match(/\bId="([^"]+)"/) || [])[1];
+        const target = (tag.match(/\bTarget="([^"]+)"/) || [])[1];
+        if (id && target) rels[id] = 'xl/' + String(target).replace(/^\.?\//, '');
+      });
+    }
+    const out = [];
+    if (wbName) {
+      const wb = f.strFromU8(files[wbName]);
+      (wb.match(/<sheet\b[^>]*>/g) || []).forEach((tag) => {
+        const name = unesc((tag.match(/\bname="([^"]*)"/) || [])[1] || '');
+        const rid = (tag.match(/\br:id="([^"]+)"/) || [])[1];
+        const file = rels[rid];
+        if (file && files[file]) out.push({ name: name || ('ورقة ' + (out.length + 1)), rows: parseSheet(f.strFromU8(files[file])) });
+      });
+    }
+    if (!out.length) {
+      const shName = pick(/^xl\/worksheets\/sheet\d+\.xml$/i);
+      if (!shName) throw new Error('sheet');
+      out.push({ name: 'ورقة 1', rows: parseSheet(f.strFromU8(files[shName])) });
+    }
+    return out;
   };
 
-  return { write, read, bytesToBase64, base64ToBytes };
+  /* rows come back with their sheet row number kept: rows[0] is row 1. */
+  const read = (data) => {
+    const book = readBook(data);
+    return book[0].rows;
+  };
+  return { write, read, readBook, bytesToBase64, base64ToBytes };
 })();

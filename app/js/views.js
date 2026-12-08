@@ -877,6 +877,7 @@ const V = (() => {
         <div class="card" style="padding:16px">
           <h2 style="font-size:16px;font-weight:600">اتسجل ${U.moneyNum(res.applied)} صف</h2>
           <p class="tiny" style="margin-top:6px">${res.kind ? Stock.KIND_LABEL[res.kind] + ' · ' : ''}${res.created ? res.created + ' صنف جديد اتضاف' : 'كله على أصناف موجودة'}</p>
+          ${res.note ? `<p class="hint" style="margin-top:8px">${U.esc(res.note)}</p>` : ''}
         </div>
         <p class="hint" style="margin-top:12px">الحركات اتسجلت في المخزن، والكميات اتظبطت على اللي في الملف.</p>
       </div>`;
@@ -886,6 +887,7 @@ const V = (() => {
       <div class="card" style="padding:16px">
         <h2 style="font-size:16px;font-weight:600;color:#a4341f">مفيش حاجة اتسجلت</h2>
         <p class="tiny" style="margin-top:6px">${U.esc(res.fatal || 'في صفوف مش مظبوطة، صحّحها واستورد تاني.')}</p>
+        ${res.note ? `<p class="hint" style="margin-top:8px">${U.esc(res.note)}</p>` : ''}
       </div>
       ${lines.length ? `<div class="card" style="padding:6px 16px;margin-top:12px"><div class="rows">
         ${lines.map((e) => `<div class="row"><span class="row-body"><span class="row-title">سطر ${U.moneyNum(e.line)}</span><span class="row-sub">${U.esc(e.why)}</span></span></div>`).join('')}

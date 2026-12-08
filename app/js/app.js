@@ -1029,6 +1029,8 @@ async function stockExport() {
     const ok = saveStockBytes(`مخزني-${U.todayISO()}.xlsx`, bytes);
     toast(ok ? 'الملف نزل في التنزيلات (Downloads/Ingobia)' : 'مقدرتش أنزّل الملف');
   } catch (e) {
+    const m = String((e && e.message) || '');
+    if (m.indexOf('heads:') === 0) { toast(m.replace('heads: ', '')); return; }
     toast('مقدرتش أجهز ملف Excel');
   }
 }
@@ -1040,6 +1042,8 @@ async function stockTemplate(kind) {
     const ok = saveStockBytes(`قالب-${label}-${U.todayISO()}.xlsx`, bytes);
     toast(ok ? 'القالب نزل في التنزيلات (Downloads/Ingobia)' : 'مقدرتش أنزّل القالب');
   } catch (e) {
+    const m = String((e && e.message) || '');
+    if (m.indexOf('heads:') === 0) { toast(m.replace('heads: ', '')); return; }
     toast('مقدرتش أجهز القالب');
   }
 }
@@ -1065,7 +1069,11 @@ async function stockImport(kind) {
 async function runStockImport(data) {
   let res;
   try {
-    res = await Stock.importRows(stockSheetKind, Xlsx.read(data));
+    const book = Xlsx.readBook(data);
+    const picked = Stock.pickSheet(stockSheetKind, book);
+    res = await Stock.importRows(stockSheetKind, picked.rows);
+    if (picked.note) res.note = picked.note;
+    else if (picked.sheet) res.sheet = picked.sheet;
   } catch (e) {
     res = { ok: false, fatal: 'مش قادر أقرا الملف. اتأكد إنه من القوالب اللي نزّلتها من التطبيق.', errors: [] };
   }

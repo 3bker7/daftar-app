@@ -368,15 +368,27 @@ const Stock = (() => {
       const prevAvg = Number(it.avgCost) || Number(it.cost) || 0;
       next.avgCost = Math.round(((prevQty * prevAvg + qty * unitPrice) / (prevQty + qty)) * 10000) / 10000;
     }
-    if (await DB.put('stockMoves', mv) === false) throw new Error('save');
+    /* الحركة والسعر وسجل السعر بيتكتبوا مع بعض: لو أي واحدة فشلت، اللي اتكتب بيرجع.
+       مفيش سعر بيتغير من غير سطره، ومفيش سطر لسعر ما اتغيرش. */
+    const priceRow = kind === 'in' && unitPrice > 0 ? priceChange(it, 'cost', it.cost, unitPrice, 'شراء جديد') : null;
+    const undo = [];
+    if (priceRow) {
+      if (await DB.put('priceHistory', priceRow) === false) throw new Error('save');
+      undo.push(async () => { await DB.del('priceHistory', priceRow.id); state.prices = state.prices.filter((p) => p.id !== priceRow.id); });
+    }
+    if (await DB.put('stockMoves', mv) === false) {
+      for (const step of undo.slice().reverse()) await step();
+      throw new Error('save');
+    }
+    undo.push(async () => { await DB.del('stockMoves', mv.id); state.moves = state.moves.filter((m) => m.id !== mv.id); });
     if (await DB.put('items', next) === false) {
-      await DB.del('stockMoves', mv.id);
+      for (const step of undo.slice().reverse()) await step();
       throw new Error('save');
     }
     state.moves.push(mv);
     const at = state.items.findIndex((x) => x.id === itemId);
     if (at > -1) state.items[at] = next;
-    if (kind === 'in' && unitPrice > 0) await logPrice(priceChange(it, 'cost', it.cost, unitPrice, 'شراء جديد'));
+    if (priceRow) state.prices.push(priceRow);
     return { move: mv, item: next, before: it };
   };
 
@@ -626,6 +638,8 @@ const Stock = (() => {
     const heads = colsOf(kind).map((c) => c.head);
     const rows = [];
     if (kind === 'count') rows.push(['الكمية = العدد الفعلي اللي عدّيته، والمحجوز والتالف واللي مع المندوب داخلين فيه']);
+    const badHead = headsError(heads, kind);
+    if (badHead) throw new Error('heads: ' + badHead);
     rows.push(heads);
     if (kind === 'count') {
       state.items.slice().sort(byName).forEach((it) => {
@@ -645,7 +659,10 @@ const Stock = (() => {
   };
 
   const exportRows = () => {
-    const rows = [COLS.map((c) => c.head)];
+    const heads = COLS.map((c) => c.head);
+    const bad = headsError(heads, 'in');
+    if (bad) throw new Error('heads: ' + bad);
+    const rows = [heads];
     state.items.slice().sort(byName).forEach((it) => {
       rows.push(COLS.map((c) => {
         if (c.key === 'code') return it.code || '';
@@ -682,10 +699,39 @@ const Stock = (() => {
     returnType: ['نوع المرتجع']
   };
 
+  /* الأعمدة الستة الأولى والأحد عشر كلها لازم تكون موجودة وبنفس ترتيب القالب.
+     لو ناقص عمود أو مكانه غلط، بنقول اسمه بدل ما نقرا صفوف على العمى. */
+  const headsError = (heads, kind) => {
+    const want = colsOf(kind).map((c) => c.head);
+    const got = (heads || []).map(norm);
+    let lastAt = -1;
+    for (const head of want) {
+      const at = got.indexOf(norm(head));
+      if (at < 0) return 'العمود «' + head + '» ناقص من الملف';
+      if (at < lastAt) return 'العمود «' + head + '» مكانه غلط، لازم يكون بعد «' + want[want.indexOf(head) - 1] + '»';
+      lastAt = at;
+    }
+    return '';
+  };
+
   const findHead = (heads, key, head) => {
     const names = (HEAD_ALIASES[key] || []).concat([head]).map(norm);
     for (let i = 0; i < heads.length; i++) if (names.indexOf(heads[i]) > -1) return i;
     return -1;
+  };
+
+  const TEMPLATE_SHEET = { count: 'جرد', in: 'داخل للمخزن', out: 'خارج من المخزن', return: 'مرتجعات' };
+  /* لو الملف فيه الشيت اللي القالب بيعمله، بنقراه هو. لو لأ، بنقرا الأول ونقول كده بالنص. */
+  const pickSheet = (kind, book) => {
+    const sheets = Array.isArray(book) ? book : [{ name: '', rows: book || [] }];
+    const want = norm(TEMPLATE_SHEET[kind] || '');
+    const named = sheets.filter((sh) => norm(sh.name) === want)[0];
+    if (named) return { rows: named.rows || [], sheet: named.name, note: '' };
+    const first = sheets[0] || { name: '', rows: [] };
+    const note = sheets.length > 1
+      ? 'الملف فيه ' + sheets.length + ' شيت. قريت الشيت الأول «' + (first.name || 'بدون اسم') + '» بس. لو البيانات في شيت تاني، سمّي الشيت «' + (TEMPLATE_SHEET[kind] || '') + '» أو انقلها للأول.'
+      : '';
+    return { rows: first.rows || [], sheet: first.name || '', note };
   };
 
   const importRows = async (kind, sheet) => {
@@ -703,7 +749,9 @@ const Stock = (() => {
       }
     }
     if (headAt < 0) return { ok: false, fatal: 'الملف مش من قوالب المخزن: مالقيش عمود «اسم الصنف»', errors: [], applied: 0 };
-    if (map.qty < 0 && kind !== 'return') return { ok: false, fatal: 'الملف ناقص عمود «الكمية»', errors: [], applied: 0 };
+    /* الأعمدة بتتفحص قبل ما يتقرا صف واحد */
+    const headBad = headsError(rows[headAt], kind);
+    if (headBad) return { ok: false, fatal: headBad, errors: [], applied: 0 };
 
     const cell = (row, key) => (map[key] > -1 ? row[map[key]] : '');
     const errors = [];
@@ -735,6 +783,24 @@ const Stock = (() => {
         create = { name, unit, cost: cost || 0, price: price || 0, code, barcode };
       }
       if (!date) { errors.push({ line, why: 'التاريخ مش مفهوم (اكتب 2026-12-08 أو 08/12/2026)' }); continue; }
+
+      /* كود أو باركود متكرر في نفس الملف: بنرفض الصف ونقول السطرين */
+      const idKeys = [];
+      if (code) idKeys.push('code:' + norm(code));
+      if (barcode) idKeys.push('barcode:' + norm(barcode));
+      const dupKey = idKeys.filter((k) => seen[k])[0];
+      if (dupKey) {
+        errors.push({ line, why: (dupKey.indexOf('barcode') === 0 ? 'الباركود' : 'الكود') + ' متكرر، هو نفسه في سطر ' + seen[dupKey] });
+        continue;
+      }
+      /* كود بيشاور على صنف، وباركود بيشاور على صنف تاني */
+      const byB = barcode ? findByBarcode(barcode) : null;
+      const byC = code ? findByCode(code) : null;
+      if (byB && byC && byB.id !== byC.id) {
+        errors.push({ line, why: 'الكود والباركود بتوع صنفين مختلفين في المخزن (' + byC.name + ' و' + byB.name + ')' });
+        continue;
+      }
+      idKeys.forEach((k) => { seen[k] = line; });
 
       const key = found ? found.id : 'new:' + norm(name);
       if (seen[key] && (kind === 'count' || kind === 'in')) {
@@ -846,6 +912,6 @@ const Stock = (() => {
     physicalOf, stockValue, retailValue, damagedValue, lowList, monthSales, totals,
     allocationsOf, platformAvailable, centralAvailable, listingsOf,
     COLS, EXTRA, UNITS, KIND_LABEL, BUCKETS, BUCKET_LABEL, RETURN_STAGE, RETURN_FLOW, OUTCOME_LABEL,
-    colsOf, templateRows, exportRows, importRows, parseDate, numOf, norm
+    colsOf, templateRows, exportRows, importRows, headsError, pickSheet, TEMPLATE_SHEET, parseDate, numOf, norm
   };
 })();
