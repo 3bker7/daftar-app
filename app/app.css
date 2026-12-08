@@ -1,3 +1,5 @@
+/* an element with hidden must never be shown by a display rule below */
+[hidden] { display: none !important; }
 @font-face {
   font-family: "Plex Arabic";
   src: url("./assets/ar-400.woff2") format("woff2");
@@ -612,8 +614,10 @@ textarea.input { min-height: 74px; resize: vertical; }
 }
 .details-body { display: flex; flex-direction: column; gap: 14px; }
 .proofpick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.newentry { padding-bottom: 96px; }
+.quickwallets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .savebar {
-  position: sticky; bottom: 0; padding: 12px 0 6px; margin-top: 4px;
+  position: sticky; bottom: 0; padding: 12px 0 10px; margin-top: 4px;
   background: linear-gradient(to top, var(--card) 70%, rgba(255,255,255,0));
 }
 .btn-save { width: 100%; min-height: 58px; font-size: 18px; font-weight: 700; border-radius: 16px; }

@@ -239,8 +239,9 @@ function entryFormHTML(pre, entry) {
     return hit ? hit.id : 'folder:' + f.id;
   };
   const currentCat = catOf(entry ? entry.folderId : null);
-  const extraFolders = S.folders.filter((f) => !Categories.LIST.some((c) => Categories.norm(c.name) === Categories.norm(f.name)));
-  const cats = Categories.forKind('expense');
+  /* his own folders show up as categories, but only in the grid that fits them */
+  const extraFolders = type !== 'expense' ? [] : S.folders.filter((f) => !Categories.LIST.some((c) => Categories.norm(c.name) === Categories.norm(f.name)));
+  const cats = type === 'transfer' ? [] : Categories.forKind(type);
   const catTile = (id, name, icon) => `<button class="cattile${currentCat === id ? ' on' : ''}" type="button" data-act="pickCat" data-id="${U.esc(id)}">
       <span class="cat-ico">${V.catIcon(icon)}</span>
       <span class="cat-name">${U.esc(name)}</span>
@@ -266,23 +267,24 @@ function entryFormHTML(pre, entry) {
     ${type === 'transfer' ? `<div class="field-row" style="margin-top:12px">
       <div class="field" style="margin-top:0">
         <label for="f-from">منين؟</label>
-        <input class="input" id="f-from" name="from" list="folderList" placeholder="المحفظة اللي منها" value="${U.esc(fromName)}">
+        <input class="input" id="f-from" name="from" list="walletList" placeholder="المحفظة اللي منها" value="${U.esc(fromName)}">
       </div>
       <div class="field" style="margin-top:0">
         <label for="f-to">لفين؟</label>
-        <input class="input" id="f-to" name="to" list="folderList" placeholder="المحفظة اللي ليها" value="${U.esc(toName)}">
+        <input class="input" id="f-to" name="to" list="walletList" placeholder="المحفظة اللي ليها" value="${U.esc(toName)}">
       </div>
     </div>
-    <p class="hint" style="margin-top:-2px">لازم يكونوا مختلفين. التحويل مش مصروف ومش دخل، بيظهر في السجل بس.</p>` : ''}
+    <div class="quickwallets">${S.folders.slice(0, 6).map((f) => `<button class="chip" type="button" data-act="walletPick" data-id="${U.esc(f.name)}">${U.esc(f.name)}</button>`).join('')}</div>
+    <p class="hint" style="margin-top:2px">لازم يكونوا مختلفين. التحويل مش مصروف ومش دخل، بيظهر في السجل بس.</p>` : ''}
 
-    <div class="field">
-      <label>الفئة</label>
+    ${type === 'transfer' ? '' : `<div class="field">
+      <label>${type === 'income' ? 'مصدر الدخل' : 'الفئة'}</label>
       <div class="catgrid">
         ${cats.map((c) => catTile(c.id, c.name, c.icon)).join('')}
         ${extraFolders.map((f) => catTile('folder:' + f.id, f.name, 'folder')).join('')}
-        ${catTile('', 'بدون فئة', 'dots')}
+        ${type === 'income' ? '' : catTile('', 'بدون فئة', 'dots')}
       </div>
-    </div>
+    </div>`}
 
     <div class="field">
       <label for="f-date">التاريخ</label>
@@ -323,6 +325,7 @@ function entryFormHTML(pre, entry) {
     </div>
 
     <datalist id="folderList">${folderOptions(null)}</datalist>
+    <datalist id="walletList">${S.folders.map((f) => `<option value="${U.esc(f.name)}"></option>`).join('')}</datalist>
     <input type="hidden" name="type" value="${U.esc(type)}">
     <input type="hidden" name="category" value="${U.esc(currentCat)}">
 
@@ -599,6 +602,7 @@ function planFormHTML(p) {
       <label for="p-folder">الفولدر</label>
       <input class="input" id="p-folder" name="folder" list="folderList" placeholder="اختياري" value="${U.esc(folderName)}">
       <datalist id="folderList">${folderOptions(null)}</datalist>
+    <datalist id="walletList">${S.folders.map((f) => `<option value="${U.esc(f.name)}"></option>`).join('')}</datalist>
     </div>
     <div class="field-row">
       <div class="field" style="margin-top:0">
@@ -996,6 +1000,13 @@ document.addEventListener('click', async (ev) => {
     case 'proofMenu': {
       const pick = document.getElementById('proofPick');
       if (pick) pick.hidden = !pick.hidden;
+      break;
+    }
+    case 'walletPick': {
+      const from = document.getElementById('f-from');
+      const to = document.getElementById('f-to');
+      if (!from || !to) break;
+      if (!from.value) from.value = id; else to.value = id;
       break;
     }
     case 'dateQuick': { const d = $('#f-date'); if (d) d.value = U.addDays(U.todayISO(), Number(id)); break; }

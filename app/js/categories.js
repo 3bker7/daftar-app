@@ -39,6 +39,7 @@ const Categories = (() => {
   /* icon is a name for the redesign's icon set, not a picture. */
   const LIST = [
     { id: 'food', name: 'أكل', icon: 'food', kind: 'expense', match: ['أكل', 'طعام', 'مطعم', 'فطار', 'غدا', 'عشا'] },
+    { id: 'bills', name: 'فواتير', icon: 'card', kind: 'expense', match: ['فواتير', 'فاتورة'] },
     { id: 'groceries', name: 'بقالة', icon: 'cart', kind: 'expense', match: ['بقالة', 'سوبر ماركت', 'خضار', 'فاكهة'] },
     { id: 'coffee', name: 'قهوة', icon: 'cup', kind: 'expense', match: ['قهوة', 'كافيه', 'كوفي'] },
     { id: 'drinks', name: 'مشروبات', icon: 'bottle', kind: 'expense', match: ['مشروبات', 'عصير'] },
@@ -69,10 +70,15 @@ const Categories = (() => {
     { id: 'cigarettes', name: 'سجاير', icon: 'cigarette', kind: 'expense', match: ['سجاير', 'دخان'] },
     { id: 'other', name: 'حاجة تانية', icon: 'dots', kind: 'expense', match: [] },
 
-    { id: 'salary', name: 'المرتب', icon: 'wallet', kind: 'income', match: ['مرتب', 'راتب'] },
-    { id: 'freelance', name: 'شغل حر', icon: 'laptop', kind: 'income', match: ['شغل حر', 'فريلانس'] },
-    { id: 'sold', name: 'بعت حاجة', icon: 'tag', kind: 'income', match: ['بيع', 'بعت'] },
-    { id: 'bonus', name: 'مكافأة', icon: 'star', kind: 'income', match: ['مكافأة', 'مكافاه', 'بونس'] },
+    /* where money comes in from — never transport, never groceries */
+    { id: 'salary', name: 'الراتب', icon: 'wallet', kind: 'income', match: ['مرتب', 'راتب'] },
+    { id: 'parttime', name: 'دوام جزئي', icon: 'laptop', kind: 'income', match: ['دوام', 'شغل حر', 'فريلانس', 'بارت'] },
+    { id: 'invest', name: 'استثمارات', icon: 'monitor', kind: 'income', match: ['استثمار', 'أرباح', 'اسهم'] },
+    { id: 'bonus', name: 'مكافآت', icon: 'star', kind: 'income', match: ['مكافأة', 'مكافاه', 'بونس'] },
+    { id: 'income_gift', name: 'هدايا', icon: 'gift', kind: 'income', match: [] },
+    { id: 'sold', name: 'بيع حاجة', icon: 'tag', kind: 'income', match: ['بيع', 'بعت'] },
+    { id: 'debt_back', name: 'دين رجعلي', icon: 'swap', kind: 'income', match: ['دين', 'سلفة رجعت'] },
+    { id: 'income_other', name: 'أخرى', icon: 'dots', kind: 'income', match: [] },
 
     { id: 'transfer', name: 'تحويل بين حساباتك', icon: 'swap', kind: 'transfer', match: ['تحويل', 'حوالة'] }
   ];
