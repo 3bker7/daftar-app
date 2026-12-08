@@ -38,8 +38,9 @@ async function load() {
   await Company.load();
   await Stock.load();
   await Profile.load();
-  S.purposeDraft = Profile.state.chosen.slice();
   S.onboard = Profile.state.firstRun || !Profile.any();
+  /* first run starts from a suggestion he can change with one tap */
+  S.purposeDraft = Profile.state.chosen.length ? Profile.state.chosen.slice() : (S.onboard ? Profile.SUGGESTED.slice() : []);
   try {
     const est = await Promise.race([
       navigator.storage.estimate(),
@@ -1822,6 +1823,9 @@ const clickAction = async (ev) => {
       toast('تمام، الأقسام جاهزة');
       break;
     }
+    case 'previewSections':
+      openSheet('الأقسام قبل ما تبدأ', V.sectionPreview(S.purposeDraft || []), 'الإعدادات');
+      break;
     case 'openPurposes':
       S.purposeDraft = Profile.state.chosen.slice();
       S.onboardFrom = S.tab;

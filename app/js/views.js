@@ -39,6 +39,8 @@ const V = (() => {
     tag: '<path d="M12.5 3.5H20V11l-8.5 8.5L3.5 11.5 12.5 3.5Z"/><circle cx="16.5" cy="7" r="1.2"/>',
     star: '<path d="m12 4 2.4 5 5.6.7-4 3.9 1 5.4L12 16.4 6.9 19l1-5.4-4-3.9 5.6-.7L12 4Z"/>',
     swap: '<path d="M4 8h13l-3-3M20 16H7l3 3"/>',
+    cal: '<rect x="4" y="5.5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3.5v4M15 3.5v4"/>',
+    receipt: '<path d="M6 3.5h9.5a2 2 0 0 1 2 2V21l-3-1.6-2.6 1.6L9 19.4 6 21V3.5Z"/><path d="M9 8.5h5M9 12h5"/>',
     folder: '<path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2.5h8a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19.5H5A1.5 1.5 0 0 1 3.5 18V7.5Z"/>'
   };
   const catIcon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${catShapes[name] || catShapes.dots}</svg>`;
@@ -161,6 +163,27 @@ const V = (() => {
     if (p.notif === false) h += `<div class="notice notice-warn">${icon.alert}<div><b>التنبيهات مقفولة.</b> مش هتوصلك تذكيرات الأقساط ولا الراتب.<div style="margin-top:8px"><button class="btn btn-sm btn-primary" type="button" data-act="fixNotif">افتح إعدادات التنبيهات</button></div></div></div>`;
     if (p.exact === false) h += `<div class="notice notice-warn">${icon.alert}<div><b>المنبّه الدقيق مقفول.</b> التذكير ممكن يتأخر كام دقيقة.<div style="margin-top:8px"><button class="btn btn-sm" type="button" data-act="fixExact">اسمح بالمنبّه الدقيق</button></div></div></div>`;
     return h;
+  };
+
+  /* what each section is called and does, in one line, for the preview */
+  const SECTIONS = {
+    home: { name: 'الرئيسية', note: 'ملخص الشهر، الراتب، وأقرب قسط.' },
+    archive: { name: 'الأرشيف', note: 'كل دفعة بصورة إثباتها، وتقدر تدوّر فيها.' },
+    friends: { name: 'أصدقائي', note: 'فلوس حد تاني، للعرض بس من غير ما تدخل في حسابك.' },
+    plans: { name: 'الأقساط', note: 'مواعيد الأقساط، فاضل كام، والغرامة لو اتأخرت.' },
+    company: { name: 'أقساط الشركة', note: 'أقساط العملاء اللي عليهم فلوس للشركة.' },
+    store: { name: 'المخزن', note: 'اللي دخل واللي خرج، والجرد، وقوالب Excel.' },
+    settings: { name: 'الإعدادات', note: 'النسخة الاحتياطية، الخط، والتنبيهات.' }
+  };
+
+  const sectionPreview = (list) => {
+    const ids = Profile.tabsFor(list);
+    return `<p class="hint">دي الأقسام اللي هتظهر بالاختيار ده. تقدر تغيّرها في أي وقت من الإعدادات.</p>
+      ${ids.map((id) => `<div class="card" style="padding:12px 15px;margin-bottom:8px">
+        <div style="font-weight:600;font-size:15px">${esc((SECTIONS[id] || {}).name || id)}</div>
+        <div class="tiny" style="margin-top:4px">${esc((SECTIONS[id] || {}).note || '')}</div>
+      </div>`).join('')}
+      <p class="hint">${ids.length} أقسام، ومفيش حاجة بتتمسح لو قفلت قسم بعدين.</p>`;
   };
 
   /* the one thing that protects him when the phone is gone */
@@ -342,18 +365,23 @@ const V = (() => {
   const onboarding = (S) => {
     const chosen = (S.purposeDraft || []).slice();
     const on = (id) => chosen.indexOf(id) > -1;
+    const sections = Profile.tabsFor(chosen);
     return `<div class="onboard">
       <h1 class="onboard-title">انت هتستخدم البرنامج في إيه؟</h1>
       <p class="onboard-sub">اختار حاجة أو أكتر. الأقسام اللي مش هتختارها مش هتظهر، وتقدر تغيّر رأيك في أي وقت من الإعدادات.</p>
       <div class="purposes">
         ${Profile.PURPOSES.map((p) => `<button class="purpose${on(p.id) ? ' on' : ''}" type="button" data-act="onboardToggle" data-id="${esc(p.id)}">
             <span class="purpose-check">${on(p.id) ? '✓' : ''}</span>
+            <span class="purpose-ico">${catIcon(p.icon)}</span>
             <span class="purpose-main">
-              <span class="purpose-name">${esc(p.label)}</span>
+              <span class="purpose-name">${esc(p.label)}${Profile.SUGGESTED.indexOf(p.id) > -1 ? '<span class="purpose-tag">مقترح</span>' : ''}</span>
               <span class="purpose-note">${esc(p.note)}</span>
+              <span class="purpose-ex">${esc(p.example || '')}</span>
             </span>
           </button>`).join('')}
       </div>
+      <p class="onboard-after">بعد «تمام، ابدأ» الشريط اللي تحت هيبقى فيه ${sections.length} أقسام: ${esc(sections.map((id) => (SECTIONS[id] || {}).name || '').filter(Boolean).join(' · '))}. ومفيش حاجة بتتمسح لما تقفل قسم.</p>
+      <button class="btn btn-sm btn-quiet btn-block" type="button" data-act="previewSections">شوف الأقسام قبل ما تبدأ</button>
       <div class="savebar">
         <p class="tiny onboard-say${S.onboardMsg ? ' bad' : ''}" id="onboardSay">${esc(S.onboardMsg || (chosen.length ? 'مختار: ' + chosen.map((id) => (Profile.PURPOSES.filter((x) => x.id === id)[0] || {}).label || '').filter(Boolean).join(' · ') : 'اختار قسم واحد على الأقل عشان تكمّل'))}</p>
         <button class="btn btn-primary btn-save" type="button" data-act="onboardSave"${S.onboardBusy ? ' aria-busy="true"' : ''}>${S.onboardBusy ? 'بحفظ…' : 'تمام، ابدأ'}</button>
@@ -1397,5 +1425,5 @@ const V = (() => {
       <p class="tiny" style="text-align:center">Ingobia — بياناتك على جهازك، بإثبات كل دفعة.</p>`;
   };
 
-  return { catIcon, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
+  return { catIcon, sectionPreview, SECTIONS, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
 })();

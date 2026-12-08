@@ -4,13 +4,17 @@
    section is turned on again. */
 const Profile = (() => {
   const PURPOSES = [
-    { id: 'daily', label: 'تتبع مصاريف اليومية والشهرية', note: 'تسجّل اللي بتصرفه كل يوم، وتعرف فلوسك راحت فين آخر الشهر.' },
-    { id: 'installments', label: 'تتبع الأقساط والديون', note: 'تعرف القسط الجاي امتى، وفاضل كام، وتاخد تنبيه قبل الميعاد.' },
-    { id: 'invoices', label: 'حفظ الفواتير وتاريخها', note: 'صوّر الفاتورة وتلاقيها بعدين باسمها وتاريخها وإثباتها.' },
-    { id: 'company', label: 'إدارة أقساط شركة', note: 'تتابع أقساط العملاء اللي عليهم فلوس للشركة.' },
-    { id: 'store', label: 'إدارة مخزن', note: 'تعرف اللي دخل المخزن واللي طلع منه، وفاضل إيه فيه.' },
-    { id: 'all', label: 'كل ما سبق', note: 'يفتح كل الأقسام مرة واحدة، وتقدر تقفل اللي مش محتاجه بعدين.' }
+    { id: 'daily', label: 'تتبع مصاريف اليومية والشهرية', icon: 'wallet', note: 'تسجّل اللي بتصرفه كل يوم، وتعرف فلوسك راحت فين آخر الشهر.', example: 'مثال: ٤٥٠ ج.م فاتورة الكهربا، و٦٠ ج.م مواصلات' },
+    { id: 'installments', label: 'تتبع الأقساط والديون', icon: 'cal', note: 'تعرف القسط الجاي امتى، وفاضل كام، وتاخد تنبيه قبل الميعاد.', example: 'مثال: قسط التلاجة ١٢٠٠ ج.م كل شهر، فاضل ٤ أقساط' },
+    { id: 'invoices', label: 'حفظ الفواتير وتاريخها', icon: 'receipt', note: 'صوّر الفاتورة وتلاقيها بعدين باسمها وتاريخها وإثباتها.', example: 'مثال: صورة فاتورة المياه لشهر نوفمبر' },
+    { id: 'company', label: 'إدارة أقساط شركة', icon: 'card', note: 'تتابع أقساط العملاء اللي عليهم فلوس للشركة.', example: 'مثال: عميل ٦ شهور، دفع شهرين، فاضل ٤' },
+    { id: 'store', label: 'إدارة مخزن', icon: 'folder', note: 'تعرف اللي دخل المخزن واللي طلع منه، وفاضل إيه فيه.', example: 'مثال: ٢٠ كرتونة دخلوا المخزن النهاردة' },
+    { id: 'all', label: 'كل ما سبق', icon: 'star', note: 'يفتح كل الأقسام مرة واحدة، وتقدر تقفل اللي مش محتاجه بعدين.', example: 'كل الأقسام الستة مرة واحدة' }
   ];
+
+  /* what a first-time user most likely wants: bills and installments.
+     He can change it with one tap; it is only a starting point. */
+  const SUGGESTED = ['daily', 'installments'];
 
   const state = { chosen: [], loaded: false, firstRun: false };
 
@@ -57,16 +61,18 @@ const Profile = (() => {
   const any = () => state.chosen.length > 0;
 
   /* which bottom-bar sections exist for this person */
-  const tabs = () => {
-    const list = ['home'];
-    if (has('daily') || has('invoices')) list.push('archive');
-    list.push('friends');
-    if (has('installments')) list.push('plans');
-    if (has('company')) list.push('company');
-    if (has('store')) list.push('store');
-    list.push('settings');
-    return list;
+  const tabsFor = (list) => {
+    const on = (id) => (list || []).indexOf(id) > -1;
+    const out = ['home'];
+    if (on('daily') || on('invoices')) out.push('archive');
+    out.push('friends');
+    if (on('installments')) out.push('plans');
+    if (on('company')) out.push('company');
+    if (on('store')) out.push('store');
+    out.push('settings');
+    return out;
   };
+  const tabs = () => tabsFor(state.chosen);
 
   /* The bottom bar holds at most four sections next to the add button. The rest
      sit under «المزيد» so the bar stays usable whichever options he picks. */
@@ -95,5 +101,5 @@ const Profile = (() => {
      turned off disappeared from the add screen, and he could not record an expense.
      Every category stays available. */
 
-  return { PURPOSES, state, load, save, has, any, tabs, bar, cards };
+  return { PURPOSES, SUGGESTED, state, load, save, has, any, tabs, tabsFor, bar, cards };
 })();
