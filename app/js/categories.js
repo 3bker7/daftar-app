@@ -6,8 +6,7 @@ const Categories = (() => {
   /* Ahmed's own words, and only his words, wherever a type is shown. */
   const KINDS = [
     { id: 'expense', label: 'هيخرج من محفظتي' },
-    { id: 'income', label: 'هيدخل محفظتي' },
-    { id: 'transfer', label: 'هينقل من محفظة لمحفظة' }
+    { id: 'income', label: 'هيدخل محفظتي' }
   ];
 
   /* Old records only ever said payment or installment, and both are money out. */
@@ -80,7 +79,6 @@ const Categories = (() => {
     { id: 'debt_back', name: 'دين رجعلي', icon: 'swap', kind: 'income', match: ['دين', 'سلفة رجعت'] },
     { id: 'income_other', name: 'أخرى', icon: 'dots', kind: 'income', match: [] },
 
-    { id: 'transfer', name: 'تحويل بين حساباتك', icon: 'swap', kind: 'transfer', match: ['تحويل', 'حوالة'] }
   ];
 
   const byId = (id) => LIST.filter((c) => c.id === id)[0] || null;

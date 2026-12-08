@@ -265,7 +265,6 @@ const V = (() => {
       <div class="summary-grid">
         <div class="sum-cell"><span>المصاريف</span><b class="num mv-out" dir="ltr">${moneyNum(mv.out)}</b></div>
         <div class="sum-cell"><span>الدخل</span><b class="num mv-in" dir="ltr">${moneyNum(mv.income)}</b></div>
-        <div class="sum-cell"><span>التحويلات</span><b class="num" dir="ltr">${moneyNum(mv.moved)}</b></div>
       </div>
     </section>
     <div class="section" style="margin-top:12px">${salaryBlock(S)}</div>`;
@@ -499,6 +498,9 @@ const V = (() => {
     let html = `<div class="searchwrap">
       ${icon.search}
       <input class="search" id="q" type="search" placeholder="دوّر باسم الفاتورة أو المبلغ" value="${esc(S.q)}" autocomplete="off">
+    </div>
+    <div class="btnrow" style="margin-bottom:12px">
+      <button class="btn btn-quiet" type="button" data-act="openShare">${icon.share} شارك ملف أو فولدر</button>
     </div>`;
 
     if (f) {

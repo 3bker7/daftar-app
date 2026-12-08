@@ -1,0 +1,144 @@
+/* ============ sharing files with another person ============
+   The UI is finished here; the way files travel is one seam: Sharing.backend.
+   Nothing is sent anywhere until a provider is plugged in, and the app says so
+   in words instead of pretending a file went out. */
+const Sharing = (() => {
+  const store = { id: '', name: '', outbox: [], inbox: [] };
+  let loaded = false;
+
+  /* the seam: replace send() when the service exists. Nothing else changes. */
+  const backend = {
+    ready: false,
+    provider: '',
+    async send() { throw new Error('not-connected'); }
+  };
+
+  const makeId = () => {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let out = '';
+    const rnd = (window.crypto && window.crypto.getRandomValues)
+      ? Array.from(window.crypto.getRandomValues(new Uint8Array(8)))
+      : Array.from({ length: 8 }, () => Math.floor(Math.random() * 256));
+    rnd.forEach((n) => { out += alphabet[n % alphabet.length]; });
+    return 'ing-' + out.slice(0, 8);
+  };
+
+  const load = async () => {
+    if (loaded) return store;
+    try {
+      const acc = await DB.get('meta', 'account');
+      if (acc && acc.v && acc.v.id) { store.id = acc.v.id; store.name = acc.v.name || ''; }
+      else {
+        store.id = makeId();
+        await DB.put('meta', { k: 'account', v: { id: store.id, name: store.name, at: new Date().toISOString() } });
+      }
+      const sh = await DB.get('meta', 'share');
+      if (sh && sh.v) {
+        store.outbox = Array.isArray(sh.v.outbox) ? sh.v.outbox : [];
+        store.inbox = Array.isArray(sh.v.inbox) ? sh.v.inbox : [];
+      }
+    } catch (e) { /* a browser with no storage still shows the ID */ }
+    loaded = true;
+    return store;
+  };
+
+  const save = async () => {
+    await DB.put('meta', { k: 'share', v: { outbox: store.outbox, inbox: store.inbox } });
+  };
+
+  const copyText = (text) => {
+    try {
+      if (Native && typeof Native.copyText === 'function') { Native.copyText(text); return true; }
+    } catch (e) { /* fall through */ }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text); return true; }
+    } catch (e) { /* fall through */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      return true;
+    } catch (e) { return false; }
+  };
+
+  /* every file and folder that lives inside the app, ready to be picked */
+  const pickable = (S) => {
+    const folders = (S.folders || []).map((f) => ({
+      key: 'folder:' + f.id,
+      kind: 'folder',
+      name: f.name,
+      meta: (S.entries || []).filter((e) => e.folderId === f.id).length + ' سجل'
+    }));
+    const files = [];
+    (S.entries || []).forEach((e) => {
+      (e.docs || []).forEach((d) => files.push({ key: 'doc:' + d.id, kind: 'file', name: d.name, meta: (d.ext || '').toUpperCase() + ' · ' + (e.title || '') }));
+      (e.photos || []).forEach((p, i) => files.push({ key: 'photo:' + p, kind: 'file', name: (e.title || 'صورة') + ' — صورة ' + (i + 1), meta: 'صورة · ' + U.fmtDate(e.date) }));
+    });
+    return { folders, files };
+  };
+
+  const recipientOk = (v) => {
+    const t = String(v || '').trim();
+    if (!t) return false;
+    if (/^ing-[A-Z0-9]{6,10}$/i.test(t)) return true;
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(t);
+  };
+
+  /* ---------- the panels ---------- */
+  const esc = (v) => U.esc(v);
+  const when = (iso) => { try { return U.fmtDate(String(iso).slice(0, 10)); } catch (e) { return ''; } };
+
+  const accountSheet = (S) => {
+    const id = store.id || '—';
+    const inbox = store.inbox.slice().reverse();
+    const outbox = store.outbox.slice().reverse();
+    return `<div class="acct">
+      <div class="acct-head">
+        <div class="acct-avatar">${esc((store.name || 'أ').slice(0, 1))}</div>
+        <div>
+          <div class="acct-name">${esc(store.name || 'حسابك')}</div>
+          <div class="acct-id num" dir="ltr">${esc(id)}</div>
+        </div>
+      </div>
+      <button class="btn btn-sm btn-block" type="button" data-act="copyId">انسخ الـID</button>
+      <p class="hint">ده اللي تبعتله لحد يقدر يبعتلك ملف. أي حد يكتبه أو يكتب إيميلك، يوصلك هنا.</p>
+    </div>
+    <div class="section-head" style="margin-top:16px"><h2>وصلني</h2><span class="tiny">${inbox.length ? inbox.length + ' ملف' : ''}</span></div>
+    ${inbox.length ? `<div class="card" style="padding:6px 16px"><div class="rows">${inbox.map((it) => `<div class="row"><span class="row-main"><span class="row-title">${esc(it.name)}</span><span class="row-sub">${esc(it.from || '')} · ${esc(when(it.at))}</span></span></div>`).join('')}</div></div>`
+      : `<div class="card" style="padding:16px 17px"><p class="tiny">لسه مفيش حاجة وصلت. أول ما حد يبعتلك ملف، هتلاقيه هنا.</p></div>`}
+    <div class="section-head" style="margin-top:16px"><h2>اللي بعتّه</h2><span class="tiny">${outbox.length ? outbox.length + ' ملف' : ''}</span></div>
+    ${outbox.length ? `<div class="card" style="padding:6px 16px"><div class="rows">${outbox.map((it) => `<div class="row"><span class="row-main"><span class="row-title">${esc(it.name)}</span><span class="row-sub">لـ ${esc(it.to)} · ${it.status === 'sent' ? 'اتبعت' : 'مستني الخدمة'}</span></span></div>`).join('')}</div></div>`
+      : `<div class="card" style="padding:16px 17px"><p class="tiny">لسه مبعتّش حاجة.</p></div>`}
+    <p class="hint" style="margin-top:14px">${backend.ready ? 'الخدمة متوصلة.' : 'الخدمة لسه مش متوصلة، فالملفات بتتسجل هنا وتتبعت أول ما تتوصل. مش بتوصل لحد دلوقتي.'}</p>`;
+  };
+
+  const shareSheet = (S, sel) => {
+    const { folders, files } = pickable(S);
+    const chosen = (k) => (sel && sel.has(k) ? ' on' : '');
+    const item = (it) => `<button class="shareitem${chosen(it.key)}" type="button" data-act="sharePick" data-id="${esc(it.key)}">
+        <span class="share-ico">${it.kind === 'folder' ? V.icon.folder : V.icon.doc}</span>
+        <span class="share-main"><span class="share-name">${esc(it.name)}</span><span class="share-meta">${esc(it.meta)}</span></span>
+        <span class="share-check">${chosen(it.key) ? '✓' : ''}</span>
+      </button>`;
+    const count = sel ? sel.size : 0;
+    return `<div class="field" style="margin-top:0">
+      <label for="s-to">تبعت لمين؟</label>
+      <input class="input" id="s-to" name="to" placeholder="الـID بتاعه، أو إيميله" autocomplete="off" dir="ltr">
+      <p class="hint">اكتب ID زي ing-ABC12345 أو إيميل زي someone@gmail.com.</p>
+    </div>
+    <div class="field"><label>اختار من اللي جوه التطبيق</label>
+      ${folders.length ? `<div class="sharegroup"><span class="tiny">فولدرات</span>${folders.map(item).join('')}</div>` : ''}
+      ${files.length ? `<div class="sharegroup"><span class="tiny">ملفات</span>${files.map(item).join('')}</div>` : ''}
+      ${!folders.length && !files.length ? `<p class="hint">لسه مفيش ملفات ولا فولدرات. سجّل فاتورة وصوّرها الأول.</p>` : ''}
+    </div>
+    <div class="savebar"><button class="btn btn-primary btn-save" type="button" data-act="shareSend" ${count ? '' : 'disabled'}>${count ? 'ابعت ' + count + (count === 1 ? ' حاجة' : ' حاجات') : 'اختار حاجة'}</button></div>
+    <p class="hint">${backend.ready ? '' : 'الخدمة لسه مش متوصلة: البعثة بتتسجل ومش بتوصل لحد ما تتوصل.'}</p>`;
+  };
+
+  return { store, backend, load, save, copyText, pickable, recipientOk, makeId, accountSheet, shareSheet };
+})();

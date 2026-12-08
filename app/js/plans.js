@@ -7,8 +7,7 @@
 const Plans = (() => {
   const KINDS = {
     installment: 'قسط',
-    debt: 'دين',
-    loan: 'قرض'
+    debt: 'دين'
   };
 
   const step = (iso, repeat) => {
@@ -50,6 +49,8 @@ const Plans = (() => {
      rebuilt backwards from the next date and the paid ones are marked as already paid. */
   const migrate = (p) => {
     const plan = Object.assign({}, p);
+    /* قرض and دين are the same thing to him: old loans keep their numbers and read as دين */
+    if (plan.kind === 'loan') plan.kind = 'debt';
     if (Array.isArray(plan.dues) && plan.dues.length) return plan;
     const repeat = plan.repeat || 'monthly';
     const paid = Number(plan.paidCount) || 0;

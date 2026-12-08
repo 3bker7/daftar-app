@@ -648,3 +648,25 @@ textarea.input { min-height: 74px; resize: vertical; }
 .went-share { width: 46px; text-align: end; color: var(--ink-2); font-size: 13.5px; }
 .next-amount small { font-size: 13px; font-weight: 500; color: var(--ink-2); }
 .newbar { position: sticky; bottom: 8px; margin: 18px 0 4px; }
+
+/* ---------------- account and sharing ---------------- */
+.avatar {
+  width: 38px; height: 38px; border-radius: 50%; border: 0;
+  background: var(--ink); color: #fff; font-size: 16px; font-weight: 700;
+  display: grid; place-items: center; flex: none;
+}
+.acct-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.acct-avatar { width: 52px; height: 52px; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; font-size: 22px; font-weight: 700; }
+.acct-name { font-size: 17px; font-weight: 700; }
+.acct-id { font-size: 15px; color: var(--ink-2); margin-top: 2px; letter-spacing: .02em; }
+.sharegroup { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.shareitem {
+  display: flex; align-items: center; gap: 10px; text-align: start;
+  background: var(--card); border: 1.5px solid var(--hair); border-radius: 14px; padding: 10px 12px;
+  color: var(--ink); font-size: 15px;
+}
+.shareitem.on { border-color: var(--ink); background: var(--paper-2); }
+.share-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.share-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-meta { font-size: 12.5px; color: var(--ink-2); }
+.share-check { width: 20px; text-align: center; font-weight: 700; }

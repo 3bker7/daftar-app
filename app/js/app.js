@@ -175,6 +175,32 @@ function closeSheet() {
 }
 
 /* ---------- folders ---------- */
+/* ---------- wallets ----------
+   A wallet is a place money sits: cash, bank, a pocket he names himself.
+   Spending folders (أكل، مواصلات) are never wallets, so they never show on a transfer. */
+const isWallet = (f, entries) => {
+  if (!f) return false;
+  if (f.wallet === true) return true;
+  if (/محفظ/.test(String(f.name || ''))) return true;
+  return (entries || S.entries || []).some((e) => e.fromFolderId === f.id || e.toFolderId === f.id);
+};
+const walletFolders = () => S.folders.filter((f) => isWallet(f, S.entries));
+
+async function resolveWallet(name) {
+  const clean = String(name || '').trim();
+  if (!clean) return null;
+  const hit = S.folders.find((f) => f.name.trim() === clean);
+  if (hit) {
+    if (hit.wallet !== true) { hit.wallet = true; await DB.put('folders', hit); }
+    return hit.id;
+  }
+  const f = { id: U.uid(), name: clean, wallet: true, createdAt: new Date().toISOString() };
+  await DB.put('folders', f);
+  S.folders.push(f);
+  S.folders.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+  return f.id;
+}
+
 async function resolveFolder(name) {
   const clean = String(name || '').trim();
   if (!clean) return null;
@@ -228,7 +254,7 @@ function entryFormHTML(pre, entry) {
   const d = entry ? entry.date : (pre.date || today);
   const title = entry ? entry.title : (pre.title || '');
   const amount = entry && entry.amount != null ? entry.amount : (pre.amount != null ? pre.amount : '');
-  const type = entry ? (Reports.kindOf(entry) === 'income' ? 'income' : Reports.kindOf(entry) === 'transfer' ? 'transfer' : 'expense')
+  const type = entry ? (Reports.kindOf(entry) === 'income' ? 'income' : 'expense')
     : (pre.type || 'expense');
   /* the folder became the category: his own folders are categories too, so nothing is lost */
   const catOf = (folderId) => {
@@ -241,7 +267,7 @@ function entryFormHTML(pre, entry) {
   const currentCat = catOf(entry ? entry.folderId : null);
   /* his own folders show up as categories, but only in the grid that fits them */
   const extraFolders = type !== 'expense' ? [] : S.folders.filter((f) => !Categories.LIST.some((c) => Categories.norm(c.name) === Categories.norm(f.name)));
-  const cats = type === 'transfer' ? [] : Categories.forKind(type);
+  const cats = Categories.forKind(type);
   const catTile = (id, name, icon) => `<button class="cattile${currentCat === id ? ' on' : ''}" type="button" data-act="pickCat" data-id="${U.esc(id)}">
       <span class="cat-ico">${V.catIcon(icon)}</span>
       <span class="cat-name">${U.esc(name)}</span>
@@ -253,7 +279,6 @@ function entryFormHTML(pre, entry) {
     <div class="typerow">
       ${typeBtn('expense', 'هيخرج من محفظتي')}
       ${typeBtn('income', 'هيدخل محفظتي')}
-      ${typeBtn('transfer', 'هينقل من محفظة لمحفظة')}
     </div>
 
     <div class="amountbox">
@@ -264,27 +289,14 @@ function entryFormHTML(pre, entry) {
       </div>
     </div>
 
-    ${type === 'transfer' ? `<div class="field-row" style="margin-top:12px">
-      <div class="field" style="margin-top:0">
-        <label for="f-from">منين؟</label>
-        <input class="input" id="f-from" name="from" list="walletList" placeholder="المحفظة اللي منها" value="${U.esc(fromName)}">
-      </div>
-      <div class="field" style="margin-top:0">
-        <label for="f-to">لفين؟</label>
-        <input class="input" id="f-to" name="to" list="walletList" placeholder="المحفظة اللي ليها" value="${U.esc(toName)}">
-      </div>
-    </div>
-    <div class="quickwallets">${S.folders.slice(0, 6).map((f) => `<button class="chip" type="button" data-act="walletPick" data-id="${U.esc(f.name)}">${U.esc(f.name)}</button>`).join('')}</div>
-    <p class="hint" style="margin-top:2px">لازم يكونوا مختلفين. التحويل مش مصروف ومش دخل، بيظهر في السجل بس.</p>` : ''}
-
-    ${type === 'transfer' ? '' : `<div class="field">
+    <div class="field">
       <label>${type === 'income' ? 'مصدر الدخل' : 'الفئة'}</label>
       <div class="catgrid">
         ${cats.map((c) => catTile(c.id, c.name, c.icon)).join('')}
         ${extraFolders.map((f) => catTile('folder:' + f.id, f.name, 'folder')).join('')}
         ${type === 'income' ? '' : catTile('', 'بدون فئة', 'dots')}
       </div>
-    </div>`}
+    </div>
 
     <div class="field">
       <label for="f-date">التاريخ</label>
@@ -325,7 +337,7 @@ function entryFormHTML(pre, entry) {
     </div>
 
     <datalist id="folderList">${folderOptions(null)}</datalist>
-    <datalist id="walletList">${S.folders.map((f) => `<option value="${U.esc(f.name)}"></option>`).join('')}</datalist>
+    <datalist id="walletList">${walletFolders().map((f) => `<option value="${U.esc(f.name)}"></option>`).join('')}</datalist>
     <input type="hidden" name="type" value="${U.esc(type)}">
     <input type="hidden" name="category" value="${U.esc(currentCat)}">
 
@@ -347,6 +359,7 @@ function openEntryForm(pre = {}, entry = null) {
 }
 
 let savingEntry = false;
+let shareSel = new Set();
 
 /* things a browser tab cannot do: say so in words, never fail silently */
 const NEED_APP = 'دي بتحتاج تطبيق الموبايل';
@@ -368,14 +381,7 @@ async function saveEntry(form) {
     const typeIn = (fd.get('type') || 'expense').toString();
     const catId = (fd.get('category') || '').toString();
     let folderId = null, fromFolderId = null, toFolderId = null, catName = '';
-    if (typeIn === 'transfer') {
-      const from = (fd.get('from') || '').toString().trim();
-      const to = (fd.get('to') || '').toString().trim();
-      if (!from || !to) { toast('اكتب منين ولفين'); return; }
-      if (Categories.norm(from) === Categories.norm(to)) { toast('منين ولفين لازم يختلفوا'); return; }
-      fromFolderId = await resolveFolder(from);
-      toFolderId = await resolveFolder(to);
-    } else if (catId) {
+    if (catId) {
       if (catId.indexOf('folder:') === 0) {
         folderId = catId.slice(7);
         catName = (V.folderOf(S, folderId) || {}).name || '';
@@ -393,13 +399,13 @@ async function saveEntry(form) {
       amount: isNaN(amount) ? null : amount,
       date,
       folderId,
-      fromFolderId: typeIn === 'transfer' ? fromFolderId : null,
-      toFolderId: typeIn === 'transfer' ? toFolderId : null,
+      fromFolderId: null,
+      toFolderId: null,
       ref: (fd.get('ref') || '').toString().trim(),
       notes: (fd.get('notes') || '').toString().trim(),
       photos: draftPhotos.slice(),
       docs: draftDocs.map((d) => ({ ...d })),
-      type: base.type && base.id ? base.type : (typeIn === 'transfer' ? 'transfer' : typeIn === 'income' ? 'income' : (ctx.pre && ctx.pre.planId ? 'installment' : 'payment')),
+      type: base.type && base.id ? base.type : (typeIn === 'income' ? 'income' : (ctx.pre && ctx.pre.planId ? 'installment' : 'payment')),
       planId: typeIn === 'expense' ? (base.planId || (ctx.pre && ctx.pre.planId) || null) : null,
       createdAt: base.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -433,6 +439,27 @@ async function saveEntry(form) {
   }
 }
 
+/* ---------- printing one record ---------- */
+function entryPrintable(e, folderName) {
+  const rows = [
+    ['النوع', Categories.kindLabel(Reports.kindOf(e))],
+    ['الفئة', folderName || 'بدون فئة'],
+    ['التاريخ', U.fmtDate(e.date)],
+    e.ref ? ['رقم المرجع', e.ref] : null,
+    e.notes ? ['ملاحظات', e.notes] : null
+  ].filter(Boolean).map(function (r) { return '<tr><th>' + U.esc(r[0]) + '</th><td>' + U.esc(r[1]) + '</td></tr>'; }).join('');
+  return '<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8">'
+    + '<style>body{font-family:sans-serif;padding:24px;color:#111}h1{font-size:22px;margin:0 0 4px}'
+    + '.amount{font-size:30px;font-weight:800;margin:10px 0 18px}'
+    + 'table{width:100%;border-collapse:collapse;font-size:14px}'
+    + 'th{text-align:start;width:35%;color:#555;font-weight:600;padding:6px 0}td{padding:6px 0}'
+    + '.brand{font-size:12px;color:#777;margin-top:22px}</style></head><body>'
+    + '<h1>' + U.esc(e.title || 'حركة') + '</h1>'
+    + '<div class="amount">' + U.money(e.amount) + '</div>'
+    + '<table>' + rows + '</table>'
+    + '<div class="brand">Ingobia — ' + U.esc(U.fmtDate(U.todayISO())) + '</div></body></html>';
+}
+
 /* ---------- entry detail ---------- */
 function openEntryDetail(id) {
   const e = S.entries.find((x) => x.id === id);
@@ -444,6 +471,8 @@ function openEntryDetail(id) {
       <span class="doc-ext">${U.esc((d.ext || '').toUpperCase())}</span>
       <span class="doc-name">${U.esc(d.name)}<span class="tiny"> · ${d.missing ? 'الملف مش موجود على الموبايل' : fmtSize(d.size || 0)}</span></span>
       ${d.missing ? '' : `<button class="btn btn-sm" type="button" data-act="openDoc" data-id="${U.esc(d.id)}" data-ext="${U.esc(d.ext)}">افتح</button>
+      <button class="btn btn-sm" type="button" data-act="printDoc" data-id="${U.esc(d.id)}" data-ext="${U.esc(d.ext)}">اطبع</button>
+      ${d.ext === 'pdf' ? `<button class="btn btn-sm" type="button" data-act="docToImages" data-id="${U.esc(d.id)}" data-ext="pdf">صور من الـPDF</button>` : ''}
       <button class="btn btn-sm" type="button" data-act="saveDoc" data-id="${U.esc(d.id)}" data-ext="${U.esc(d.ext)}" data-name="${U.esc(d.name)}">نزّل</button>`}
     </div>`).join('');
   const facts = [
@@ -462,6 +491,8 @@ function openEntryDetail(id) {
     <div class="factlist">${facts}</div>
     ${e.notes ? `<div class="field"><label>ملاحظات</label><p class="tiny" style="white-space:pre-wrap">${U.esc(e.notes)}</p></div>` : ''}
     <div class="actiongrid">
+      <button class="btn btn-sm" type="button" data-act="printEntry" data-id="${U.esc(e.id)}">${V.icon.copy} اطبع</button>
+      ${e.photos && e.photos.length ? `<button class="btn btn-sm" type="button" data-act="entryToPdf" data-id="${U.esc(e.id)}">${V.icon.doc} صوّرها PDF</button>` : ''}
       <button class="btn btn-sm" type="button" data-act="editEntry" data-id="${U.esc(e.id)}">${V.icon.edit} تعديل</button>
       <button class="btn btn-sm" type="button" data-act="moveEntry" data-id="${U.esc(e.id)}">${V.icon.move} نقل لفولدر</button>
       <button class="btn btn-sm" type="button" data-act="copyEntry" data-id="${U.esc(e.id)}">${V.icon.copy} نسخ لفولدر</button>
@@ -556,9 +587,8 @@ function planFormHTML(p) {
       <select class="select" id="p-kind" name="kind">
         <option value="installment"${kind === 'installment' ? ' selected' : ''}>قسط</option>
         <option value="debt"${kind === 'debt' ? ' selected' : ''}>دين</option>
-        <option value="loan"${kind === 'loan' ? ' selected' : ''}>قرض</option>
       </select>
-      <p class="hint" style="margin-top:6px">القسط بيخلص بعدد دفعات، والدين والقرض ليهم آخر ميعاد وفترة سماح.</p>
+      <p class="hint" style="margin-top:6px">القسط بيخلص بعدد دفعات، والدين ليه آخر ميعاد وفترة سماح.</p>
     </div>
     <div class="field">
       <label for="p-title">اسم القسط أو الدين</label>
@@ -602,7 +632,7 @@ function planFormHTML(p) {
       <label for="p-folder">الفولدر</label>
       <input class="input" id="p-folder" name="folder" list="folderList" placeholder="اختياري" value="${U.esc(folderName)}">
       <datalist id="folderList">${folderOptions(null)}</datalist>
-    <datalist id="walletList">${S.folders.map((f) => `<option value="${U.esc(f.name)}"></option>`).join('')}</datalist>
+    <datalist id="walletList">${walletFolders().map((f) => `<option value="${U.esc(f.name)}"></option>`).join('')}</datalist>
     </div>
     <div class="field-row">
       <div class="field" style="margin-top:0">
@@ -1002,13 +1032,6 @@ document.addEventListener('click', async (ev) => {
       if (pick) pick.hidden = !pick.hidden;
       break;
     }
-    case 'walletPick': {
-      const from = document.getElementById('f-from');
-      const to = document.getElementById('f-to');
-      if (!from || !to) break;
-      if (!from.value) from.value = id; else to.value = id;
-      break;
-    }
     case 'dateQuick': { const d = $('#f-date'); if (d) d.value = U.addDays(U.todayISO(), Number(id)); break; }
     case 'gotoPlans': S.tab = 'plans'; render(); break;
     case 'gotoArchive': S.tab = 'archive'; render(); break;
@@ -1129,6 +1152,36 @@ document.addEventListener('click', async (ev) => {
       Photos.hydrate();
       break;
     }
+    case 'printEntry': {
+      const e = S.entries.find((x) => x.id === id);
+      if (!e) break;
+      if (!hasNative('printHtml')) { needApp(); break; }
+      try { Native.printHtml(e.title || 'حركة', entryPrintable(e, (V.folderOf(S, e.folderId) || {}).name || '')); } catch (err) { needApp(); }
+      break;
+    }
+    case 'entryToPdf': {
+      const e = S.entries.find((x) => x.id === id);
+      if (!e) break;
+      if (!hasNative('imagesToPdf')) { needApp(); break; }
+      try {
+        const name = Native.imagesToPdf(JSON.stringify(e.photos || []), (e.title || 'ingobia') + ' ' + e.date);
+        toast(name ? 'اتحفظ: ' + name : 'مقدرتش أعمله PDF');
+      } catch (err) { needApp(); }
+      break;
+    }
+    case 'docToImages': {
+      if (!hasNative('pdfToImages')) { needApp(); break; }
+      try {
+        const n = Native.pdfToImages(id, t.dataset.ext || 'pdf');
+        toast(n > 0 ? 'اتحفظت ' + n + ' صور في التنزيلات' : 'مقدرتش أطلع صور من الملف');
+      } catch (err) { needApp(); }
+      break;
+    }
+    case 'printDoc': {
+      if (!hasNative('printDoc')) { needApp(); break; }
+      try { Native.printDoc(id, t.dataset.ext || 'pdf'); } catch (err) { needApp(); }
+      break;
+    }
     case 'openDoc': if (!hasNative('openDoc')) { needApp(); break; } Native.openDoc(id, t.dataset.ext); break;
     case 'saveDoc': if (Native) { const ok = Native.saveDoc(id, t.dataset.ext, t.dataset.name || ''); toast(ok ? 'اتحفظ في التنزيلات (Downloads/Ingobia)' : 'مقدرتش أحفظ الملف'); } break;
     case 'setStorage': await setStorageMode(t.dataset.mode); break;
@@ -1138,6 +1191,46 @@ document.addEventListener('click', async (ev) => {
     case 'dailyToggle': if (!hasNative('scheduleReminders')) { needApp(); break; } S.daily.on = !(S.daily.on !== false); await DB.put('meta', { k: 'daily', v: S.daily }); await load(); render(); toast(S.daily.on ? 'التذكير اليومي اشتغل' : 'التذكير اليومي اتقفل'); break;
     case 'fixNotif': if (!hasNative('openNotificationSettings')) { needApp(); break; } try { Native.openNotificationSettings(); } catch (e) { needApp(); } break;
     case 'fixExact': if (!hasNative('askExactAlarms')) { needApp(); break; } try { Native.askExactAlarms(); } catch (e) { needApp(); } break;
+    case 'openAccount': {
+      await Sharing.load();
+      const ok = Sharing.copyText(Sharing.store.id);
+      openSheet('حسابك', Sharing.accountSheet(S));
+      toast(ok ? 'اتنسخ الـID' : 'الـID قدامك، انسخه بإيدك');
+      break;
+    }
+    case 'copyId': {
+      await Sharing.load();
+      const ok = Sharing.copyText(Sharing.store.id);
+      toast(ok ? 'اتنسخ الـID' : 'مقدرتش أنسخه');
+      break;
+    }
+    case 'openShare': shareSel = new Set(); openSheet('شارك ملف أو فولدر', Sharing.shareSheet(S, shareSel)); break;
+    case 'sharePick': {
+      if (shareSel.has(id)) shareSel.delete(id); else shareSel.add(id);
+      openSheet('شارك ملف أو فولدر', Sharing.shareSheet(S, shareSel));
+      break;
+    }
+    case 'shareSend': {
+      const to = (($('#s-to') || {}).value || '').trim();
+      if (!Sharing.recipientOk(to)) { toast('اكتب ID أو إيميل صحيح'); break; }
+      if (!shareSel.size) { toast('اختار حاجة تبعتلها'); break; }
+      await Sharing.load();
+      const { folders, files } = Sharing.pickable(S);
+      const all = folders.concat(files).filter((it) => shareSel.has(it.key));
+      const batch = all.map((it) => ({ name: it.name, key: it.key, kind: it.kind, to, at: new Date().toISOString(), status: 'queued' }));
+      try {
+        await Sharing.backend.send(batch);
+        batch.forEach((b) => { b.status = 'sent'; });
+        toast('اتبعت');
+      } catch (err) {
+        toast('اتسجلت، بس الخدمة لسه مش متوصلة فمش اتبعتت لحد');
+      }
+      Sharing.store.outbox = Sharing.store.outbox.concat(batch);
+      await Sharing.save();
+      shareSel = new Set();
+      openSheet('حسابك', Sharing.accountSheet(S));
+      break;
+    }
     case 'openSalary': openSheet('الراتب', V.salarySheet(S)); break;
     case 'openReports': S.reportKey = S.reportKey || Reports.thisKey(); openSheet('تقرير الشهر', V.reportSheet(S, S.reportKey)); break;
     case 'repPrev': S.reportKey = Reports.shift(S.reportKey || Reports.thisKey(), -1); openSheet('تقرير الشهر', V.reportSheet(S, S.reportKey)); break;
