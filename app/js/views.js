@@ -825,6 +825,29 @@ const V = (() => {
     out: 'العميل ورقم الفاتورة وسعر البيع.',
     return: 'النوع، والسبب، والعميل أو المورد، وهل رجعت ولا تالفة.'
   };
+  /* the + inside المخزن: a stock movement starts with the item, never with money */
+  const stockMoveStart = (S) => {
+    const list = Stock.state.items.slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
+    return `<div class="section">
+      <p class="hint">دي حركة مخزن، مش حركة فلوس. اختار الصنف، وبعدها تختار داخل ولا خارج ولا جرد ولا حجز.</p>
+      <button class="btn btn-primary btn-block" type="button" data-act="newStockItem" style="margin:12px 0">${icon.plus} صنف جديد</button>
+      ${list.length ? `<div class="card" style="padding:6px 16px"><div class="rows">${list.map(stockRow).join('')}</div></div>` : '<p class="hint">لسه مفيش أصناف. ابدأ بصنف جديد.</p>'}
+    </div>`;
+  };
+
+  /* the + inside شركة: a customer or a payment, never a wallet movement */
+  const companyAdd = (S) => {
+    const cs = Company.state.customers || [];
+    return `<div class="section">
+      <p class="hint">ده قسم الشركة، مش محفظتك. العميل اللي عليه فلوس للشركة.</p>
+      <button class="btn btn-primary btn-block" type="button" data-act="newCompanyCustomer" style="margin:12px 0">${icon.plus} عميل جديد</button>
+      ${cs.length ? `<div class="section-head"><h2>تسجيل دفعة</h2><span class="tiny">اختار العميل</span></div>
+      <div class="card" style="padding:6px 16px"><div class="rows">${cs.map((c) => `<button class="row" type="button" data-act="openCustomer" data-id="${U.esc(c.id)}">
+        <span class="row-body"><span class="row-title">${U.esc(c.name)}</span><span class="row-sub">${U.esc(c.code || '')}</span></span>
+      </button>`).join('')}</div></div>` : '<p class="hint">لسه مفيش عملاء. ابدأ بعميل جديد.</p>'}
+    </div>`;
+  };
+
   const stockSheets = () => `<div class="section">
     <p class="hint" style="margin-top:0">نزّل القالب، املا فيه في Excel، وارجع استورده. الأعمدة هي هي في الأربع قوالب وفي التصدير، والاستيراد بيقراها بالاسم مش بالترتيب.</p>
     <div class="card" style="padding:6px 16px"><div class="rows">
@@ -1338,5 +1361,5 @@ const V = (() => {
       <p class="tiny" style="text-align:center">Ingobia — بياناتك على جهازك، بإثبات كل دفعة.</p>`;
   };
 
-  return { catIcon, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockImportResult, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
+  return { catIcon, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
 })();

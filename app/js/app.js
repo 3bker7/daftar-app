@@ -175,12 +175,25 @@ function render(opts = {}) {
 let sheetCloseTimer = 0;
 
 function openShareSheet() {
-  openSheet('شارك', Sharing.shareSheet(S, shareSel, { mode: shareMode, range: shareRange }));
+  openSheet('شارك', Sharing.shareSheet(S, shareSel, { mode: shareMode, range: shareRange }), 'أصدقائي');
 }
 
-function openSheet(title, html) {
+/* The + button belongs to the section he is standing in. Inside المخزن it never
+   opens the money sheet: stock and money are two different worlds, and mixing them
+   on one screen is how «مخزن بايظ» happens. */
+function openAddFor(tab) {
+  if (tab === 'store') { openSheet('حركة مخزن', V.stockMoveStart(S), 'المخزن'); return; }
+  if (tab === 'company') { openSheet('شركة', V.companyAdd(S), 'شركة'); return; }
+  if (tab === 'plans') { openPlanForm(); return; }
+  if (tab === 'friends') { shareSel = new Set(); shareMode = 'expenses'; shareRange = 'month'; openShareSheet(); return; }
+  openEntryForm();
+}
+
+function openSheet(title, html, world) {
   if (sheetCloseTimer) { clearTimeout(sheetCloseTimer); sheetCloseTimer = 0; }
   sheetTitle.textContent = title;
+  const w = document.getElementById('sheetWorld');
+  if (w) { w.textContent = world || ''; w.hidden = !world; }
   sheetBody.innerHTML = html;
   backdrop.hidden = false;
   sheet.hidden = false;
@@ -301,7 +314,9 @@ function entryFormHTML(pre, entry) {
   const currentCat = catOf(entry ? entry.folderId : null);
   /* his own folders show up as categories, but only in the grid that fits them */
   const extraFolders = type !== 'expense' ? [] : S.folders.filter((f) => !Categories.LIST.some((c) => Categories.norm(c.name) === Categories.norm(f.name)));
-  const cats = Categories.forKind(type).filter((c) => Profile.categoryAllowed(c));
+  /* every category of this kind stays on screen. Turning a section off hides the
+     section, never a category: a category he cannot see is a record he cannot make. */
+  const cats = Categories.forKind(type);
   const catTile = (id, name, icon) => `<button class="cattile${currentCat === id ? ' on' : ''}" type="button" data-act="pickCat" data-id="${U.esc(id)}">
       <span class="cat-ico">${V.catIcon(icon)}</span>
       <span class="cat-name">${U.esc(name)}</span>
@@ -385,7 +400,7 @@ function openEntryForm(pre = {}, entry = null) {
   sheetCtx = { kind: 'entry', pre, entry, opId: U.uid() };
   draftPhotos = entry ? (entry.photos || []).slice() : [];
   draftDocs = entry ? (entry.docs || []).map((d) => ({ ...d })) : [];
-  openSheet(entry ? 'تعديل الحركة' : (pre.planId ? 'تسجيل القسط' : 'حركة جديدة'), entryFormHTML(pre, entry));
+  openSheet(entry ? 'تعديل الحركة' : (pre.planId ? 'تسجيل القسط' : 'حركة جديدة'), entryFormHTML(pre, entry), 'محفظتي');
   setTimeout(() => {
     const t = $('#f-amount');
     if (t && !entry && !pre.amount) t.focus();
@@ -695,7 +710,7 @@ function planFormHTML(p) {
 
 function openPlanForm(p = null) {
   sheetCtx = { kind: 'plan', plan: p };
-  openSheet(p ? 'تعديل القسط' : 'قسط جديد', planFormHTML(p));
+  openSheet(p ? 'تعديل القسط' : 'قسط جديد', planFormHTML(p), 'الأقساط');
   setTimeout(() => { const t = $('#p-title'); if (t && !p) t.focus(); }, 320);
 }
 
@@ -961,7 +976,7 @@ async function advanceStockReturn(returnId, to) {
     render();
     const it = (Stock.state.returns.filter((r) => r.id === returnId)[0] || {}).itemId;
     const back = Stock.item(it);
-    if (back) openSheet(back.name, V.stockItemSheet(S, back));
+    if (back) openSheet(back.name, V.stockItemSheet(S, back), 'المخزن');
     toast('اتسجلت المرحلة: ' + (Stock.RETURN_STAGE[to] || ''));
   } catch (e) {
     toast('مقدرتش أنقل المرتجع للمرحلة دي');
@@ -1031,7 +1046,7 @@ async function runStockImport(data) {
   }
   await load();
   render();
-  openSheet('استيراد ' + (Stock.KIND_LABEL[stockSheetKind] || ''), V.stockImportResult(res));
+  openSheet('استيراد ' + (Stock.KIND_LABEL[stockSheetKind] || ''), V.stockImportResult(res), 'المخزن');
 }
 
 /* a barcode from the camera lands here */
@@ -1041,8 +1056,8 @@ async function handleScanned(text) {
   const box = document.getElementById('si-barcode');
   if (box) { box.value = code; toast('اتقرا: ' + code); return; }
   const it = Stock.find(code);
-  if (it) { openSheet(it.name, V.stockItemSheet(S, it)); return; }
-  openSheet('صنف جديد', V.stockItemForm());
+  if (it) { openSheet(it.name, V.stockItemSheet(S, it), 'المخزن'); return; }
+  openSheet('صنف جديد', V.stockItemForm(), 'المخزن');
   const nb = document.getElementById('si-barcode');
   if (nb) nb.value = code;
   toast('مفيش صنف بالباركود ده، ضيفه دلوقتي');
@@ -1398,6 +1413,7 @@ document.addEventListener('click', async (ev) => {
   const kind = t.dataset.kind;
 
   switch (act) {
+    case 'addHere': openAddFor(S.tab); break;
     case 'newEntry': openEntryForm(); break;
     case 'newEntryInFolder': openEntryForm({ folderName: (V.folderOf(S, id) || {}).name || '' }); break;
     case 'openEntry': openEntryDetail(id); break;
@@ -1420,7 +1436,7 @@ document.addEventListener('click', async (ev) => {
       };
       const pre = Object.assign({}, ctx.pre || {}, keep, { type: id });
       sheetCtx = { kind: 'entry', pre, entry: ctx.entry || null, opId: ctx.opId, payCount: ctx.payCount };
-      openSheet(ctx.entry ? 'تعديل الحركة' : 'حركة جديدة', entryFormHTML(pre, ctx.entry || null));
+      openSheet(ctx.entry ? 'تعديل الحركة' : 'حركة جديدة', entryFormHTML(pre, ctx.entry || null), 'محفظتي');
       break;
     }
     case 'pickCat': {
@@ -1721,25 +1737,25 @@ document.addEventListener('click', async (ev) => {
       S.onboard = true;
       render();
       break;
-    case 'newStockItem': openSheet('صنف جديد', V.stockItemForm()); break;
+    case 'newStockItem': openSheet('صنف جديد', V.stockItemForm(), 'المخزن'); break;
     case 'openStockItem': {
       const it = Stock.item(id);
-      if (it) openSheet(it.name, V.stockItemSheet(S, it));
+      if (it) openSheet(it.name, V.stockItemSheet(S, it), 'المخزن');
       break;
     }
     case 'stockIn': {
       const it = Stock.item(id);
-      if (it) openSheet('دخل مخزن', V.stockMoveForm(it, 'in'));
+      if (it) openSheet('دخل مخزن', V.stockMoveForm(it, 'in'), 'المخزن');
       break;
     }
     case 'stockOut': {
       const it = Stock.item(id);
-      if (it) openSheet('بيعة / خروج', V.stockMoveForm(it, 'out'));
+      if (it) openSheet('بيعة / خروج', V.stockMoveForm(it, 'out'), 'المخزن');
       break;
     }
     case 'stockCount': {
       const it = Stock.item(id);
-      if (it) openSheet('جرد', V.stockMoveForm(it, 'count'));
+      if (it) openSheet('جرد', V.stockMoveForm(it, 'count'), 'المخزن');
       break;
     }
     case 'stockScan':
@@ -1750,28 +1766,28 @@ document.addEventListener('click', async (ev) => {
       if (Native && typeof Native.scanBarcode === 'function') Native.scanBarcode();
       else needPhoneForScan();
       break;
-    case 'stockSheets': openSheet('قوالب المخزن', V.stockSheets()); break;
+    case 'stockSheets': openSheet('قوالب المخزن', V.stockSheets(), 'المخزن'); break;
     case 'stockExport': await stockExport(); break;
     case 'stockTemplate': await stockTemplate(kind); break;
     case 'stockImport': await stockImport(kind); break;
     case 'stockEdit': {
       const it = Stock.item(id);
-      if (it) openSheet('تعديل ' + it.name, V.stockItemForm(it));
+      if (it) openSheet('تعديل ' + it.name, V.stockItemForm(it), 'المخزن');
       break;
     }
     case 'stockReturn': {
       const it = Stock.item(id);
-      if (it) openSheet('مرتجع · ' + it.name, V.stockReturnForm(it));
+      if (it) openSheet('مرتجع · ' + it.name, V.stockReturnForm(it), 'المخزن');
       break;
     }
     case 'stockReserve': {
       const it = Stock.item(id);
-      if (it) openSheet('حجز من ' + it.name, V.stockMoveForm(it, 'reserve'));
+      if (it) openSheet('حجز من ' + it.name, V.stockMoveForm(it, 'reserve'), 'المخزن');
       break;
     }
     case 'stockRelease': {
       const it = Stock.item(id);
-      if (it) openSheet('تحرير حجز · ' + it.name, V.stockMoveForm(it, 'release'));
+      if (it) openSheet('تحرير حجز · ' + it.name, V.stockMoveForm(it, 'release'), 'المخزن');
       break;
     }
     case 'stockReturnAdvance': await advanceStockReturn(id, t.dataset.to || 'received_at_warehouse'); break;
@@ -1783,10 +1799,10 @@ document.addEventListener('click', async (ev) => {
       else toast(it.barcode);
       break;
     }
-    case 'newCompanyCustomer': openSheet('عميل جديد', V.companyCustomerForm()); break;
+    case 'newCompanyCustomer': openSheet('عميل جديد', V.companyCustomerForm(), 'شركة'); break;
     case 'openCustomer': {
       const c = Company.customer(id);
-      if (c) openSheet(c.name, V.customerSheet(S, c));
+      if (c) openSheet(c.name, V.customerSheet(S, c), 'شركة');
       break;
     }
     case 'copyCustomerCode': {
@@ -1798,12 +1814,12 @@ document.addEventListener('click', async (ev) => {
     }
     case 'newCompanyPlan': {
       const c = Company.customer(id);
-      if (c) openSheet('قسط جديد لـ' + c.name, V.companyPlanForm(c));
+      if (c) openSheet('قسط جديد لـ' + c.name, V.companyPlanForm(c), 'شركة');
       break;
     }
     case 'companyPay': {
       const cp = Company.plan(id);
-      if (cp) openSheet('دفعة من العميل', V.companyPayForm(cp));
+      if (cp) openSheet('دفعة من العميل', V.companyPayForm(cp), 'شركة');
       break;
     }
     case 'openMore': openSheet('المزيد', V.moreSheet(S)); break;

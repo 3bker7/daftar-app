@@ -68,21 +68,10 @@ const Profile = (() => {
     recent: has('daily') || has('invoices') || has('installments')
   });
 
-  /* a category he never needs stays out of the add screen */
-  const CATEGORY_USE = {
-    food: 'daily', groceries: 'daily', coffee: 'daily', drinks: 'daily', transport: 'daily', fuel: 'daily',
-    clothes: 'daily', fun: 'daily', sport: 'daily', house: 'daily', kids: 'daily', pets: 'daily',
-    cigarettes: 'daily', charity: 'daily', gifts: 'daily', electronics: 'daily', travel: 'daily',
-    bills: 'invoices', electricity: 'invoices', water: 'invoices', gas: 'invoices', internet: 'invoices', phone: 'invoices',
-    installment: 'installments', car: 'installments', gameya: 'installments', repairs: 'installments',
-    salary: 'daily', parttime: 'daily', invest: 'daily', bonus: 'daily', income_gift: 'daily', sold: 'daily', debt_back: 'daily'
-  };
+  /* Purposes decide which sections exist, and nothing else. They never decide which
+     categories the add sheet shows: in 1.10 a category used only by a section he had
+     turned off disappeared from the add screen, and he could not record an expense.
+     Every category stays available. */
 
-  const categoryAllowed = (cat) => {
-    const use = CATEGORY_USE[cat && cat.id];
-    if (!use) return true;
-    return has(use) || (use === 'installments' && has('company'));
-  };
-
-  return { PURPOSES, state, load, save, has, any, tabs, bar, cards, categoryAllowed };
+  return { PURPOSES, state, load, save, has, any, tabs, bar, cards };
 })();
