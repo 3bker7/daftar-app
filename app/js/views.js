@@ -328,7 +328,7 @@ const V = (() => {
   const friends = (S) => {
     if (S.friend) return friendWallet(S, S.friend);
     const list = Friends.list;
-    let html = `<div class="notice notice-info">${icon.users}<div>اللي هنا فلوس حد تاني، مش فلوسك. مش بتتحسب في مصاريفك ولا في أقساطك.</div></div>`;
+    let html = `<div class="notice notice-info"><div>اللي هنا فلوس حد تاني، مش فلوسك. مش بتتحسب في مصاريفك ولا في أقساطك.</div></div>`;
     if (!list.length) {
       return html + `<div class="section"><div class="card" style="padding:18px 17px">
         <h2 style="font-size:16px;font-weight:600">لسه محدش بعتلك حاجة</h2>
