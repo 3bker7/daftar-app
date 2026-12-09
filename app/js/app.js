@@ -429,8 +429,8 @@ function docTiles() {
           <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
         </button>
         <span class="tiny">${fmtSize(d.size || 0)}</span>
+        <button class="chip doc-tidy" type="button" data-act="docTidy" data-id="${U.esc(d.id)}">رتّبها</button>
       </div>
-      <button class="chip doc-tidy" type="button" data-act="docTidy" data-id="${U.esc(d.id)}">رتّبها</button>
       <div class="docfile-fields" hidden>
       <label class="tiny" for="dn-${U.esc(d.id)}">اسم الفاتورة</label>
       <input class="input" id="dn-${U.esc(d.id)}" data-doc-name value="${U.esc(d.name)}">
@@ -489,6 +489,58 @@ function photoTiles() {
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M14 3.5V8h4"/></svg>
       ملف PDF أو إكسل
     </button>` : ''}`;
+}
+
+function fileSheetHTML(entry, doc) {
+  const linked = (entry.title || U.fmtDate(entry.date || '')) + ' · ' + U.money(entry.amount);
+  return `<form id="fileForm" class="newentry" autocomplete="off">
+    <div class="field">
+      <label for="fd-name">اسم الملف</label>
+      <input class="input" id="fd-name" value="${U.esc(doc.name || '')}">
+    </div>
+    <div class="field">
+      <label for="fd-folder">يتحفظ في</label>
+      <select class="input" id="fd-folder"><option value="">بدون فولدر</option>${S.folders.map((f) => `<option value="${U.esc(f.id)}"${f.id === doc.folderId ? ' selected' : ''}>${U.esc(f.name)}</option>`).join('')}</select>
+    </div>
+    <div class="field">
+      <label for="fd-date">تاريخ الفاتورة</label>
+      <input class="input num" id="fd-date" type="date" value="${U.esc(doc.date || entry.date || U.todayISO())}">
+    </div>
+    <p class="hint">الملف ده مربوط بحركة: ${U.esc(linked)}. أي تعديل هنا بيبان عليها.</p>
+    <button class="btn btn-quiet btn-block" type="button" data-act="openLinkedEntry" data-id="${U.esc(entry.id)}">افتح الحركة المرتبطة</button>
+    <div class="savebar">
+      <button class="btn btn-primary btn-save" type="submit">احفظ الملف</button>
+    </div>
+  </form>`;
+}
+
+function openFileSheet(id) {
+  const parts = String(id).split('|');
+  const entry = S.entries.filter((e) => e.id === parts[0])[0];
+  const doc = entry ? (entry.docs || []).filter((d) => d.id === parts[1])[0] : null;
+  if (!entry || !doc) { toast('الملف مش موجود'); return; }
+  sheetCtx = { kind: 'file', entryId: entry.id, docId: doc.id };
+  openSheet('الملف', fileSheetHTML(entry, doc), 'فواتيري');
+}
+
+async function saveFile(form) {
+  const ctx = sheetCtx || {};
+  const entry = S.entries.filter((e) => e.id === ctx.entryId)[0];
+  if (!entry) return;
+  const doc = (entry.docs || []).filter((d) => d.id === ctx.docId)[0];
+  if (!doc) return;
+  const nm = document.getElementById('fd-name');
+  const fd = document.getElementById('fd-folder');
+  const dt = document.getElementById('fd-date');
+  const name = nm && nm.value.trim() ? nm.value.trim() : doc.name;
+  const folderId = fd ? (fd.value || null) : doc.folderId;
+  const date = dt && dt.value ? dt.value : doc.date;
+  entry.docs = (entry.docs || []).map((d) => (d.id === doc.id ? { ...d, name, folderId, date } : d));
+  await DB.put('entries', entry);
+  S.entries = S.entries.map((e) => (e.id === entry.id ? entry : e));
+  closeSheet();
+  render();
+  toast('اتحفط الملف، والحركة اتغيرت معاه');
 }
 
 function entryFormHTML(pre, entry) {
@@ -1883,6 +1935,8 @@ const clickAction = async (ev) => {
     case 'newEntry': openEntryForm(); break;
     case 'newEntryInFolder': openEntryForm({ folderName: (V.folderOf(S, id) || {}).name || '' }); break;
     case 'openEntry': openEntryDetail(id); break;
+    case 'openFile': openFileSheet(id); break;
+    case 'openLinkedEntry': closeSheet(); setTimeout(() => openEntryDetail(id), 260); break;
     case 'closeSheet': closeSheet(); break;
     case 'shoot': $('#camInput').click(); break;
     case 'gallery': $('#galInput').click(); break;
@@ -2006,7 +2060,7 @@ const clickAction = async (ev) => {
       const open = box.hidden;
       box.hidden = !open;
       row.classList.toggle('open', open);
-      if (btn) btn.textContent = open ? 'خلاص كده' : 'رتّبها';
+      if (btn) btn.textContent = open ? 'تم' : 'رتّبها';
       break;
     }
     case 'docNewFolder': {
@@ -2517,6 +2571,7 @@ document.addEventListener('click', (ev) => {
 document.addEventListener('submit', async (ev) => {
   const form = ev.target;
   if (form.id === 'entryForm') { ev.preventDefault(); await saveEntry(form); }
+  else if (form.id === 'fileForm') { ev.preventDefault(); await saveFile(form); }
   else if (form.id === 'planForm') { ev.preventDefault(); await savePlan(form); }
   else if (form.id === 'salaryForm') { ev.preventDefault(); await saveSalary(form); }
   else if (form.id === 'companyCustomerForm') { ev.preventDefault(); await saveCompanyCustomer(form); }

@@ -623,7 +623,7 @@ textarea.input { min-height: 74px; resize: vertical; }
 .inv-steps { display: inline-flex; gap: 5px; margin-inline-end: auto; }
 .inv-steps i { width: 18px; height: 4px; border-radius: 2px; background: var(--hair); transition: background 220ms ease; }
 .inv-steps i.on { background: var(--ink); }
-.doc-tidy { margin-top: 8px; }
+.doc-tidy { margin-top: 0; flex: none; font-size: calc(12px * var(--fs)); padding: 4px 10px; }
 .doc-ext { min-width: 34px; text-align: center; }
 .docfile-top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .docfile-row { display: flex; gap: 8px; margin-top: 8px; }

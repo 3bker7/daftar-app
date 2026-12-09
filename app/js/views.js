@@ -1376,6 +1376,15 @@ const V = (() => {
   /* الأرشيف بيرسم أول PAGE_SIZE سجل بس. الإجماليات كلها بتتحسب من القائمة
      الكاملة، فاللي مكتوب على الشاشة صح حتى لو لسه مفتحش الكل */
   const PAGE_SIZE = 50;
+  /* كل ملف في التطبيق، وهو عارف الحركة اللي جواه */
+  const allDocs = (S) => {
+    const out = [];
+    sortedEntries(S.entries).forEach((e) => {
+      (e.docs || []).forEach((d) => out.push({ doc: d, entry: e }));
+    });
+    return out;
+  };
+
   const archive = (S) => {
     const list = visibleEntries(S);
     const limit = Math.max(PAGE_SIZE, Number(S.limit) || PAGE_SIZE);
@@ -1438,6 +1447,22 @@ const V = (() => {
       html += `<div class="section">
         <div class="section-head"><h2>الفولدرات</h2><button class="linkbtn" type="button" data-act="newFolder">فولدر جديد</button></div>
         <div class="foldergrid">${S.folders.map((x) => folderCard(S, x)).join('')}</div>
+      </div>`;
+    }
+
+    const files = allDocs(S).filter((x) => !S.folder || x.doc.folderId === S.folder || x.entry.folderId === S.folder);
+    if (files.length) {
+      html += `<div class="section">
+        <div class="section-head"><h2>الملفات</h2><span class="tiny">${files.length}</span></div>
+        <div class="card" style="padding:6px 14px"><div class="rows">${files.slice(0, 40).map(({ doc, entry }) => {
+          const fname = (S.folders.filter((x) => x.id === doc.folderId)[0] || {}).name || 'بدون فولدر';
+          const when = doc.date || entry.date || '';
+          return `<button class="row" type="button" data-act="openFile" data-id="${esc(entry.id + '|' + doc.id)}">
+            <span class="row-main"><span class="row-title">${esc(doc.name || 'ملف')}</span>
+            <span class="row-sub">${esc(fname)} · ${esc(fmtDate(when))}</span>
+            <span class="row-end tiny">${esc(entry.title || fmtDate(entry.date || ''))}</span>
+          </button>`;
+        }).join('')}</div></div>
       </div>`;
     }
 
