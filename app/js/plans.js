@@ -192,6 +192,41 @@ const Plans = (() => {
     return plan;
   };
 
+  /* إصلاح الأقساط: بيعيد بناء الجدول من بيانات القسط نفسها (المبلغ والعدد والموعد)،
+     وبعدين بيوزّع اللي اتدفع على الأقساط من الأقدم. اللي اتدفع = الأكبر بين اللي
+     متخزن واللي الدفعات المسجلة بتقوله، فمستحيل الفحص يقلل اللي اتدفع.
+     مابيكتبش أي حاجة: بيرجّع النسخة المصلحة، والقرار للمستخدم. */
+  const repair = (p, entries, today) => {
+    const base = migrate(p);
+    const amt = Number(base.amount) || 0;
+    const dues = build(base).map((d) => Object.assign({}, d));
+    const old = base.dues || [];
+    const byId = {};
+    const byDate = {};
+    old.forEach((d) => { byId[d.id] = d; if (!byDate[d.due]) byDate[d.due] = d; });
+    const storedPaid = old.reduce((n, d) => n + (d.status === 'paid' ? (Number(d.amount) || amt) : (Number(d.paidSoFar) || 0)), 0);
+    const entPaid = (entries || []).reduce((n, e) => n + (Number(e.amount) || 0), 0);
+    let left = Math.round(Math.max(storedPaid, entPaid) * 100) / 100;
+    dues.forEach((d) => {
+      if (left <= 0.005) return;
+      const need = Math.max(0, Number(d.amount) || amt);
+      if (need <= 0.005) { d.status = 'paid'; return; }
+      const take = Math.min(need, left);
+      d.paidSoFar = Math.round(take * 100) / 100;
+      left = Math.round((left - take) * 100) / 100;
+      const o = byId[d.id] || byDate[d.due];
+      if (o) { d.paidAt = o.paidAt || null; d.entryId = o.entryId || null; }
+      if (take >= need - 0.005) d.status = 'paid';
+    });
+    const fixed = Object.assign({}, base, { dues, updatedAt: new Date().toISOString() });
+    fixed.paidCount = paidCount(fixed);
+    fixed.nextDue = nextDue(fixed) || fixed.start;
+    if (!unpaid(fixed).length) fixed.active = false;
+    else if (fixed.count && fixed.paidCount >= Number(fixed.count)) fixed.active = false;
+    else fixed.active = base.active !== false;
+    return fixed;
+  };
+
   /* A debt ends on a date; after it there is a grace window, and a penalty after that. */
   const graceEnd = (p) => {
     if (!p.end) return '';
@@ -299,5 +334,5 @@ const Plans = (() => {
     };
   };
 
-  return { KINDS, step, back, build, reshape, sameShape, migrate, unpaid, paidList, paidCount, nextDue, late, graceEnd, daysToGraceEnd, status, pay, offer, remainderOf, summary, dueAmount, duePaid, dueLeft, totalLeft, apply, recompute, lateFeeOf, lateFees };
+  return { KINDS, step, back, build, reshape, sameShape, migrate, unpaid, paidList, paidCount, nextDue, late, graceEnd, daysToGraceEnd, status, pay, offer, remainderOf, summary, dueAmount, duePaid, dueLeft, totalLeft, apply, recompute, repair, lateFeeOf, lateFees };
 })();

@@ -75,6 +75,8 @@ const HINT_TEXT = {
   backup: 'نسخة كاملة على جهازك: السجلات والصور والملفات نفسها.',
   proof: 'صورة الفاتورة أو الإيصال بتتحفظ مع الحركة، وتفتحها من السجل في أي وقت.',
   recurring: 'الإيجار والنت والاشتراك الشهري: سجّلها مرة واحدة، وهي هتتسجل لوحدها في نفس اليوم كل شهر. وتقدر توقفها في أي وقت.',
+  planAudit: 'الفحص بيعيد حساب كل قسط من الدفعات اللي سجلتها، ويوريك الفرق قبل ما تغيّر أي حاجة.',
+  invPick: 'تقدر تختار العميل من عملاء الشركة، والصنف من أصناف المخزن، وتكتب بنفسك زي الأول عادي.'
 };
 function hintSeen(k) { return !!(S.hints && S.hints[k]); }
 async function hintDone(k) {
@@ -1273,7 +1275,7 @@ function invItemsHTML() {
   return items.map((it, i) => `<div class="inv-item" data-i="${i}" style="display:flex;gap:6px;align-items:flex-end;margin-bottom:8px">
       <div class="field" style="margin:0;flex:1.6">
         ${i === 0 ? '<label>الصنف</label>' : ''}
-        <input class="input" data-inv="name" data-i="${i}" value="${U.esc(it.name || '')}" placeholder="اسم الصنف">
+        <input class="input" data-inv="name" data-pick="item" data-i="${i}" list="invItemList" value="${U.esc(it.name || '')}" placeholder="اسم الصنف">
       </div>
       <div class="field" style="margin:0;flex:0.7">
         ${i === 0 ? '<label>الكمية</label>' : ''}
@@ -1317,15 +1319,18 @@ function invoiceDocFormHTML(inv) {
     <div class="field-row">
       <div class="field" style="margin-top:0">
         <label for="id-cust">اسم العميل <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
-        <input class="input" id="id-cust" name="customer" value="${U.esc(inv ? inv.customer || '' : '')}" placeholder="اسم العميل">
+        <input class="input" id="id-cust" name="customer" list="invCustList" value="${U.esc(inv ? inv.customer || '' : '')}" placeholder="اسم العميل">
       </div>
       <div class="field" style="margin-top:0">
         <label for="id-phone">تليفونه <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
         <input class="input num" id="id-phone" name="phone" type="tel" inputmode="tel" value="${U.esc(inv ? inv.phone || '' : '')}" placeholder="01xxxxxxxxx">
       </div>
     </div>
+    <datalist id="invCustList">${(Company.state.customers || []).map((c) => `<option value="${U.esc(c.name)}">${U.esc(c.phone || '')}</option>`).join('')}</datalist>
+    <datalist id="invItemList">${(Stock.state.items || []).map((it) => `<option value="${U.esc(it.name)}">${U.esc(String(it.price == null ? '' : it.price))}</option>`).join('')}</datalist>
     <div class="section-head" style="margin-top:6px"><h2>البنود</h2><button class="linkbtn" type="button" data-act="invAddItem">ضيف بند</button></div>
     <div id="invItems">${invItemsHTML()}</div>
+    ${((Company.state.customers || []).length || (Stock.state.items || []).length) ? hintBox('invPick') : ''}
     <div class="field">
       <label for="id-disc">خصم <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
       <input class="input num" id="id-disc" name="discount" inputmode="decimal" value="${U.esc(inv && inv.discount ? inv.discount : '')}" placeholder="0">
@@ -1520,7 +1525,11 @@ function invoiceMoneyHTML(inv) {
       <button class="btn btn-sm btn-block" type="button" data-act="invCollected" data-id="${U.esc(inv.id)}" style="margin-top:8px">اتحصّلت</button>`;
   } else if (walletOn) {
     if (inv.walletEntryId && (S.entries || []).some((e) => e.id === inv.walletEntryId)) html += `<p class="tiny" style="margin-top:12px">اتسجلت في المحفظة.</p>`;
-    else html += `<button class="btn btn-sm btn-block" type="button" data-act="invToWallet" data-id="${U.esc(inv.id)}" style="margin-top:12px">سجّل الفلوس في المحفظة</button>`;
+    else {
+      /* آجلة اتحصّلت وفلوسها لسه مش في المحفظة: تنبيه صريح مش زرار ساكت */
+      if (inv.collectedAt) html += `<div class="notice notice-warn" style="margin-top:12px">${V.icon.alert || ''}<div>الفاتورة اتحصّلت ولسه ماتسجلتش في المحفظة.</div></div>`;
+      html += `<button class="btn btn-sm btn-block" type="button" data-act="invToWallet" data-id="${U.esc(inv.id)}" style="margin-top:${inv.collectedAt ? '8px' : '12px'}">سجّل الفلوس في المحفظة</button>`;
+    }
   }
   return html;
 }
@@ -2062,6 +2071,36 @@ async function savePlan(form) {
   await load();
   render();
   toast(base.id ? 'اتحفظ' : 'اتضاف القسط');
+}
+
+/* ---------- فحص الأقساط ----------
+   بيقارن اللي متخزن باللي الدفعات المسجلة بتقوله، ويوري الفرق قبل أي تغيير.
+   مفيش أي حاجة بتتكتب هنا: الكتابة في planAuditApply بس. */
+function planAuditRows() {
+  const r2 = (x) => Math.round((Number(x) || 0) * 100) / 100;
+  const paidTotalOf = (pl) => (pl.dues || []).reduce((n, d) => n + (d.status === 'paid' ? Plans.dueAmount(pl, d) : Plans.duePaid(d)), 0);
+  return (S.plans || []).map((p) => {
+    const before = Plans.migrate(p);
+    const after = Plans.repair(p, (S.entries || []).filter((e) => e.planId === p.id));
+    const b = { left: r2(Plans.totalLeft(before)), paid: r2(paidTotalOf(before)), paidCount: Plans.paidCount(before), next: Plans.nextDue(before) || '', active: before.active !== false };
+    const f = { left: r2(Plans.totalLeft(after)), paid: r2(paidTotalOf(after)), paidCount: Plans.paidCount(after), next: Plans.nextDue(after) || '', active: after.active !== false };
+    const changed = Math.abs(f.left - b.left) > 0.005 || Math.abs(f.paid - b.paid) > 0.005
+      || f.paidCount !== b.paidCount || f.next !== b.next || f.active !== b.active;
+    return { plan: p, before: b, after: f, changed, fixed: after };
+  });
+}
+
+async function planAuditApply() {
+  const rows = planAuditRows().filter((r) => r.changed);
+  if (!rows.length) { closeSheet(); return; }
+  let n = 0;
+  for (const r of rows) {
+    if (await DB.put('plans', r.fixed) !== false) n++;
+  }
+  await load();
+  closeSheet();
+  render();
+  toast(n ? 'اتصلح ' + (n === 1 ? 'قسط واحد' : n + ' أقساط') : 'مقدرتش أصلح، جرّب تاني');
 }
 
 /* ---------- salary ---------- */
@@ -3374,6 +3413,8 @@ const clickAction = async (ev) => {
       break;
     }
     case 'companyPlanDues': openCompanyPlanDues(id); break;
+    case 'openPlanAudit': openSheet('افحص أقساطي', V.planAuditSheet(planAuditRows()), 'الأقساط'); break;
+    case 'planAuditApply': await planAuditApply(); break;
     case 'ics': doIcs(); break;
     case 'viewPhoto': viewPhoto(id); break;
     case 'pickDocs': pendingUpload = null; if (!hasNative('pickDocuments')) { needApp(); break; } Native.pickDocuments(); break;
@@ -3874,6 +3915,37 @@ document.addEventListener('focusout', (ev) => {
 });
 
 let qTimer = null;
+/* اختيار من القوايم: عميل الشركة بيملا التليفون، وصنف المخزن بيملا السعر لو فاضي.
+   الكتابة الحرة زي ما هي: القوايم اقتراحات مش شرط. */
+document.addEventListener('change', (ev) => {
+  const t2 = ev.target;
+  if (!t2 || !t2.dataset) return;
+  if (t2.id === 'id-cust') {
+    const nm = String(t2.value || '').trim();
+    const c = (Company.state.customers || []).filter((x) => String(x.name || '').trim() === nm)[0];
+    const ph = document.getElementById('id-phone');
+    if (c && ph && !String(ph.value || '').trim() && c.phone) ph.value = c.phone;
+    return;
+  }
+  if (t2.dataset.inv === 'name' && invDraft) {
+    const i = Number(t2.dataset.i);
+    const it = invDraft.items[i];
+    if (!it) return;
+    const nm = String(t2.value || '').trim();
+    const hit = (Stock.state.items || []).filter((x) => String(x.name || '').trim() === nm)[0];
+    if (!hit || !(Number(hit.price) > 0)) return;
+    const priceEl = document.querySelector('[data-inv="price"][data-i="' + i + '"]');
+    if (priceEl && !String(priceEl.value || '').trim()) {
+      priceEl.value = U.moneyNum(Number(hit.price));
+      it.price = priceEl.value;
+      const line = document.getElementById('inv-line-' + i);
+      if (line) line.textContent = U.moneyNum(invLineTotal(it));
+      const tt = document.getElementById('invTotals');
+      if (tt) tt.innerHTML = invTotalsHTML();
+    }
+  }
+});
+
 document.addEventListener('input', (ev) => {
   if (ev.target.id === 'cy-amount' && ev.target.form) ev.target.form.dataset.amtTouched = '1';
   if (ev.target && ev.target.dataset && ev.target.dataset.inv && invDraft) {

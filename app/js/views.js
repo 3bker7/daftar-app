@@ -1520,6 +1520,12 @@ const V = (() => {
     <div class="btnrow" style="margin-bottom:12px">
       <button class="btn btn-quiet btn-block" type="button" data-act="openShare">${icon.share} شارك ملف أو فولدر</button>
     </div>
+    ${(() => {
+      if (!Profile.has('daily')) return '';
+      const pend = (S.invoices || []).filter((i) => i.collectedAt && !i.walletEntryId);
+      if (!pend.length) return '';
+      return `<div class="notice notice-warn" style="margin-bottom:12px">${icon.alert || ''}<div>${pend.length === 1 ? 'فاتورة آجلة اتحصّلت' : pend.length + ' فواتير آجلة اتحصّلت'} ولسه ماتسجلتش في المحفظة. <button class="linkbtn" type="button" data-act="openInvoiceView" data-id="${esc(pend[0].id)}">افتحها</button></div></div>`;
+    })()}
     ${(S.invoices || []).length ? `<div class="section" style="margin-top:6px">
       <div class="section-head"><h2>فواتير ببنود</h2><span class="tiny">${invList(S).length}${invList(S).length !== S.invoices.length ? ' من ' + S.invoices.length : ''}</span></div>
       <div class="card" style="padding:4px 16px"><div class="rows">${invList(S).sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).map((inv) => `<button class="row" type="button" data-act="openInvoiceView" data-id="${esc(inv.id)}">
@@ -1655,6 +1661,37 @@ const V = (() => {
     <p class="hint">اللي هتدفعه بيتسجل مرة واحدة بالمبلغ ده، وكل قسط منهم بيتعلّم مدفوع.</p>
     <div class="formfoot"><button class="btn btn-ghost" type="button" data-act="closeSheet">إلغاء</button></div>`;
 
+  /* شاشة فحص الأقساط: قبل وبعد لكل قسط، والتغيير بس بعد التأكيد */
+  const planAuditSheet = (rows) => {
+    const changed = rows.filter((r) => r.changed);
+    const same = rows.length - changed.length;
+    const line = (label, b, a2, fmt) => {
+      const same2 = String(fmt(b)) === String(fmt(a2));
+      return `<div class="row" style="display:flex;justify-content:space-between;gap:8px;padding:6px 0">
+        <span class="tiny">${esc(label)}</span>
+        <span class="num" style="font-size:13px">${same2 ? esc(fmt(b)) : `<span style="opacity:.6">${esc(fmt(b))}</span> ← <b>${esc(fmt(a2))}</b>`}</span>
+      </div>`;
+    };
+    const card = (r) => `<div class="card" style="padding:12px 16px;margin-bottom:8px">
+      <div style="font-weight:600;font-size:14.5px">${esc(r.plan.title || 'قسط')}</div>
+      ${r.changed ? `<div style="margin-top:4px">
+        ${line('فاضل', r.before.left, r.after.left, (x) => money(x))}
+        ${line('مدفوع', r.before.paid, r.after.paid, (x) => money(x))}
+        ${line('أقساط مدفوعة', r.before.paidCount, r.after.paidCount, (x) => x + '')}
+        ${line('أقرب ميعاد', r.before.next, r.after.next, (x) => (x ? fmtDate(x) : 'خلص'))}
+      </div>` : '<p class="tiny" style="margin-top:4px">مطابق للمدفوعات المسجلة.</p>'}
+    </div>`;
+    return `<div class="section">
+      <p class="hint" style="margin-top:0">ده فحص بس. مفيش حاجة هتتغير غير لما تدوس «طبّق التصحيح». الأرقام اللي على الشمال اللي متخزن، واللي على اليمين بعد الحساب من الدفعات.</p>
+      ${rows.length ? rows.map(card).join('') : '<p class="hint">مفيش أقساط تفحصها.</p>'}
+      ${same ? `<p class="tiny">${same === 1 ? 'قسط واحد مطابق' : same + ' أقساط مطابقة'} مفيش فيهم حاجة تتصلح.</p>` : ''}
+      <div class="formfoot" style="margin-top:12px">
+        ${changed.length ? '<button class="btn btn-primary" type="button" data-act="planAuditApply">طبّق التصحيح على ' + (changed.length === 1 ? 'قسط واحد' : changed.length + ' أقساط') + '</button>' : ''}
+        <button class="btn btn-ghost" type="button" data-act="closeSheet">${changed.length ? 'سيبها زي ما هي' : 'تمام'}</button>
+      </div>
+    </div>`;
+  };
+
   const plans = (S) => {
     const q = String(S.planQ || '').trim();
     const match = (p) => !q || String(p.title || '').indexOf(q) > -1 || String(p.lender || '').indexOf(q) > -1;
@@ -1669,7 +1706,8 @@ const V = (() => {
       <div style="display:flex;gap:8px;margin-top:12px">
         <button class="btn btn-primary btn-sm" type="button" data-act="newPlan" style="flex:1">${icon.plus} قسط جديد</button>
         ${Native ? '' : `<button class="btn btn-sm" type="button" data-act="ics" style="flex:1">${icon.cal} التقويم</button>`}
-      </div>`;
+      </div>
+      ${S.plans.length ? `<button class="btn btn-quiet btn-block" type="button" data-act="openPlanAudit" style="margin-top:8px">${icon.check || ''} افحص أقساطي</button>${hintBox('planAudit')}` : ''}`;
 
     if (active.length) {
       const allLeft = active.reduce((n, p) => n + Plans.totalLeft(p), 0);
@@ -1809,5 +1847,5 @@ const V = (() => {
       <p class="tiny" style="text-align:center">Ingobia — بياناتك على جهازك، بإثبات كل دفعة.</p>`;
   };
 
-  return { invList, catIcon, sectionPreview, SECTIONS, dataBroken, drawerList, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, STORE_CATS, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
+  return { invList, planAuditSheet, catIcon, sectionPreview, SECTIONS, dataBroken, drawerList, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, STORE_CATS, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
 })();
