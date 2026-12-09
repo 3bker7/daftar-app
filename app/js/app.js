@@ -3862,8 +3862,10 @@ window.daftarResume = () => { refreshPerm(); if (typeof render === 'function' &&
 document.addEventListener('change', (ev) => {
   const form = document.getElementById('stockAddForm');
   if (!form || !ev.target || !form.contains(ev.target)) return;
+  if (!form.elements.pay) return;
   const pay = form.elements.pay.value;
   const w = form.elements.wallet;
+  if (!w) return;
   const note = document.getElementById('sa-wallet-note');
   if (ev.target.name === 'pay') {
     w.disabled = pay !== 'cash';

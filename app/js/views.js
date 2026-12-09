@@ -1116,14 +1116,14 @@ const V = (() => {
         <div class="field"><label for="sm-date">التاريخ</label><input class="input num" id="sm-date" name="date" type="date" value="${U.todayISO()}"></div>
         <div class="field"><label for="sm-note">ملاحظات</label><input class="input" id="sm-note" name="note" placeholder=""></div>
       </div>
-      <div class="field"><label for="sa-pay">الدفع</label>
-        <select class="input" id="sa-pay" name="pay"><option value="">اختار</option><option value="cash">نقدي</option><option value="credit">آجل</option></select></div>
-      <label class="checkline" style="display:flex;gap:8px;align-items:flex-start;margin-top:10px">
+      ${Profile.has('daily') ? `<div class="field"><label for="sa-pay">الدفع</label>
+        <select class="input" id="sa-pay" name="pay"><option value="">اختار</option><option value="cash">نقدي</option><option value="credit">آجل</option></select></div>` : ''}
+      ${Profile.has('daily') ? `<label class="checkline" style="display:flex;gap:8px;align-items:flex-start;margin-top:10px">
         <input type="checkbox" id="sa-wallet" name="wallet" value="1" disabled>
         <span class="tiny">سجّل الفلوس في المحفظة كمان <span id="sa-wallet-note">(مقفول: بيفتح لوحده في البيع النقدي)</span></span>
       </label>
       <div class="field" id="sa-catbox"><label for="sa-cat">فئة المخزن</label>
-        <select class="input" id="sa-cat" name="storeCat" disabled>${STORE_CATS.map((c) => `<option value="${U.esc(c)}">${U.esc(c)}</option>`).join('')}</select></div>
+        <select class="input" id="sa-cat" name="storeCat" disabled>${STORE_CATS.map((c) => `<option value="${U.esc(c)}">${U.esc(c)}</option>`).join('')}</select></div>` : ''}
       <div class="formfoot">
         <button class="btn btn-primary" type="button" data-act="stockAddGo" data-kind="in">داخل المخزن</button>
         <button class="btn" type="button" data-act="stockAddGo" data-kind="out">خارج من المخزن</button>
