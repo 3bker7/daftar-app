@@ -90,6 +90,7 @@ const Profile = (() => {
 
   /* which home cards exist */
   const cards = () => ({
+    wallet: has('daily'),
     summary: has('daily') || has('invoices'),
     went: has('daily'),
     nextDue: has('installments') || has('company'),
@@ -101,5 +102,17 @@ const Profile = (() => {
      turned off disappeared from the add screen, and he could not record an expense.
      Every category stays available. */
 
-  return { PURPOSES, SUGGESTED, state, load, save, has, any, tabs, tabsFor, bar, cards };
+  /* الزرار الكبير في الرئيسية والـ+ بيفتحوا شيت أول عالم مفعّل عنده، مش المحفظة دايمًا */
+  const addFor = (tab) => {
+    if (tab && tab !== 'home' && tab !== 'settings') return tab;
+    if (has('daily')) return 'wallet';
+    if (has('store')) return 'store';
+    if (has('installments')) return 'plans';
+    if (has('company')) return 'company';
+    if (has('invoices')) return 'archive';
+    return 'wallet';
+  };
+  const ADD_LABEL = { wallet: 'حركة محفظتي جديدة', store: 'حركة مخزن جديدة', plans: 'قسط أو دين جديد', company: 'عميل جديد', archive: 'فاتورة جديدة' };
+
+  return { addFor, ADD_LABEL, PURPOSES, SUGGESTED, state, load, save, has, any, tabs, tabsFor, bar, cards };
 })();

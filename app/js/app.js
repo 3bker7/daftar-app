@@ -265,8 +265,8 @@ function render(opts = {}) {
   view.innerHTML = V[S.tab](S);
   view.dataset.section = S.tab;
   {
-    const AD = { home: ['حركة', '#241f21'], archive: ['فاتورة', '#3f5f8a'], plans: ['قسط', '#8a5f1e'], company: ['عميل', '#1f6f66'], store: ['مخزن', '#6a4c93'], friends: ['مشاركة', '#241f21'], settings: ['حركة', '#241f21'] };
-    const a = AD[S.tab] || AD.home;
+    const AD = { wallet: ['حركة', '#241f21'], archive: ['فاتورة', '#3f5f8a'], plans: ['قسط', '#8a5f1e'], company: ['عميل', '#1f6f66'], store: ['مخزن', '#6a4c93'], friends: ['مشاركة', '#241f21'] };
+    const a = AD[Profile.addFor(S.tab)] || AD[S.tab] || AD.wallet;
     const btn = document.querySelector('.tab-add');
     if (btn) {
       const circ = btn.querySelector('.tab-add-circle');
@@ -385,7 +385,8 @@ async function openAddFor(tab0) {
   /* القسم اللي على الشاشة هو اللي بيحدد الشيت. لو الحالة اختلفت لأي سبب، بنقرا
      القسم من الصفحة نفسها، عشان زرار الإضافة مايفتحش شيت قسم تاني */
   const shown = (view && view.dataset && view.dataset.section) || '';
-  const tab = (tab0 && tab0 !== 'home') ? tab0 : (shown || tab0);
+  const tab0b = (tab0 && tab0 !== 'home') ? tab0 : (shown || tab0);
+  const tab = Profile.addFor(tab0b);
   if (tab === 'store') { openSheet('حركة مخزن', V.stockMoveStart(S), 'المخزن'); return; }
   if (tab === 'company') { openSheet('شركة', V.companyAdd(S), 'شركة'); return; }
   if (tab === 'plans') { openPlanForm(); return; }

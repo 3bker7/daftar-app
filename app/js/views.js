@@ -456,7 +456,7 @@ const V = (() => {
         <div class="sum-cell"><span>الدخل</span><b class="num mv-in" dir="ltr">${moneyNum(mv.income)}</b></div>
       </div>
     </section>` : '';
-    html += `<div class="section" style="margin-top:12px">${salaryBlock(S)}</div>`;
+    if (cards.wallet) html += `<div class="section" style="margin-top:12px">${salaryBlock(S)}</div>`;
     html += worldCards(S);
 
     if (cards.went) html += `<div class="section">
@@ -484,7 +484,7 @@ const V = (() => {
     }
 
     const recList = S.recurring || [];
-    html += `<div class="section">
+    if (cards.wallet) html += `<div class="section">
       <div class="section-head"><h2>حركات متكررة</h2>${recList.length ? '<button class="linkbtn" type="button" data-act="openRecurring">إدارة</button>' : ''}</div>
       ${recList.length
         ? `<div class="card" style="padding:4px 16px"><div class="rows">${recList.map((r) => `<button class="row" type="button" data-act="openRecurring">
@@ -503,9 +503,10 @@ const V = (() => {
 
     if ((S.restored || []).length) html += `<div class="notice notice-soft">${icon.check}<div><b>رجعت نسخة سابقة من الموبايل.</b> الملف الأخير مكانش مقروء، فالتطبيق قرا اللي قبله.</div></div>`;
     html += permNotice(S);
-    html += salaryNotice(S);
+    if (cards.wallet) html += salaryNotice(S);
 
-    html += `<div class="newbar"><button class="btn btn-primary btn-save" type="button" data-act="newEntry">حركة محفظتي جديدة</button><p class="tiny" style="text-align:center;margin-top:8px">الإصدار ${esc(window.APP_VERSION || '')}</p></div>`;
+    const homeTarget = Profile.addFor('home');
+    html += `<div class="newbar"><button class="btn btn-primary btn-save" type="button" data-act="${homeTarget === 'wallet' ? 'newEntry' : 'addHere'}">${esc(Profile.ADD_LABEL[homeTarget] || 'جديد')}</button><p class="tiny" style="text-align:center;margin-top:8px">الإصدار ${esc(window.APP_VERSION || '')}</p></div>`;
 
     return html;
   };
