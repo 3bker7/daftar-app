@@ -120,8 +120,13 @@ const Company = (() => {
       const left = Math.max(0, (Number(d.amount) || 0) - (Number(d.paid) || 0));
       return n + (left * (Number(p.penaltyPct) || 0)) / 100;
     }, 0);
+    const principal = late.reduce((n, d) => n + Math.max(0, (Number(d.amount) || 0) - (Number(d.paid) || 0)), 0);
+    const leftAll = late.reduce((n, d) => n + Math.max(0, (Number(d.amount) || 0) + (Number(d.fine) || 0) - (Number(d.paid) || 0)), 0);
     return {
       count: late.length,
+      /* إجمالي المتأخر = أصل القسط + الغرامة اللي عليه، مش مبلغ القسط لوحده */
+      principal: Math.round(principal * 100) / 100,
+      left: Math.round(leftAll * 100) / 100,
       penalty: Math.round(stored * 100) / 100,
       suggested: Math.round(suggested * 100) / 100,
       inGrace: inGrace.length,

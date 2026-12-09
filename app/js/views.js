@@ -530,7 +530,8 @@ const V = (() => {
         <span class="row-sub">${paid ? 'دفع ' + U.moneyNum(paid) : 'لسه مدفعش'} · فاضل عليه ${U.moneyNum(left)}${nd ? ' · الجاي ' + U.fmtShort(nd) : ''}</span>
       </div>
       <div class="progress" style="margin-top:10px"><i style="width:${pct}%"></i></div>
-      ${li.count ? `<p class="tiny" style="color:#b3453c;margin-top:8px">${li.count === 1 ? 'قسط واحد متأخر' : li.count + ' أقساط متأخرة'}${li.penalty ? ' · غرامة متسجلة ' + U.money(li.penalty) : ''}${li.suggested ? ' · غرامة لسه ماتضافتش ' + U.money(li.suggested) : ''}${p.graceDays ? ' · سماح ' + p.graceDays + ' يوم' : ''}</p>` : ''}
+      ${li.count ? `<p class="tiny" style="color:#b3453c;margin-top:8px">${li.count === 1 ? 'قسط واحد متأخر' : li.count + ' أقساط متأخرة'}${p.graceDays ? ' · سماح ' + p.graceDays + ' يوم' : ''}</p>
+      <p class="tiny" style="color:#b3453c;margin-top:4px">إجمالي المتأخر <b>${U.money(li.left)}</b> — منها أصل القسط ${U.money(li.principal)}${li.penalty ? '، وغرامة متسجلة ' + U.money(li.penalty) : ''}${li.suggested ? '، وغرامة لسه ماتضافتش ' + U.money(li.suggested) : ''}</p>` : ''}
       ${li.inGrace ? `<p class="tiny" style="color:#8a5f1e;margin-top:6px">${icon.clock || ''} ${li.inGrace === 1 ? 'قسط واحد داخل أيام السماح' : li.inGrace + ' أقساط داخل أيام السماح'} · مش متأخر لسه ومش عليه غرامة</p>` : ''}
       ${fines.length ? `<div class="rows" style="margin-top:10px">${fines.map((f) => `<div class="row">
         <span class="row-body"><span class="row-title">قسط ${U.fmtShort(f.due)} · غرامة ${U.money(f.amount)}</span><span class="row-sub">ماتضافتش، لازم تضيفها بنفسك</span></span>
@@ -652,6 +653,7 @@ const V = (() => {
       <div class="field">
         <label for="cy-amount">المبلغ اللي دفعه</label>
         <input class="input num" id="cy-amount" name="amount" type="number" inputmode="decimal" step="0.01" min="0" max="${U.esc(fines.length ? total : left)}" placeholder="0" value="${U.esc(fines.length ? total : left)}">
+        <button class="chip owed-chip" type="button" data-act="fillOwed" data-id="${U.esc(fines.length ? total : left)}">المبلغ المستحق ${U.money(fines.length ? total : left)}</button>
       </div>
       <div class="field">
         <label for="cy-date">تاريخ الدفع</label>
@@ -1412,6 +1414,7 @@ const V = (() => {
           })()}</div>
       </div>
       ${prog != null ? `<div class="progress"><i style="width:${prog}%"></i></div>` : ''}
+      ${sum.lateCount ? `<p class="tiny" style="color:#b3453c;margin:6px 0 0">إجمالي المتأخر <b>${money(sum.lateTotal)}</b> على ${sum.lateCount === 1 ? 'قسط واحد' : sum.lateCount + ' أقساط'}</p>` : ''}
       <div class="plan-due">
         <span class="pill ${pill}">${sum.nextDue ? esc(dueText(sum.nextDue)) : 'خلص'}</span>
         ${sum.nextDue ? `<span class="tiny">${esc(fmtDate(sum.nextDue))}</span>` : ''}
@@ -1435,7 +1438,7 @@ const V = (() => {
     <div class="formfoot"><button class="btn btn-ghost" type="button" data-act="closeSheet">إلغاء</button></div>`;
 
   const plans = (S) => {
-    const active = S.plans.filter((p) => p.active !== false).sort((a, b) => a.nextDue.localeCompare(b.nextDue));
+    const active = S.plans.filter((p) => p.active !== false).sort((a, b) => String(a.nextDue || '').localeCompare(String(b.nextDue || '')));
     const done = S.plans.filter((p) => p.active === false);
 
     const notice = Native

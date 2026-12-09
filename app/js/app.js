@@ -405,7 +405,7 @@ function entryFormHTML(pre, entry) {
     const hit = Categories.LIST.filter((c) => Categories.norm(c.name) === Categories.norm(f.name))[0];
     return hit ? hit.id : 'folder:' + f.id;
   };
-  const currentCat = catOf(entry ? entry.folderId : null);
+  const currentCat = catOf(entry ? entry.folderId : (pre.folderId || null)) || (pre.lockCat ? 'installment' : '');
   /* his own folders show up as categories, but only in the grid that fits them */
   const extraFolders = type !== 'expense' ? [] : S.folders.filter((f) => !Categories.LIST.some((c) => Categories.norm(c.name) === Categories.norm(f.name)));
   /* every category of this kind stays on screen. Turning a section off hides the
@@ -430,15 +430,24 @@ function entryFormHTML(pre, entry) {
         <input class="amount-input num" id="f-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="${amount === '' ? '' : U.esc(amount)}">
         <span class="amount-cur">ج.م</span>
       </div>
+      ${pre.owed ? `<button class="chip owed-chip" type="button" data-act="fillOwed" data-id="${U.esc(pre.owed)}">المبلغ المستحق ${U.money(pre.owed)}</button>` : ''}
     </div>
 
     <div class="field">
       <label>${type === 'income' ? 'مصدر الدخل' : 'الفئة'}</label>
-      <div class="catgrid">
+      ${pre.lockCat ? `<input type="hidden" name="category" value="${U.esc(currentCat)}">
+      <div class="catgrid locked">${(() => {
+        const hit = Categories.byId(currentCat);
+        const nm = hit ? hit.name : (pre.folderName || 'قسط');
+        const ic = (hit && hit.icon) || 'card';
+        return `<span class="cattile on"><span class="cat-ico">${V.catIcon(ic)}</span><span class="cat-name">${U.esc(nm)}</span></span>`;
+      })()}</div>
+      <p class="hint">الفئة والمحفظة محسوبين على القسط ده، مش محتاج تختارهم تاني.</p>`
+      : `<div class="catgrid">
         ${cats.map((c) => catTile(c.id, c.name, c.icon)).join('')}
         ${extraFolders.map((f) => catTile('folder:' + f.id, f.name, 'folder')).join('')}
         ${type === 'income' ? '' : catTile('', 'بدون فئة', 'dots')}
-      </div>
+      </div>`}
     </div>
 
     <div class="field">
@@ -769,6 +778,11 @@ function startPayment(p, n) {
     planId: p.id,
     title: p.title,
     amount: total,
+    /* المبلغ المستحق: زرار واحد بيرجّع المبلغ للرقم الصح لو غيّره */
+    owed: total,
+    /* الفئة والمحفظة بيبدأوا مختارين من القسط نفسه */
+    lockCat: true,
+    folderId: p.folderId || null,
     date: U.todayISO(),
     folderName: f ? f.name : '',
     payCount: count,
@@ -1912,6 +1926,16 @@ const clickAction = async (ev) => {
       const offer = Plans.offer(p, U.todayISO());
       if (offer.lateCount > 1) { sheetCtx = { kind: 'payCount', planId: p.id }; openSheet('بتدفع كام قسط؟', V.payCountSheet(p, offer)); break; }
       startPayment(p, 1);
+      break;
+    }
+    case 'fillOwed': {
+      const box = document.getElementById('f-amount') || document.getElementById('cy-amount');
+      if (!box) break;
+      const n = Number(id);
+      box.value = isFinite(n) ? String(Math.round(n * 100) / 100) : '';
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      box.dispatchEvent(new Event('focusout', { bubbles: true }));
+      toast('المبلغ المستحق اتحط');
       break;
     }
     case 'payCountPick': {
