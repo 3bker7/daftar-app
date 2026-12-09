@@ -609,7 +609,7 @@ async function runRecurring() {
 
 function recurringSheetHTML() {
   const list = S.recurring || [];
-  const catOpts = Categories.LIST.map((c) => `<option value="${U.esc(c.id)}">${U.esc(c.name)}</option>`).join('');
+  const folOpts = (S.folders || []).map((f) => `<option value="${U.esc(f.id)}">${U.esc(f.name)}</option>`).join('');
   return `<div class="section-head"><h2>حركات متكررة</h2><span class="tiny">${list.length || ''}</span></div>
     ${list.length ? `<div class="card" style="padding:6px 14px"><div class="rows">${list.map((r) => `<div class="row" style="display:flex;align-items:center;gap:8px">
       <span class="row-main" style="flex:1;min-width:0">
@@ -630,15 +630,15 @@ function recurringSheetHTML() {
       </div>
       <div class="field">
         <label for="rc-type">النوع</label>
-        <select class="input" id="rc-type" onchange="recurCatFilter()">
+        <select class="input" id="rc-type">
           <option value="expense">مصروف (بيخرج من المحفظة)</option>
           <option value="income">دخل (بيدخل المحفظة)</option>
         </select>
       </div>
-      <div class="field">
-        <label for="rc-cat">الفئة</label>
-        <select class="input" id="rc-cat"><option value="">بدون فئة</option>${catOpts}</select>
-      </div>
+      ${folOpts ? `<div class="field">
+        <label for="rc-cat">الفولدر</label>
+        <select class="input" id="rc-cat"><option value="">بدون فولدر</option>${folOpts}</select>
+      </div>` : ''}
       <div class="field">
         <label for="rc-every">كل قد إيه؟</label>
         <select class="input" id="rc-every">
@@ -657,24 +657,6 @@ function recurringSheetHTML() {
       <p class="hint">هيتسجل لوحده في نفس اليوم كل شهر، وتقدر توقفه أو تعدله من هنا.</p>
       <div class="savebar"><button class="btn btn-primary btn-save" type="submit">ضيف الحركة المتكررة</button></div>
     </form>`;
-}
-
-function recurCatFilter() {
-  const typeEl = document.getElementById('rc-type');
-  const catEl = document.getElementById('rc-cat');
-  if (!typeEl || !catEl) return;
-  const kind = typeEl.value === 'income' ? 'income' : 'expense';
-  let first = '';
-  for (const opt of Array.from(catEl.options)) {
-    if (!opt.value) continue;
-    const c = Categories.LIST.filter((x) => x.id === opt.value)[0];
-    const ok = !c || c.kind === kind;
-    opt.hidden = !ok;
-    opt.disabled = !ok;
-    if (ok && !first) first = opt.value;
-  }
-  const cur = catEl.value ? Categories.LIST.filter((x) => x.id === catEl.value)[0] : null;
-  if (cur && cur.kind !== kind) catEl.value = '';
 }
 
 function openRecurring() {
