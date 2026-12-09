@@ -1181,6 +1181,66 @@ function entryPrintable(e, folderName) {
 }
 
 /* ---------- entry detail ---------- */
+/* ---------- معاينة الملفات جوه التطبيق ---------- */
+function b64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function renderPdf(bytes) {
+  const wrap = document.getElementById('pdfwrap');
+  if (!wrap) return;
+  if (!window.pdfjsLib) { wrap.innerHTML = '<p class="hint">المعاينة مش متاحة في النسخة دي. افتح الملف من برّه.</p>'; return; }
+  try {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.js';
+    const doc = await pdfjsLib.getDocument({ data: bytes }).promise;
+    wrap.innerHTML = '';
+    const total = Math.min(doc.numPages, 20);
+    const dpr = window.devicePixelRatio || 1;
+    for (let n = 1; n <= total; n++) {
+      const page = await doc.getPage(n);
+      const base = page.getViewport({ scale: 1 });
+      const width = Math.min(window.innerWidth - 44, 900);
+      const vp = page.getViewport({ scale: (width / base.width) * dpr });
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(vp.width);
+      cv.height = Math.round(vp.height);
+      cv.className = 'pdfpage';
+      cv.style.width = '100%';
+      wrap.appendChild(cv);
+      await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    }
+    if (doc.numPages > total) {
+      wrap.insertAdjacentHTML('beforeend', `<p class="hint">باقي ${doc.numPages - total} صفحة. افتح الملف من برّه لو محتاجهم.</p>`);
+    }
+  } catch (err) {
+    wrap.innerHTML = '<p class="hint">الملف ده مش مقروء كـ PDF.</p>';
+  }
+}
+
+async function openDocPreview(id, ext) {
+  const e = String(ext || '').toLowerCase();
+  if (!hasNative('docRead')) {
+    if (hasNative('openDoc')) { Native.openDoc(id, ext); return; }
+    needApp();
+    return;
+  }
+  const b64 = Native.docRead(id, ext);
+  if (!b64) { toast('مقدرتش أقرا الملف ده'); return; }
+  const bytes = b64ToBytes(b64);
+  if (e === 'pdf') {
+    openSheet('معاينة الفاتورة', '<div id="pdfwrap"><p class="hint">بفتح الملف…</p></div>', 'الملف');
+    renderPdf(bytes);
+    return;
+  }
+  const mime = e === 'png' ? 'image/png' : (e === 'jpg' || e === 'jpeg') ? 'image/jpeg' : '';
+  if (!mime) { if (hasNative('openDoc')) Native.openDoc(id, ext); return; }
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+  openSheet('معاينة الفاتورة', `<div id="pdfwrap"><img class="docimg" src="${url}" alt=""></div>`, 'الملف');
+}
+
 function openEntryDetail(id) {
   const e = S.entries.find((x) => x.id === id);
   if (!e) return;
@@ -2636,7 +2696,7 @@ const clickAction = async (ev) => {
       try { Native.printDoc(id, t.dataset.ext || 'pdf'); } catch (err) { needApp(); }
       break;
     }
-    case 'openDoc': if (!hasNative('openDoc')) { needApp(); break; } Native.openDoc(id, t.dataset.ext); break;
+    case 'openDoc': await openDocPreview(id, t.dataset.ext); break;
     case 'saveDoc': if (Native) { const ok = Native.saveDoc(id, t.dataset.ext, t.dataset.name || ''); toast(ok ? 'اتحفظ في مجلد التنزيلات، جوه فولدر Ingobia' : 'مقدرتش أحفظ الملف'); } break;
     case 'setStorage': await setStorageMode(t.dataset.mode); break;
     case 'savePhoto': if (!hasNative('savePhoto')) { needApp(); break; } { const ok = Native.savePhoto(id); toast(ok ? 'اتحفظت في معرض الصور (Pictures/Ingobia)' : NEED_APP); } break;
