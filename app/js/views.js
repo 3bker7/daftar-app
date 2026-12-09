@@ -1537,6 +1537,7 @@ const V = (() => {
       ${graceLine}
       <div class="plan-actions">
         <button class="btn btn-primary btn-sm" type="button" data-act="payPlan" data-id="${esc(p.id)}">${icon.check} ادفع القسط</button>
+        <button class="btn btn-sm" type="button" data-act="openPlanDues" data-id="${esc(p.id)}">المواعيد</button>
         <button class="btn btn-sm" type="button" data-act="editPlan" data-id="${esc(p.id)}">تعديل</button>
       </div>
     </div>`;
@@ -1563,6 +1564,19 @@ const V = (() => {
         <button class="btn btn-primary btn-sm" type="button" data-act="newPlan" style="flex:1">${icon.plus} قسط جديد</button>
         ${Native ? '' : `<button class="btn btn-sm" type="button" data-act="ics" style="flex:1">${icon.cal} التقويم</button>`}
       </div>`;
+
+    if (active.length) {
+      const allLeft = active.reduce((n, p) => n + Plans.totalLeft(p), 0);
+      const allLate = active.reduce((n, p) => n + Plans.summary(p).lateTotal, 0);
+      const nextOne = active.map((p) => Plans.nextDue(p)).filter(Boolean).sort()[0];
+      html += `<div class="card" style="padding:14px 16px;margin-top:12px">
+        <div style="display:flex;justify-content:space-between;gap:10px;text-align:center">
+          <div style="flex:1"><div class="tiny">فاضل عليك</div><div class="num" style="font-size:19px;font-weight:700">${moneyNum(allLeft)} <span class="tiny">ج.م</span></div></div>
+          <div style="flex:1"><div class="tiny">متأخر</div><div class="num" style="font-size:19px;font-weight:700;color:${allLate > 0 ? '#b3453c' : 'inherit'}">${moneyNum(allLate)} <span class="tiny">ج.م</span></div></div>
+          <div style="flex:1"><div class="tiny">أقرب ميعاد</div><div style="font-size:13px;font-weight:600;margin-top:4px">${nextOne ? esc(fmtShort(nextOne)) : '—'}</div></div>
+        </div>
+      </div>`;
+    }
 
     html += `<div class="section">
       ${active.length ? active.map(planCard).join('') : emptyBlock('مفيش أقساط', 'ضيف قسط مرة واحدة بموعده، وIngobia هيحسبلك فاضل كام يوم كل مرة.', `<button class="btn btn-primary" type="button" data-act="newPlan">ضيف قسط</button>`)}

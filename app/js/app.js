@@ -1194,8 +1194,16 @@ async function renderPdf(bytes) {
   if (!wrap) return;
   if (!window.pdfjsLib) { wrap.innerHTML = '<p class="hint">المعاينة مش متاحة في النسخة دي. افتح الملف من برّه.</p>'; return; }
   try {
-    pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.js';
-    const doc = await pdfjsLib.getDocument({ data: bytes }).promise;
+    pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdfjs/pdf.worker.min.js';
+    /* الخرائط والخطوط الاحتياطية جوه التطبيق: من غيرها العربي في الـPDF بيطلع حروفه متقطعة */
+    const doc = await pdfjsLib.getDocument({
+      data: bytes,
+      cMapUrl: './vendor/pdfjs/cmaps/',
+      cMapPacked: true,
+      standardFontDataUrl: './vendor/pdfjs/standard_fonts/',
+      /* الخطوط اللي جوه الملف نفسه، مش خطوط النظام: خطوط النظام بتلخبط ترتيب حروف العربي */
+      useSystemFonts: false
+    }).promise;
     wrap.innerHTML = '';
     const total = Math.min(doc.numPages, 20);
     const dpr = window.devicePixelRatio || 1;
@@ -1209,8 +1217,12 @@ async function renderPdf(bytes) {
       cv.height = Math.round(vp.height);
       cv.className = 'pdfpage';
       cv.style.width = '100%';
+      /* الكانفس لازم يكون LTR: التطبيق RTL، وكان بيقلب ترتيب الكلام العربي جوه الـPDF */
+      cv.style.direction = 'ltr';
       wrap.appendChild(cv);
-      await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+      const ctx2 = cv.getContext('2d');
+      ctx2.direction = 'ltr';
+      await page.render({ canvasContext: ctx2, viewport: vp }).promise;
     }
     if (doc.numPages > total) {
       wrap.insertAdjacentHTML('beforeend', `<p class="hint">باقي ${doc.numPages - total} صفحة. افتح الملف من برّه لو محتاجهم.</p>`);
@@ -1358,6 +1370,50 @@ function startPayment(p, n) {
     payCount: count,
     note: count === 1 ? '' : `بيدفع ${count} أقساط`
   });
+}
+
+/* ---------- كل مواعيد القسط ---------- */
+function planDuesHTML(p) {
+  const m = Plans.migrate(p);
+  const dues = m.dues || [];
+  const today = U.todayISO();
+  const totalLeft = Plans.totalLeft(p);
+  const paidAll = dues.reduce((n, d) => n + Plans.duePaid(d), 0);
+  const rows = dues.map((d, i) => {
+    const amt = Plans.dueAmount(p, d);
+    const paid = Plans.duePaid(d);
+    const left = Plans.dueLeft(p, d);
+    const isPaid = d.status === 'paid' || left <= 0.005;
+    const late = !isPaid && d.due < today;
+    const pill = isPaid ? 'pill-teal' : late ? 'pill-red' : 'pill-amber';
+    const word = isPaid ? 'مدفوع' : late ? 'متأخر' : 'فاضل';
+    const extra = paid > 0.005 && !isPaid ? `<span class="row-sub">دفعت ${U.money(paid)} · فاضل ${U.money(left)}</span>` : '';
+    return `<div class="row" style="display:flex;align-items:center;gap:8px">
+      <span class="row-main" style="flex:1;min-width:0">
+        <span class="row-title">القسط ${d.n || i + 1}</span>
+        <span class="row-sub">${U.fmtDate(d.due)}</span>
+        ${extra}
+      </span>
+      <span class="pill ${pill}">${word}</span>
+      <span class="row-amount num">${U.money(amt)}</span>
+    </div>`;
+  }).join('');
+  return `<div class="card" style="padding:14px 16px;margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;gap:10px">
+        <div><div class="tiny">فاضل عليك</div><div class="num" style="font-size:20px;font-weight:700">${U.money(totalLeft)}</div></div>
+        <div style="text-align:left"><div class="tiny">دفعت لحد دلوقتي</div><div class="num" style="font-size:20px;font-weight:700">${U.money(paidAll)}</div></div>
+      </div>
+    </div>
+    <div class="section-head"><h2>كل المواعيد</h2><span class="tiny">${dues.length}</span></div>
+    <div class="card" style="padding:4px 16px"><div class="rows">${rows || '<p class="hint" style="padding:12px 0">مفيش مواعيد لسه.</p>'}</div></div>
+    <p class="hint">الميعاد اللي فات ولسه متدفعش بيتحسب متأخر، والفاضل منه هو اللي بيتحسب مش المبلغ كامل.</p>`;
+}
+
+function openPlanDues(id) {
+  const p = S.plans.find((x) => x.id === id);
+  if (!p) return;
+  sheetCtx = { kind: 'planDues', planId: id };
+  openSheet('مواعيد القسط', planDuesHTML(p), 'الأقساط');
 }
 
 /* ---------- plan form ---------- */
@@ -2650,6 +2706,7 @@ const clickAction = async (ev) => {
       }
       break;
     }
+    case 'openPlanDues': openPlanDues(id); break;
     case 'ics': doIcs(); break;
     case 'viewPhoto': viewPhoto(id); break;
     case 'pickDocs': pendingUpload = null; if (!hasNative('pickDocuments')) { needApp(); break; } Native.pickDocuments(); break;
