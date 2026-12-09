@@ -1623,12 +1623,13 @@ const V = (() => {
     const sum = Plans.summary(p);
     const late = sum.status === 'late';
     const soon = sum.daysToNext != null && sum.daysToNext >= 0 && sum.daysToNext <= (Number(p.reminderDays) || 0);
-    const pill = late ? 'pill-red' : sum.status === 'grace' ? 'pill-amber' : soon ? 'pill-amber' : 'pill-teal';
+    const pill = late ? 'pill-red' : soon ? 'pill-amber' : 'pill-teal';
     const repeatText = p.repeat === 'weekly' ? 'كل أسبوع' : p.repeat === 'yearly' ? 'كل سنة' : p.repeat === 'once' ? 'مرة واحدة' : 'كل شهر';
     const paid = sum.paid;
     const prog = p.count ? Math.min(100, Math.round((paid / p.count) * 100)) : null;
-    const graceLine = sum.graceEnd
-      ? `<div class="plan-due"><span class="pill ${sum.daysToGraceEnd != null && sum.daysToGraceEnd <= 30 ? 'pill-red' : 'pill-teal'}">${sum.daysToGraceEnd != null && sum.daysToGraceEnd >= 0 ? 'فاضل ' + sum.daysToGraceEnd + ' يوم للسماح' : 'خلص السماح'}</span><span class="tiny">آخر يوم ${esc(fmtDate(sum.graceEnd))}</span></div>`
+    /* السماح بيتكتب عن القسط اللي فات ميعاده، بنفس التاريخ اللي الغرامة بتبدأ منه */
+    const graceLine = sum.graceDue
+      ? `<div class="plan-due"><span class="pill ${sum.graceDue.days >= 0 ? 'pill-amber' : 'pill-teal'}">${sum.graceDue.days >= 0 ? 'فاضل ' + U.dayWord(sum.graceDue.days) + ' قبل الغرامة' : 'خلص السماح'}</span><span class="tiny">${sum.graceDue.days >= 0 ? 'آخر يوم ' : 'آخر يوم كان '}${esc(fmtDate(sum.graceDue.end))}</span></div>`
       : '';
     return `<div class="plan${late ? ' late' : ''}">
       <div class="plan-top">

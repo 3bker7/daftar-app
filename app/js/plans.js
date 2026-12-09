@@ -227,15 +227,26 @@ const Plans = (() => {
     return fixed;
   };
 
-  /* A debt ends on a date; after it there is a grace window, and a penalty after that. */
-  const graceEnd = (p) => {
-    if (!p.end) return '';
-    return U.addDays(p.end, Number(p.graceDays) || 0);
+  /* السماح بيتحسب على القسط نفسه، مش على آخر قسط في الخطة:
+     آخر يوم قبل ما الغرامة تبدأ = ميعاد القسط + أيام السماح.
+     فلو أقدم قسط فات ميعاده وخلص سماحه، الغرامة بدأت خلاص مهما كان آخر قسط بعيد. */
+  const graceDueOf = (p, today) => {
+    const grace = Number(p.graceDays) || 0;
+    if (!(grace > 0)) return null;
+    const t = today || U.todayISO();
+    const past = unpaid(p).filter((d) => d.due < t).sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0));
+    if (!past.length) return null;
+    const d = past[0];
+    const end = U.addDays(d.due, grace);
+    return { dueId: d.id, due: d.due, end, days: U.dayDiff(t, end) };
+  };
+  const graceEnd = (p, today) => {
+    const g = graceDueOf(p, today);
+    return g ? g.end : '';
   };
   const daysToGraceEnd = (p, today) => {
-    const g = graceEnd(p);
-    if (!g) return null;
-    return U.dayDiff(today || U.todayISO(), g);
+    const g = graceDueOf(p, today);
+    return g ? g.days : null;
   };
 
   const status = (p, today) => {
@@ -244,8 +255,6 @@ const Plans = (() => {
     if (p.active === false) return { id: 'done', text: 'وقف' };
     const l = late(p, t);
     if (l.length) return { id: 'late', text: l.length + (l.length === 1 ? ' قسط متأخر' : ' أقساط متأخرة') };
-    const g = daysToGraceEnd(p, t);
-    if (g != null && g >= 0 && g <= 30) return { id: 'grace', text: 'فاضل ' + g + ' يوم للسماح' };
     return { id: 'ok', text: 'ماشي' };
   };
 
@@ -329,10 +338,11 @@ const Plans = (() => {
       paid: paidCount(p),
       status: s.id,
       statusText: s.text,
-      graceEnd: graceEnd(p),
+      graceDue: graceDueOf(p, t),
+      graceEnd: graceEnd(p, t),
       daysToGraceEnd: daysToGraceEnd(p, t)
     };
   };
 
-  return { KINDS, step, back, build, reshape, sameShape, migrate, unpaid, paidList, paidCount, nextDue, late, graceEnd, daysToGraceEnd, status, pay, offer, remainderOf, summary, dueAmount, duePaid, dueLeft, totalLeft, apply, recompute, repair, lateFeeOf, lateFees };
+  return { KINDS, step, back, build, reshape, sameShape, migrate, unpaid, paidList, paidCount, nextDue, late, graceDueOf, graceEnd, daysToGraceEnd, status, pay, offer, remainderOf, summary, dueAmount, duePaid, dueLeft, totalLeft, apply, recompute, repair, lateFeeOf, lateFees };
 })();

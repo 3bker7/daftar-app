@@ -3756,6 +3756,7 @@ const clickAction = async (ev) => {
         if (why === 'has') toast('القسط ده عليه غرامة متسجلة خلاص');
         else if (why === 'pct') toast('مفيش نسبة غرامة متحددة في القسط، حددها الأول');
         else if (why === 'notlate') toast('القسط لسه ماجاش معاده');
+        else if (why === 'grace') toast('القسط ده لسه داخل أيام السماح، الغرامة تبدأ بعدها');
         else if (why === 'paid') toast('القسط ده مدفوع، مفيش غرامة عليه');
         else toast('مقدرتش أضيف الغرامة، ومفيش حاجة اتغيرت');
       }

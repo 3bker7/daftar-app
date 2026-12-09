@@ -156,6 +156,8 @@ const Company = (() => {
     if (Number(d.fine) > 0) return 'has';
     if (!(Number(p.penaltyPct) > 0)) return 'pct';
     if (!(d.due < at)) return 'notlate';
+    /* جوه أيام السماح مفيش غرامة: نفس القاعدة اللي المتأخر والإجماليات بيمشوا عليها */
+    if (U.dayDiff(d.due, at) <= (Number(p.graceDays) || 0)) return 'grace';
     const left = Math.max(0, (Number(d.amount) || 0) - (Number(d.paid) || 0));
     const amount = Math.round(((left * (Number(p.penaltyPct) || 0)) / 100) * 100) / 100;
     if (!(amount > 0)) return 'zero';
