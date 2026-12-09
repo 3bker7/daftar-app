@@ -488,6 +488,11 @@ async function resolveFolder(name) {
   if (!clean) return null;
   const hit = S.folders.find((f) => f.name.trim() === clean);
   if (hit) return hit.id;
+  /* «أكل» و«اكل» و«المواصلات» و«مواصلات» فولدر واحد: قبل كده كان بيتعمل فولدر
+     تاني بنفس المعنى، والفولدرين بيقسموا نفس الحركات */
+  const bare = (x) => Categories.norm(x).replace(/^ال/, '');
+  const same = S.folders.find((f) => bare(f.name) === bare(clean));
+  if (same) return same.id;
   const f = { id: U.uid(), name: clean, createdAt: new Date().toISOString() };
   await DB.put('folders', f);
   S.folders.push(f);
@@ -1111,10 +1116,31 @@ function openSayUnknown(res) {
     <button class="btn btn-ghost btn-block" type="button" data-act="sayBack" style="margin-top:8px">سيبها، هكتبها بنفسي</button>`, 'محفظتي');
 }
 
+/* فولدر موجود بنفس الاسم بعد التنظيف، لو فيه */
+function folderByBare(name) {
+  const bare = (x) => Categories.norm(x).replace(/^ال/, '');
+  const n = bare(name);
+  if (!n) return null;
+  return S.folders.filter((f) => bare(f.name) === n)[0] || null;
+}
+
 async function sayParse() {
   const inp = $('#sayText');
   const res = Parse.parse(inp ? inp.value : '');
   if (!res.ok) { toast(res.reason); return; }
+  /* الكلمة اللي مش في القاموس لو هي فولدر عنده خلاص، بنستخدمه ومش بنسأله
+     يعمل فئة هو عنده أصلًا */
+  res.items.forEach((it) => {
+    if (it.catId || !it.unknownWord) return;
+    const f = folderByBare(it.unknownWord);
+    if (!f) return;
+    it.catId = 'folder:' + f.id;
+    it.catName = f.name;
+    it.folderId = f.id;
+    it.unknownWord = '';
+  });
+  res.missing = res.items.some((it) => !it.catId);
+  res.unknown = res.items.map((it) => it.unknownWord).filter(Boolean).slice(0, 3);
   sayCtx = res;
   if (res.items.some((it) => !it.catId)) { openSayUnknown(res); return; }
   if (res.items.length > 1) { openSayConfirm(res); return; }
@@ -1126,12 +1152,19 @@ async function sayCreateCat() {
   if (!res) return;
   const word = (res.unknown || [])[0] || '';
   if (!word) { toast('مش عارف اسم الفئة من الجملة. اكتبها بنفسك'); return; }
+  /* الفئة بتتعمل من كلمة هو كتبها بنفسه، بالحروف اللي شافها. لو الكلمة مش موجودة
+     في الجملة (شيت قديم اتفتح بعد ما الجملة اتغيرت) مفيش فئة بتتعمل */
+  const typed = Parse.words(res.text || '').filter((w) => Categories.norm(w) === Categories.norm(word));
+  if (!typed.length) { toast('الكلمة دي مش في الجملة. اكتب الجملة تاني'); return; }
+  res.unknown = [typed[0]];
   /* سؤال واحد للجملة كلها: الفئة الجديدة بتتحط على كل حركة من غير فئة */
-  const folderId = await resolveFolder(word);
+  const name = typed[0];
+  const folderId = await resolveFolder(name);
+  if (!folderId) { toast('مقدرتش أعمل الفئة، جرّب تاني'); return; }
   res.items.forEach((it) => {
     if (it.catId) return;
     it.catId = 'folder:' + folderId;
-    it.catName = word;
+    it.catName = name;
     it.folderId = folderId;
   });
   if (res.items.length > 1) { openSayConfirm(res); return; }

@@ -5,15 +5,19 @@
    بدل ما يخمّن ويكتب سجل غلط. */
 const Parse = (() => {
   /* ---------- التنظيف: الحروف اللي بتتكتب بأشكال مختلفة ---------- */
-  /* Categories.norm بتشيل التشكيل والتطويل وتحوّل أإآ→ا و ة→ه و ى→ي،
-     وبنضيف عليها الأرقام العربية والعلامات */
+  /* أي حرف مش عربي ولا إنجليزي ولا رقم بيتشال: «مواصلات/» و«مواصلات.» و«مواصلات،»
+     كلهم بيبقوا كلمة واحدة. والمحارف المخفية اللي الكيبورد بيحطها (علامة الاتجاه،
+     المسافة غير الفاصلة، ZWSP) والتطويل والتشكيل بيتشالوا بدل ما يبوّظوا الكلمة. */
   const clean = (s) => U.digits(String(s || ''))
-    .replace(/[.,!?؟،؛:«»"'()\-–—]/g, ' ')
+    .replace(/[\u0640\u064b-\u0652\u200b-\u200f\u00a0\ufeff]/g, '')
+    .replace(/[^\u0621-\u064Aa-zA-Z0-9 ]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   const norm = (s) => Categories.norm(clean(s));
-
-  const tokens = (s) => norm(s).split(' ').filter(Boolean);
+  /* الكلمات زي ما هو كتبها بعد شيل العلامات: الاسم اللي بيتعمل لازم يبقى هو اللي
+     شافه على الشاشة، مش النسخة المنظفة بتاعة المطابقة */
+  const words = (s) => clean(s).split(' ').filter(Boolean);
+  const tokens = (s) => words(s).map((w) => Categories.norm(w)).filter(Boolean);
 
   /* القاموس بيتكتب بالعربي العادي وبيتخزن بعد التنظيف، عشان «مية» و«ميه» يبقوا حاجة واحدة */
   const keyed = (obj) => {
@@ -166,6 +170,10 @@ const Parse = (() => {
 
   /* كل الفئات اللي في الجملة بترتيب مكانها، والأطول بيكسب:
      «فاتورة الكهربا» قبل «فاتورة»، و«شغل حر» قبل «شغل». */
+  /* «مواصلات» و«المواصلات» نفس الكلمة: الكلمة اللي بتتقال في الشارع معرّفة بأل
+     أو من غيرها، والاتنين لازم يوصلوا لنفس الفئة. */
+  const bareAl = (w) => (w.length > 3 && w.indexOf('ال') === 0 ? w.slice(2) : w);
+
   const findCats = (words) => {
     const hits = [];
     let i = 0;
@@ -178,7 +186,8 @@ const Parse = (() => {
           const parts = w.split(' ');
           let ok = true;
           for (let k = 0; k < parts.length; k += 1) {
-            if (words[i + k] !== parts[k]) { ok = false; break; }
+            const a = bareAl(words[i + k] || '');
+            if (!a || a !== bareAl(parts[k])) { ok = false; break; }
           }
           if (ok && (!best || parts.length > best.len)) best = { catId, at: i, len: parts.length };
         });
@@ -202,7 +211,8 @@ const Parse = (() => {
   const parse = (text, today0) => {
     const today = today0 || U.todayISO();
     const raw = String(text || '');
-    const t = tokens(raw);
+    const ws = words(raw);
+    const t = ws.map((w) => Categories.norm(w));
     if (!t.length) return { ok: false, reason: 'اكتب الجملة الأول. مثال: دفعت 100 جنيه أكل' };
 
     const d = dateWords(raw, today);
@@ -274,9 +284,9 @@ const Parse = (() => {
       cats.forEach((c) => { for (let i = c.at; i < c.at + c.len; i += 1) used.add(i); });
       for (let i = 0; i < t.length; i += 1) {
         if (used.has(i)) continue;
-        const w = bare(t[i]);
+        const w = t[i];
         if (STOP[w] || MONEY[w] || numOf(w) != null || w.length < 2) continue;
-        word = w;
+        word = ws[i] || w;
         break;
       }
       missing.forEach((it) => { it.unknownWord = word; });
@@ -300,5 +310,5 @@ const Parse = (() => {
   /* سطر واحد بيتقال له قبل أي حفظ */
   const line = (item, dateLabel) => `${U.money(item.amount)} · ${item.catName || (item.unknownWord ? '«' + item.unknownWord + '»' : 'بدون فئة')} · ${dateLabel || 'النهاردة'}`;
 
-  return { norm, parse, line, findCats, SYNONYMS, sumRun, numOf };
+  return { norm, parse, line, findCats, words, SYNONYMS, sumRun, numOf };
 })();
