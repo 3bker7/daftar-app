@@ -89,6 +89,8 @@ const Company = (() => {
       createdAt: new Date().toISOString()
     };
     plan.dues = buildDues(plan);
+    /* دفتر الدفعات: كل دفعة بتاريخها، عشان تقرير التحصيل الشهري يتحسب لوحده */
+    plan.payments = Number(plan.downPayment) > 0 ? [{ at: plan.start, amount: Number(plan.downPayment), kind: 'down' }] : [];
     if (await DB.put('companyPlans', plan) === false) throw new Error('save');
     state.plans.push(plan);
     return plan;
@@ -207,6 +209,7 @@ const Company = (() => {
     const left = Math.max(0, Number(amount) || 0);
     if (!left) return { plan: p, applied: 0, leftover: 0 };
     const next = Object.assign({}, p, { dues: (p.dues || []).map((d) => Object.assign({}, d)) });
+    const payments = (p.payments || []).slice();
     let rest = left;
     const t = date || U.todayISO();
     next.dues.forEach((d) => {
@@ -216,8 +219,10 @@ const Company = (() => {
       const take = Math.min(need, rest);
       d.paid = Math.round(((Number(d.paid) || 0) + take) * 100) / 100;
       rest = Math.round((rest - take) * 100) / 100;
+      if (take > 0) payments.push({ at: t, amount: Math.round(take * 100) / 100, dueId: d.id, n: d.n });
       if (d.paid >= (Number(d.amount) || 0) + (Number(d.fine) || 0) - 0.005) { d.status = 'paid'; d.paidAt = t; }
     });
+    next.payments = payments;
     if (!unpaidOf(next).length) next.active = false;
     next.updatedAt = new Date().toISOString();
     const applied = Math.round((left - Math.max(0, rest)) * 100) / 100;
@@ -270,5 +275,218 @@ const Company = (() => {
     return { left: Math.round(left * 100) / 100, late, next };
   };
 
-  return { state, load, newCode, addCustomer, addPlan, checkPlan, addFine, withFines, fineWhy, fineAmount, finesNeeded, payInfo, dueLeft, buildDues, plansOf, customer, plan, unpaidOf, paidOf, paidTotal, leftTotal, lateInfo, pay, nextDue, totals, customerSummary };
+  /* ---------- دفتر الدفعات: قراءة موحّدة للقديم والجديد ----------
+     الخطط اللي اتسجلت قبل دفتر الدفعات مالهاش payments، فبنقرا المدفوع من الأقساط نفسها. */
+  const paymentsOf = (p) => {
+    if (p && p.payments && p.payments.length) return p.payments;
+    const out = [];
+    if (Number(p && p.downPayment) > 0) out.push({ at: p.start, amount: Number(p.downPayment), kind: 'down' });
+    ((p && p.dues) || []).forEach((d) => {
+      if (Number(d.paid) > 0) out.push({ at: d.paidAt || d.due, amount: Number(d.paid), n: d.n, dueId: d.id });
+    });
+    return out;
+  };
+
+  /* ---------- واتساب: رقم ورسالة جاهزة، من غير أي إعداد ---------- */
+  const waNumber = (phone) => {
+    let d = String(phone || '').replace(/[^0-9]/g, '');
+    if (!d) return '';
+    if (d.indexOf('00') === 0) d = d.slice(2);
+    /* الرقم المصري 01xxxxxxxxx بيبقى 201xxxxxxxxx على واتساب */
+    if (d.charAt(0) === '0') d = '20' + d.slice(1);
+    return d;
+  };
+
+  const remindText = (c, p, due) => {
+    const name = (c && c.name) || 'عميل';
+    const d = due || unpaidOf(p)[0];
+    if (!d) return '';
+    const rest = dueLeft(d);
+    const fine = Number(d.fine) || 0;
+    const late = String(d.due) < U.todayISO();
+    const lines = [
+      'أهلاً ' + name + '،',
+      'تذكير بالقسط ' + (d.n || '') + ' من ' + (p.months || '') + ' عندك.',
+      'المبلغ: ' + U.moneyNum(rest) + ' ج.م' + (fine ? ' (منها غرامة ' + U.moneyNum(fine) + ' ج.م)' : ''),
+      'الميعاد: ' + U.fmtDate(d.due) + (late ? '، ومتأخر عن ميعاده' : '') + '.'
+    ];
+    return lines.join('\n');
+  };
+
+  const waLink = (phone, text) => {
+    const n = waNumber(phone);
+    if (!n) return '';
+    return 'https://wa.me/' + n + '?text=' + encodeURIComponent(text || '');
+  };
+
+  /* ---------- كشف حساب العميل ---------- */
+  const statement = (p, today) => {
+    const t = today || U.todayISO();
+    const c = customer(p.customerId) || { name: 'عميل', phone: '' };
+    const li = lateInfo(p, t);
+    const rows = (p.dues || []).map((d, i) => {
+      const left = dueLeft(d);
+      return {
+        n: d.n || i + 1, due: d.due, amount: Number(d.amount) || 0,
+        fine: Number(d.fine) || 0, paid: Number(d.paid) || 0, left,
+        status: d.status === 'paid' || left <= 0.005 ? 'paid' : (String(d.due) < t ? 'late' : 'due')
+      };
+    });
+    const fines = (p.dues || []).reduce((n, d) => n + (Number(d.fine) || 0), 0);
+    return {
+      customer: c, at: t, rows, total: Number(p.total) || 0, down: Number(p.downPayment) || 0,
+      paid: Math.round(paidTotal(p) * 100) / 100, left: Math.round(leftTotal(p) * 100) / 100,
+      fines: Math.round(fines * 100) / 100, late: li.count
+    };
+  };
+
+  const statementHtml = (p) => {
+    const st = statement(p);
+    const word = { paid: 'مدفوع', late: 'متأخر', due: 'فاضل' };
+    const rows = st.rows.map((r) => '<tr><td>' + r.n + '</td><td>' + U.fmtDate(r.due) + '</td><td>' + U.moneyNum(r.amount) + '</td><td>' + (r.fine ? U.moneyNum(r.fine) : '—') + '</td><td>' + (r.paid ? U.moneyNum(r.paid) : '—') + '</td><td>' + U.moneyNum(r.left) + '</td><td>' + word[r.status] + '</td></tr>').join('');
+    return '<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><style>'
+      + "body{font-family:system-ui,'Segoe UI',Tahoma,sans-serif;padding:22px;color:#1c1a17}"
+      + 'h1{font-size:19px;margin:0 0 4px}.sub{color:#6b635c;font-size:12px;margin-bottom:14px}'
+      + 'table{width:100%;border-collapse:collapse;font-size:12px}'
+      + 'th,td{border-bottom:1px solid #e6e1da;padding:6px 4px;text-align:right}th{background:#f7f4ef}'
+      + '.tot{margin-top:14px;font-size:13px;line-height:1.9}.tot b{font-size:16px}'
+      + '</style></head><body>'
+      + '<h1>كشف حساب · ' + U.esc(st.customer.name) + '</h1>'
+      + '<div class="sub">' + (st.customer.phone ? U.esc(st.customer.phone) + ' · ' : '') + 'تاريخ الكشف ' + U.fmtDate(st.at) + '</div>'
+      + '<table><thead><tr><th>القسط</th><th>الميعاد</th><th>المبلغ</th><th>غرامة</th><th>مدفوع</th><th>فاضل</th><th>الحالة</th></tr></thead><tbody>' + rows + '</tbody></table>'
+      + '<div class="tot">الإجمالي ' + U.money(st.total) + (st.down ? ' · مقدم ' + U.money(st.down) : '')
+      + '<br>المدفوع ' + U.money(st.paid)
+      + '<br>الغرامات ' + U.money(st.fines)
+      + '<br><b>الفاضل ' + U.money(st.left) + '</b></div>'
+      + '<div class="sub" style="margin-top:16px">Ingobia · اعرف فلوسك رايحة فين</div>'
+      + '</body></html>';
+  };
+
+  const statementText = (p) => {
+    const st = statement(p);
+    const lines = ['كشف حساب · ' + st.customer.name, 'تاريخ الكشف: ' + U.fmtDate(st.at), ''];
+    st.rows.forEach((r) => {
+      lines.push('قسط ' + r.n + ' · ' + U.fmtDate(r.due) + ' · ' + U.moneyNum(r.amount) + (r.fine ? ' + غرامة ' + U.moneyNum(r.fine) : '') + ' · ' + (r.status === 'paid' ? 'مدفوع' : r.status === 'late' ? 'متأخر' : 'فاضل') + (r.left > 0.005 ? ' (' + U.moneyNum(r.left) + ' فاضل)' : ''));
+    });
+    lines.push('', 'المدفوع: ' + U.moneyNum(st.paid) + ' ج.م', 'الفاضل: ' + U.moneyNum(st.left) + ' ج.م');
+    return lines.join('\n');
+  };
+
+  /* ---------- تقرير التحصيل: بيتحسب لوحده من دفتر الدفعات ---------- */
+  const collections = (key) => {
+    const mk = key || U.todayISO().slice(0, 7);
+    let total = 0;
+    let down = 0;
+    let dues = 0;
+    let fines = 0;
+    const by = new Map();
+    state.plans.forEach((p) => {
+      const c = customer(p.customerId) || { name: 'عميل' };
+      paymentsOf(p).forEach((pay) => {
+        if (String((pay && pay.at) || '').slice(0, 7) !== mk) return;
+        const amt = Math.round((Number(pay.amount) || 0) * 100) / 100;
+        if (!amt) return;
+        total += amt;
+        if (pay.kind === 'down') down += amt; else dues += 1;
+        const cur = by.get(p.customerId) || { name: c.name, total: 0, count: 0 };
+        cur.total = Math.round((cur.total + amt) * 100) / 100;
+        if (pay.kind !== 'down') cur.count += 1;
+        by.set(p.customerId, cur);
+      });
+      (p.dues || []).forEach((d) => {
+        if (Number(d.fine) > 0 && String(d.fineAt || '').slice(0, 7) === mk) fines += Number(d.fine);
+      });
+    });
+    return {
+      month: mk, total: Math.round(total * 100) / 100, down: Math.round(down * 100) / 100,
+      dues, fines: Math.round(fines * 100) / 100,
+      list: Array.from(by.values()).sort((a, b) => b.total - a.total)
+    };
+  };
+
+  const collectionMonths = () => {
+    const set = new Set();
+    state.plans.forEach((p) => paymentsOf(p).forEach((pay) => {
+      const m = String((pay && pay.at) || '').slice(0, 7);
+      if (m) set.add(m);
+    }));
+    set.add(U.todayISO().slice(0, 7));
+    return Array.from(set).sort().reverse();
+  };
+
+  /* ---------- تعديل خطة: الدفعات المسجلة بتفضل زي ما هي ---------- */
+  const updatePlan = async (planId, form) => {
+    const p = plan(planId);
+    if (!p) throw new Error('plan');
+    const bad = checkPlan(p.customerId, form);
+    if (bad) throw new Error(bad);
+    const payments = paymentsOf(p).map((x) => Object.assign({}, x));
+    const paidCash = payments.filter((x) => x.kind !== 'down').reduce((n, x) => n + (Number(x.amount) || 0), 0);
+    const total = Number(form.total) || 0;
+    const down = Number(form.downPayment) || 0;
+    /* لو المبلغ الجديد أقل من اللي اتدفع فعلًا، التعديل بيخسر فلوس مسجلة: بنرفضه */
+    if (Math.round((paidCash + down) * 100) / 100 > Math.round(total * 100) / 100) throw new Error('belowPaid');
+    const next = Object.assign({}, p, {
+      total, months: Math.round(Number(form.months)),
+      downPayment: down, start: form.start || p.start,
+      graceDays: Math.max(0, Number(form.graceDays) || 0),
+      penaltyPct: Math.max(0, Number(form.penaltyPct) || 0),
+      note: String(form.note || '').trim(),
+      updatedAt: new Date().toISOString()
+    });
+    next.dues = buildDues(next);
+    /* الغرامات القديمة بتفضل على نفس رقم القسط، والمدفوع بيتوزّع من الأقدم */
+    (p.dues || []).forEach((old, i) => {
+      const d = next.dues[i];
+      if (d && Number(old.fine) > 0) { d.fine = Number(old.fine); d.fineAt = old.fineAt || old.due; }
+    });
+    const cashPays = payments.filter((x) => x.kind !== 'down');
+    const lastAt = cashPays.length ? cashPays[cashPays.length - 1].at : '';
+    let rest = Math.round(paidCash * 100) / 100;
+    next.dues.forEach((d) => {
+      if (rest <= 0) return;
+      const need = Math.max(0, (Number(d.amount) || 0) + (Number(d.fine) || 0));
+      const take = Math.min(need, rest);
+      d.paid = Math.round(take * 100) / 100;
+      rest = Math.round((rest - take) * 100) / 100;
+      if (d.paid >= (Number(d.amount) || 0) + (Number(d.fine) || 0) - 0.005) { d.status = 'paid'; d.paidAt = lastAt || d.due; }
+    });
+    next.payments = payments;
+    if (!unpaidOf(next).length) next.active = false;
+    if (await DB.put('companyPlans', next) === false) throw new Error('save');
+    const i = state.plans.findIndex((x) => x.id === p.id);
+    if (i > -1) state.plans[i] = next;
+    return next;
+  };
+
+  const removePlan = async (planId) => {
+    const p = plan(planId);
+    if (!p) throw new Error('plan');
+    if (await DB.del('companyPlans', planId) === false) throw new Error('save');
+    state.plans = state.plans.filter((x) => x.id !== planId);
+    return p;
+  };
+
+  /* صورة العقد أو الـPDF بتتحفظ على الخطة نفسها */
+  const addDoc = async (planId, doc) => {
+    const p = plan(planId);
+    if (!p) throw new Error('plan');
+    const next = Object.assign({}, p, { docs: (p.docs || []).concat([doc]), updatedAt: new Date().toISOString() });
+    if (await DB.put('companyPlans', next) === false) throw new Error('save');
+    const i = state.plans.findIndex((x) => x.id === p.id);
+    if (i > -1) state.plans[i] = next;
+    return next;
+  };
+
+  const removeDoc = async (planId, docId) => {
+    const p = plan(planId);
+    if (!p) throw new Error('plan');
+    const next = Object.assign({}, p, { docs: (p.docs || []).filter((d) => d.id !== docId), updatedAt: new Date().toISOString() });
+    if (await DB.put('companyPlans', next) === false) throw new Error('save');
+    const i = state.plans.findIndex((x) => x.id === p.id);
+    if (i > -1) state.plans[i] = next;
+    return next;
+  };
+
+  return { paymentsOf, waNumber, remindText, waLink, statement, statementHtml, statementText, collections, collectionMonths, updatePlan, removePlan, addDoc, removeDoc, state, load, newCode, addCustomer, addPlan, checkPlan, addFine, withFines, fineWhy, fineAmount, finesNeeded, payInfo, dueLeft, buildDues, plansOf, customer, plan, unpaidOf, paidOf, paidTotal, leftTotal, lateInfo, pay, nextDue, totals, customerSummary };
 })();

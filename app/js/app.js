@@ -3,6 +3,8 @@ const S = { entries: [], folders: [], plans: [], files: [], recurring: [], invoi
 let draftPhotos = [];
 let draftDocs = [];
 let pendingUpload = null;
+/* العقد اللي بيتحدد له القسط قبل ما يفتح ملفات الموبايل */
+let pendingContract = null;
 let sheetCtx = null;
 
 const $ = (sel) => document.querySelector(sel);
@@ -261,6 +263,20 @@ function render(opts = {}) {
   $('#screenTitle').textContent = title;
   $('#screenSub').textContent = sub;
   view.innerHTML = V[S.tab](S);
+  view.dataset.section = S.tab;
+  {
+    const AD = { home: ['حركة', '#241f21'], archive: ['فاتورة', '#3f5f8a'], plans: ['قسط', '#8a5f1e'], company: ['عميل', '#1f6f66'], store: ['مخزن', '#6a4c93'], friends: ['مشاركة', '#241f21'], settings: ['حركة', '#241f21'] };
+    const a = AD[S.tab] || AD.home;
+    const btn = document.querySelector('.tab-add');
+    if (btn) {
+      const circ = btn.querySelector('.tab-add-circle');
+      if (circ) circ.style.background = a[1];
+      btn.setAttribute('aria-label', 'ضيف ' + a[0]);
+      let lab = btn.querySelector('.tab-add-label');
+      if (!lab) { lab = document.createElement('span'); lab.className = 'tab-add-label'; btn.appendChild(lab); }
+      lab.textContent = a[0];
+    }
+  }
   if (bar) bar.classList.toggle('many', allowed.length >= 6);
   const slots = Profile.bar(S.tab);
   document.querySelectorAll('.tab[data-tab]').forEach((b) => {
@@ -365,10 +381,15 @@ async function openShareSheet() {
 /* The + button belongs to the section he is standing in. Inside المخزن it never
    opens the money sheet: stock and money are two different worlds, and mixing them
    on one screen is how «مخزن بايظ» happens. */
-async function openAddFor(tab) {
+async function openAddFor(tab0) {
+  /* القسم اللي على الشاشة هو اللي بيحدد الشيت. لو الحالة اختلفت لأي سبب، بنقرا
+     القسم من الصفحة نفسها، عشان زرار الإضافة مايفتحش شيت قسم تاني */
+  const shown = (view && view.dataset && view.dataset.section) || '';
+  const tab = (tab0 && tab0 !== 'home') ? tab0 : (shown || tab0);
   if (tab === 'store') { openSheet('حركة مخزن', V.stockMoveStart(S), 'المخزن'); return; }
   if (tab === 'company') { openSheet('شركة', V.companyAdd(S), 'شركة'); return; }
   if (tab === 'plans') { openPlanForm(); return; }
+  if (tab === 'archive') { openInvoiceForm(); return; }
   if (tab === 'friends') { shareSel = new Set(); shareMode = 'expenses'; shareRange = 'month'; await openShareSheet(); return; }
   openEntryForm();
 }
@@ -1445,6 +1466,69 @@ function companyPlanDuesHTML(p) {
     <p class="hint">الميعاد اللي فات ولسه متدفعش بيتحسب متأخر، والفاضل منه هو اللي بيتحسب مش المبلغ كامل.</p>`;
 }
 
+/* ---------- كشف حساب العميل جوه التطبيق ---------- */
+function companyStatementHTML(p) {
+  const st = Company.statement(p);
+  const word = { paid: 'مدفوع', late: 'متأخر', due: 'فاضل' };
+  const pill = { paid: 'pill-teal', late: 'pill-red', due: 'pill-amber' };
+  const rows = st.rows.map((r) => `<div class="row">
+      <span class="row-main"><span class="row-title">قسط ${r.n} · ${U.money(r.amount)}${r.fine ? ' + غرامة ' + U.moneyNum(r.fine) : ''}</span><span class="row-sub">${U.fmtDate(r.due)}${r.paid ? ' · دفع ' + U.moneyNum(r.paid) : ''}${r.left > 0.005 ? ' · فاضل ' + U.moneyNum(r.left) : ''}</span></span>
+      <span class="pill ${pill[r.status]}">${word[r.status]}</span>
+    </div>`).join('');
+  return `<div class="card" style="padding:14px 16px;margin-bottom:10px">
+      <div class="tiny">العميل</div>
+      <div style="font-weight:700;font-size:17px">${U.esc(st.customer.name)}</div>
+      ${st.customer.phone ? `<div class="tiny">${U.esc(st.customer.phone)}</div>` : ''}
+      <div class="tiny" style="margin-top:8px">تاريخ الكشف ${U.fmtDate(st.at)}</div>
+    </div>
+    <div class="factlist" style="margin-bottom:10px">
+      <div class="fact"><span class="k">إجمالي القسط</span><span class="v num">${U.money(st.total)}</span></div>
+      ${st.down ? `<div class="fact"><span class="k">المقدم</span><span class="v num">${U.money(st.down)}</span></div>` : ''}
+      <div class="fact"><span class="k">المدفوع</span><span class="v num">${U.money(st.paid)}</span></div>
+      <div class="fact"><span class="k">الغرامات</span><span class="v num">${U.money(st.fines)}</span></div>
+      <div class="fact"><span class="k">الفاضل</span><span class="v num">${U.money(st.left)}</span></div>
+    </div>
+    <div class="section-head"><h2>الأقساط</h2><span class="tiny">${st.rows.length}</span></div>
+    <div class="card" style="padding:4px 16px"><div class="rows">${rows || '<p class="hint" style="padding:12px 0">مفيش أقساط.</p>'}</div></div>
+    <div class="actiongrid" style="margin-top:12px">
+      <button class="btn btn-sm btn-primary" type="button" data-act="companyPrintStatement" data-id="${U.esc(p.id)}">طباعة أو حفظ PDF</button>
+      ${Company.waNumber(st.customer.phone) ? `<button class="btn btn-sm" type="button" data-act="companyWaStatement" data-id="${U.esc(p.id)}">ابعتها واتساب</button>` : ''}
+    </div>
+    <p class="hint">الكشف بيطلع من بيانات الأقساط نفسها. لو حبيت تبعته للعميل على واتساب، الرسالة بتتكتب لوحدها.</p>`;
+}
+
+function openCompanyStatement(id) {
+  const p = Company.plan(id);
+  if (!p) return;
+  sheetCtx = { kind: 'companyStatement', planId: id };
+  openSheet('كشف حساب', companyStatementHTML(p), 'الشركة');
+}
+
+/* ---------- تقرير التحصيل الشهري ---------- */
+function companyCollectHTML(key) {
+  const r = Company.collections(key);
+  const months = Company.collectionMonths();
+  const rows = r.list.map((x) => `<div class="fact"><span class="k">${U.esc(x.name)}${x.count ? ' · ' + x.count + (x.count === 1 ? ' قسط' : ' أقساط') : ''}</span><span class="v num">${U.money(x.total)}</span></div>`).join('');
+  return `<div class="summary">
+      <div class="eyebrow">تحصيل ${U.fmtMonth(r.month + '-01')}</div>
+      <div class="summary-net"><b>${U.moneyNum(r.total)}</b><span>ج.م اتحصلوا الشهر ده</span></div>
+      <div class="summary-grid">
+        <div class="sum-cell"><span>عدد الأقساط</span><b>${r.dues}</b></div>
+        <div class="sum-cell"><span>غرامات</span><b>${U.moneyNum(r.fines)}</b></div>
+      </div>
+      ${r.down ? `<p class="tiny" style="margin-top:8px">منها مقدمات ${U.money(r.down)}</p>` : ''}
+    </div>
+    <div class="section-head" style="margin-top:16px"><h2>مين دفع</h2><span class="tiny">${r.list.length}</span></div>
+    <div class="factlist">${rows || '<p class="hint">مفيش تحصيل في الشهر ده.</p>'}</div>
+    ${months.length > 1 ? `<div class="chiprow" style="margin-top:14px">${months.slice(0, 6).map((m) => `<button class="chip${m === r.month ? ' on' : ''}" type="button" data-act="companyCollectMonth" data-id="${U.esc(m)}">${U.esc(U.fmtMonth(m + '-01'))}</button>`).join('')}</div>` : ''}
+    <p class="hint">التقرير بيتحسب لوحده من الدفعات اللي بتسجلها، مفيش حاجة تظبطها.</p>`;
+}
+
+function openCompanyCollect(key) {
+  sheetCtx = { kind: 'companyCollect', key: key || U.todayISO().slice(0, 7) };
+  openSheet('تحصيل الشهر', companyCollectHTML(key || U.todayISO().slice(0, 7)), 'الشركة');
+}
+
 function openCompanyPlanDues(id) {
   const p = Company.plan(id);
   if (!p) return;
@@ -1941,6 +2025,27 @@ async function saveCompanyPlan(form) {
   const badPlan = Company.checkPlan(c.id, { total, months, downPayment: down, graceDays: grace, penaltyPct: penalty });
   if (badPlan) { toast(planWhy[badPlan] || 'راجع الأرقام'); return; }
   if (Number((fd.get('months') || '').toString().trim()) % 1 !== 0) { toast(planWhy.months); return; }
+  const editing = sheetCtx && sheetCtx.kind === 'companyPlanEdit' ? sheetCtx.planId : '';
+  const form2 = {
+    total, months: Math.round(months), downPayment: down,
+    start: (fd.get('start') || '').toString() || U.todayISO(),
+    graceDays: grace, penaltyPct: penalty, note: fd.get('note')
+  };
+  if (editing) {
+    try {
+      await Company.updatePlan(editing, form2);
+      closeSheet();
+      await load();
+      render();
+      toast('اتحفظ التعديل، والدفعات زي ما هي');
+    } catch (e) {
+      const why = e && e.message;
+      if (why === 'belowPaid') toast('المبلغ الجديد أقل من اللي العميل دفعه فعلًا. قلّل الشهور أو كبّر المبلغ.');
+      else if (planWhy[why]) toast(planWhy[why]);
+      else toast('مقدرتش أحفظ التعديل، ومفيش حاجة اتغيرت');
+    }
+    return;
+  }
   try {
     const plan = await Company.addPlan(c.id, {
       total,
@@ -2330,6 +2435,8 @@ async function doExport() {
   const out = {
     app: 'daftar', version: 2, exportedAt: new Date().toISOString(),
     folders: S.folders, plans: S.plans,
+    /* الحركات المتكررة والفواتير ببنود: من غيرهم الاسترجاع بيرجّع المحفظة بدونهم */
+    recurring: S.recurring || [], invoices: S.invoices || [],
     customers: Company.state.customers, companyPlans: Company.state.plans,
     items: Stock.state.items, stockMoves: Stock.state.moves, returns: Stock.state.returns, priceHistory: Stock.state.prices,
     /* إعداداته كلها بتروح مع النسخة: الراتب والدورات والخط والتذكير ووضع التخزين.
@@ -2418,6 +2525,8 @@ async function doImportText(text) {
   if (!backupLooksSane(data)) { toast('الملف مش نسخة Ingobia صحيحة'); return; }
 
   const newFolders = (data.folders || []).filter((f) => !S.folders.some((x) => x.id === f.id));
+  const newRecurring = (data.recurring || []).filter((r) => r && r.id && !(S.recurring || []).some((x) => x.id === r.id));
+  const newInvoices = (data.invoices || []).filter((v) => v && v.id && !(S.invoices || []).some((x) => x.id === v.id));
   const newPlans = (data.plans || []).filter((p) => !S.plans.some((x) => x.id === p.id));
   const newEntries = data.entries.filter((e) => !S.entries.some((x) => x.id === e.id));
   const newCustomers = (data.customers || []).filter((c) => c && c.id && !Company.state.customers.some((x) => x.id === c.id));
@@ -2492,6 +2601,8 @@ async function doImportText(text) {
     for (const r of newReturns) { if (await DB.put('returns', r) === false) throw new Error('save'); made.push(['returns', r.id]); }
     for (const ph of newPrices) { if (await DB.put('priceHistory', ph) === false) throw new Error('save'); made.push(['priceHistory', ph.id]); }
     for (const p of newPlans) { if (await DB.put('plans', p) === false) throw new Error('save'); made.push(['plans', p.id]); }
+    for (const r of newRecurring) { if (await DB.put('recurring', r) === false) throw new Error('save'); made.push(['recurring', r.id]); }
+    for (const v of newInvoices) { if (await DB.put('invoices', v) === false) throw new Error('save'); made.push(['invoices', v.id]); }
     for (const r of rows) { if (await DB.put('entries', r) === false) throw new Error('save'); made.push(['entries', r.id]); }
     for (const m of newMeta) { if (await DB.put('meta', m) === false) throw new Error('save'); }
   } catch (err) {
@@ -2547,6 +2658,24 @@ async function handleFiles(results, fromShare) {
   if (bad.length) toast(bad.length === 1 ? refuseText(bad[0]) : `${bad.length} ملفات اترفضت (نوع غلط أو أكبر من ${Lim.maxMB} ميجا).`);
   if (!ok.length) { pendingUpload = null; return; }
 
+  /* ملف العقد بيروح على خطة العميل على طول، من غير أي خطوة زيادة */
+  if (pendingContract) {
+    const planId = pendingContract;
+    pendingContract = null;
+    const cp = Company.plan(planId);
+    if (!cp) { toast('مش لاقي القسط'); return; }
+    let saved = 0;
+    for (const r of ok) {
+      const doc = { id: r.id, name: r.name || 'عقد', ext: r.ext || 'pdf', size: r.size || 0, at: U.todayISO() };
+      try { await Company.addDoc(planId, doc); saved++; } catch (e) { /* بيفضل في العدّ */ }
+    }
+    await load();
+    render();
+    const c = Company.customer(cp.customerId);
+    if (c) openSheet(c.name, V.customerSheet(S, c), 'شركة');
+    toast(saved ? 'العقد اتحفظ على القسط' : 'مقدرتش أحفظ العقد');
+    return;
+  }
   if (pendingUpload && !document.getElementById('entryForm')) {
     const folderId = pendingUpload.folderId || null;
     pendingUpload = null;
@@ -2718,7 +2847,11 @@ const clickAction = async (ev) => {
 
   switch (act) {
     case 'addHere': await openAddFor(S.tab); break;
-    case 'newEntry': openEntryForm(); break;
+    case 'newEntry':
+      /* من جوه المخزن، «سجل حركة» بتاعة المحفظة مالهاش معنى: الشيت بيبقى شيت المخزن */
+      if (S.tab === 'store') { openSheet('حركة مخزن', V.stockMoveStart(S), 'المخزن'); break; }
+      openEntryForm();
+      break;
     case 'newEntryInFolder': openEntryForm({ folderName: (V.folderOf(S, id) || {}).name || '' }); break;
     case 'openEntry': openEntryDetail(id); break;
     case 'openFile': openFileSheet(id); break;
@@ -3352,6 +3485,70 @@ const clickAction = async (ev) => {
       }
       break;
     }
+    case 'companyRemind': {
+      const cp = Company.plan(id);
+      if (!cp) break;
+      const cust = Company.customer(cp.customerId) || {};
+      const due = (cp.dues || []).filter((d) => d.id === (t.dataset.due || ''))[0] || Company.unpaidOf(cp)[0];
+      const link = Company.waLink(cust.phone, Company.remindText(cust, cp, due));
+      if (!link) { toast('مفيش رقم تليفون للعميل'); break; }
+      /* الرابط بيفتح واتساب على رقم العميل والرسالة مكتوبة جاهزة */
+      try { window.location.href = link; } catch (e) { toast('مقدرتش أفتح واتساب'); }
+      break;
+    }
+    case 'companyStatement': openCompanyStatement(id); break;
+    case 'companyPrintStatement': {
+      const cp = Company.plan(id);
+      if (!cp) break;
+      if (!hasNative('printHtml')) { needApp(); break; }
+      try { Native.printHtml('كشف حساب', Company.statementHtml(cp)); } catch (e) { needApp(); }
+      break;
+    }
+    case 'companyWaStatement': {
+      const cp = Company.plan(id);
+      if (!cp) break;
+      const cust = Company.customer(cp.customerId) || {};
+      const link = Company.waLink(cust.phone, Company.statementText(cp));
+      if (!link) { toast('مفيش رقم تليفون للعميل'); break; }
+      try { window.location.href = link; } catch (e) { toast('مقدرتش أفتح واتساب'); }
+      break;
+    }
+    case 'companyCollect': openCompanyCollect(); break;
+    case 'companyCollectMonth': openCompanyCollect(id); break;
+    case 'companyEditPlan': {
+      const cp = Company.plan(id);
+      const cust = cp ? Company.customer(cp.customerId) : null;
+      if (!cp || !cust) break;
+      sheetCtx = { kind: 'companyPlanEdit', planId: id };
+      openSheet('تعديل القسط', V.companyPlanForm(cust, cp), 'شركة');
+      break;
+    }
+    case 'companyDeletePlan': {
+      const cp = Company.plan(id);
+      if (!cp) break;
+      if (t.dataset.armed !== '1') {
+        /* تأكيد على مرحلتين: الضغطة الأولى بتقول إيه اللي هيتمسح، والتانية بتنفّذ */
+        t.dataset.armed = '1';
+        t.textContent = 'متأكد؟ امسح';
+        t.style.background = '#f7e3df';
+        break;
+      }
+      try {
+        await Company.removePlan(id);
+        closeSheet();
+        await load();
+        render();
+        toast('اتمسح القسط');
+      } catch (e) { toast('مامسحش، جرّب تاني'); }
+      break;
+    }
+    case 'companyContract': {
+      pendingContract = id;
+      if (!hasNative('pickDocuments')) { pendingContract = null; needApp(); break; }
+      Native.pickDocuments();
+      break;
+    }
+    case 'companyOpenContract': await openDocPreview(t.dataset.doc || '', t.dataset.ext || 'pdf'); break;
     case 'companyPay': {
       const cp = Company.plan(id);
       if (cp) openSheet('دفعة من العميل', V.companyPayForm(cp), 'شركة');

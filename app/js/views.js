@@ -577,7 +577,7 @@ const V = (() => {
       ${Company.state.customers.length ? `<div class="searchbar" style="margin-top:12px"><input class="search" id="custQ" type="search" placeholder="دوّر باسم العميل أو الكود أو التليفون" value="${U.esc(S.custQ || '')}" autocomplete="off"></div>` : ''}
       <div class="section-head" style="margin-top:18px"><h2>العملاء</h2><span class="tiny">${list.length ? clients(list.length) : ''}</span></div>
       ${list.length ? `<div class="card" style="padding:6px 16px"><div class="rows">${list.map(companyRow).join('')}</div></div>` : (cq ? `<p class="hint">مفيش عميل بالاسم أو الكود ده.</p>` : companyEmpty())}
-      ${list.length ? `<div style="margin-top:12px"><button class="btn btn-primary btn-sm" type="button" data-act="newCompanyCustomer">${icon.plus} عميل جديد</button></div>` : ''}
+      ${list.length ? `<div class="actiongrid" style="margin-top:12px"><button class="btn btn-primary btn-sm" type="button" data-act="newCompanyCustomer">${icon.plus} عميل جديد</button><button class="btn btn-sm" type="button" data-act="companyCollect">تحصيل الشهر</button></div>` : ''}
       <p class="hint" style="margin-top:14px">فلوس الشركة هنا لوحدها، مش داخلة في مصاريفك ولا في حسابك الشخصي.</p>
     </div>`;
   };
@@ -588,6 +588,8 @@ const V = (() => {
     const fines = Company.finesNeeded(p);
     const nd = Company.nextDue(p);
     const paid = Company.paidTotal(p);
+    const cust = Company.customer(p.customerId) || {};
+    const nextOpen = Company.unpaidOf(p)[0] || null;
     const pct = p.total ? Math.min(100, Math.round((paid / p.total) * 100)) : 0;
     return `<div class="card" style="padding:14px 15px;margin-top:10px">
       <div class="row-body">
@@ -605,7 +607,13 @@ const V = (() => {
       <div class="actiongrid" style="margin-top:10px">
         <button class="btn btn-sm btn-primary" type="button" data-act="companyPay" data-id="${U.esc(p.id)}">${icon.check} سجّل دفعة</button>
         <button class="btn btn-sm" type="button" data-act="companyPlanDues" data-id="${U.esc(p.id)}">المواعيد</button>
+        <button class="btn btn-sm" type="button" data-act="companyStatement" data-id="${U.esc(p.id)}">كشف حساب</button>
+        ${nextOpen && Company.waNumber(cust.phone) ? `<button class="btn btn-sm" type="button" data-act="companyRemind" data-id="${U.esc(p.id)}" data-due="${U.esc(nextOpen.id)}">تذكير واتساب</button>` : ''}
+        <button class="btn btn-sm" type="button" data-act="companyContract" data-id="${U.esc(p.id)}">${(p.docs || []).length ? 'العقد (' + (p.docs || []).length + ')' : 'ارفع العقد'}</button>
+        <button class="btn btn-sm" type="button" data-act="companyEditPlan" data-id="${U.esc(p.id)}">تعديل</button>
+        <button class="btn btn-sm" type="button" data-act="companyDeletePlan" data-id="${U.esc(p.id)}">مسح</button>
       </div>
+      ${(p.docs || []).length ? `<div class="rows" style="margin-top:10px">${(p.docs || []).map((d) => `<div class="row"><span class="row-main"><span class="row-title">${U.esc(d.name || 'عقد')}</span><span class="row-sub">${U.esc(String(d.ext || '').toUpperCase())}</span></span><button class="btn btn-sm" type="button" data-act="companyOpenContract" data-id="${U.esc(p.id)}" data-doc="${U.esc(d.id)}" data-ext="${U.esc(d.ext || 'pdf')}">افتح</button></div>`).join('')}</div>` : ''}
     </div>`;
   };
 
@@ -649,44 +657,45 @@ const V = (() => {
     </div>
   </form>`;
 
-  const companyPlanForm = (c) => `<form id="companyPlanForm" autocomplete="off">
+  const companyPlanForm = (c, p) => `<form id="companyPlanForm" autocomplete="off">
     <input type="hidden" name="customerId" value="${U.esc(c.id)}">
     <p class="hint" style="margin-top:0">العميل: <b>${U.esc(c.name)}</b></p>
+    ${p ? '<p class="hint">لو غيّرت المبلغ أو الشهور، الدفعات اللي اتسجلت بتفضل زي ما هي وبتتوزّع على المواعيد الجديدة من الأقدم.</p>' : ''}
     <div class="field">
       <label for="cp-total">المبلغ الكلي</label>
-      <input class="input num" id="cp-total" name="total" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0">
+      <input class="input num" id="cp-total" name="total" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0" value="${p ? Number(p.total) || '' : ''}">
     </div>
     <div class="field-row">
       <div class="field" style="margin-top:0">
         <label for="cp-months">عدد الشهور</label>
-        <input class="input num" id="cp-months" name="months" type="number" inputmode="numeric" step="1" min="1" placeholder="6">
+        <input class="input num" id="cp-months" name="months" type="number" inputmode="numeric" step="1" min="1" placeholder="6" value="${p ? Number(p.months) || '' : ''}">
       </div>
       <div class="field" style="margin-top:0">
         <label for="cp-down">مقدم <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
-        <input class="input num" id="cp-down" name="downPayment" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0">
+        <input class="input num" id="cp-down" name="downPayment" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0" value="${p && Number(p.downPayment) ? Number(p.downPayment) : ''}">
       </div>
     </div>
     <div class="field">
       <label for="cp-start">أول قسط</label>
-      <input class="input num" id="cp-start" name="start" type="date" value="${U.todayISO()}">
+      <input class="input num" id="cp-start" name="start" type="date" value="${p && p.start ? U.esc(p.start) : U.todayISO()}">
     </div>
     <div class="field-row">
       <div class="field" style="margin-top:0">
         <label for="cp-grace">أيام السماح</label>
-        <input class="input num" id="cp-grace" name="graceDays" type="number" inputmode="numeric" min="0" placeholder="0">
+        <input class="input num" id="cp-grace" name="graceDays" type="number" inputmode="numeric" min="0" placeholder="0" value="${p && Number(p.graceDays) ? Number(p.graceDays) : ''}">
       </div>
       <div class="field" style="margin-top:0">
         <label for="cp-penalty">غرامة التأخير %</label>
-        <input class="input num" id="cp-penalty" name="penaltyPct" type="number" inputmode="decimal" step="0.5" min="0" placeholder="0">
+        <input class="input num" id="cp-penalty" name="penaltyPct" type="number" inputmode="decimal" step="0.5" min="0" placeholder="0" value="${p && Number(p.penaltyPct) ? Number(p.penaltyPct) : ''}">
       </div>
     </div>
     <p class="hint" style="margin-top:-4px">الغرامة بتتحسب على اللي فاضل من القسط بعد أيام السماح.</p>
     <div class="field">
       <label for="cp-note">ملاحظات <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
-      <input class="input" id="cp-note" name="note" placeholder="مثال: بيدفع أول الشهر">
+      <input class="input" id="cp-note" name="note" placeholder="مثال: بيدفع أول الشهر" value="${p ? U.esc(p.note || '') : ''}">
     </div>
     <div class="formfoot">
-      <button class="btn btn-primary" type="submit">اعمل القسط</button>
+      <button class="btn btn-primary" type="submit">${p ? 'احفظ التعديل' : 'اعمل القسط'}</button>
       <button class="btn btn-ghost" type="button" data-act="closeSheet">إلغاء</button>
     </div>
   </form>`;

@@ -551,6 +551,8 @@ textarea.input { min-height: 74px; resize: vertical; }
   display: grid; place-items: center;
   box-shadow: 0 8px 18px -8px rgba(36, 31, 33, 0.6);
 }
+.tab-add { flex-direction: column; gap: 2px; }
+.tab-add-label { font-size: calc(10px * var(--fs)); line-height: 1.1; color: var(--ink); }
 .tab-add-circle svg { width: calc(24px * var(--fs)); height: calc(24px * var(--fs)); stroke-width: 2; }
 
 /* ---------- toast ---------- */
