@@ -26,7 +26,38 @@ function toast(msg) {
 }
 
 /* ---------- load ---------- */
+/* الشرح الصغير اللي جوه كل ميزة: سطر بالعربي + «؟» يفتحه تاني، وبيتقفل لوحده
+   بعد أول استخدام ومابيتكررش. النصوص هنا، والحالة في S.hints. */
+const HINT_TEXT = {
+  invoice: 'لو معاك فاتورة، ارفعها هنا وهتتحفظ مع الحركة وتظهر في «فواتيري وملفاتي». مش لازم.',
+  share: 'بتفتح مشاركة الموبايل، وانت تختار تبعت لمين وعلى أي تطبيق.',
+  salary: 'اكتب مبلغ الشهر، وIngobia يحسب اللي صرفه ويوريك فاضل كام.',
+  backup: 'نسخة كاملة على جهازك: السجلات والصور والملفات نفسها.',
+};
+function hintSeen(k) { return !!(S.hints && S.hints[k]); }
+async function hintDone(k) {
+  S.hints = S.hints || {};
+  S.hints[k] = 1;
+  try { await DB.put('meta', { k: 'hints', v: S.hints }); } catch (e) { /* الحالة في الذاكرة كفاية */ }
+  const box = document.getElementById('hint-' + k);
+  if (box) {
+    /* مكان الشرح بيقعد زرار «؟» صغير، فالشرح يرجع بنقرة في أي وقت */
+    const q = document.createElement('button');
+    q.className = 'chip hint-q';
+    q.type = 'button';
+    q.setAttribute('data-act', 'hintAgain');
+    q.setAttribute('data-id', k);
+    q.textContent = '؟';
+    box.replaceWith(q);
+  }
+}
+function hintBox(k) {
+  if (hintSeen(k)) return `<button class="chip hint-q" type="button" data-act="hintAgain" data-id="${k}" aria-label="شرح">؟</button>`;
+  return `<div class="hintbox" id="hint-${k}"><span>${U.esc(HINT_TEXT[k] || '')}</span><button class="hint-x" type="button" data-act="hintDone" data-id="${k}" aria-label="تمام">×</button></div>`;
+}
+
 async function load() {
+  try { const h = await DB.get('meta', 'hints'); S.hints = (h && h.v) || {}; } catch (e) { S.hints = {}; }
   try {
     const sm = await DB.get('meta', 'storageMode');
     DB.setWanted(sm ? sm.v : 'local');
@@ -390,13 +421,15 @@ const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' ميجا' : 
 function docTiles() {
   return draftDocs.map((d) => `<div class="doctile docfile" data-doc="${U.esc(d.id)}">
       <div class="docfile-top">
-        <span class="doc-ext">${U.esc((d.ext || '').toUpperCase())}</span>
+        <span class="doc-ext">${/xls|csv/.test(String(d.ext || '').toLowerCase()) ? 'جدول' : /pdf|doc/.test(String(d.ext || '').toLowerCase()) ? 'ملف' : 'صورة'}</span>
         <span class="doc-name">${U.esc(d.name)}</span>
         <span class="tiny">${fmtSize(d.size || 0)}</span>
         <button class="rm" type="button" data-act="rmDoc" data-id="${U.esc(d.id)}" aria-label="شيل الملف">
           <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
         </button>
       </div>
+      <button class="chip doc-tidy" type="button" data-act="docTidy" data-id="${U.esc(d.id)}">رتّبها</button>
+      <div class="docfile-fields" hidden>
       <label class="tiny" for="dn-${U.esc(d.id)}">اسم الفاتورة</label>
       <input class="input" id="dn-${U.esc(d.id)}" data-doc-name value="${U.esc(d.name)}">
       <div class="docfile-row">
@@ -413,6 +446,7 @@ function docTiles() {
         </div>
       </div>
       <button class="chip" type="button" data-act="docNewFolder" data-id="${U.esc(d.id)}">+ مجلد جديد</button>
+      </div>
     </div>`).join('');
 }
 
@@ -520,15 +554,21 @@ function entryFormHTML(pre, entry) {
     </div>
 
     <div class="field">
-      <label>تحب تحمّل فاتورة؟ <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+      <div class="inv-line">
+        <span class="inv-label">فاتورة؟ <span class="tiny">(اختياري)</span></span>
+        <span class="inv-steps" aria-hidden="true"><i class="on"></i><i class="${draftDocs.length ? 'on' : ''}"></i><i></i></span>
+        <button class="chip" type="button" data-act="proofMenu">${draftDocs.length ? 'زوّد' : 'ارفع'}</button>
+        ${hintBox('invoice')}
+      </div>
+
       <div class="photogrid" id="photoGrid">${photoTiles()}</div>
-      <button class="btn btn-sm" type="button" data-act="proofMenu">${V.icon.plus} إضافة إثبات</button>
+
       <div class="proofpick" id="proofPick" hidden>
         <button class="btn btn-sm" type="button" data-act="shoot">صوّر الفاتورة</button>
         <button class="btn btn-sm" type="button" data-act="gallery">من المعرض</button>
-        ${Native && Native.pickDocuments ? '<button class="btn btn-sm" type="button" data-act="pickDocs">ملف PDF أو إكسل</button>' : ''}
+        ${Native && Native.pickDocuments ? '<button class="btn btn-sm" type="button" data-act="pickDocs">ملف من الموبايل</button>' : ''}
       </div>
-      <p class="hint">لو مامعاكش فاتورة، سيبها فاضية والحركة بتتسجل عادي. ولو حمّلتها، بتتحفظ مع الحركة وبتظهر في «فواتيري وملفاتي» باسمها وتاريخها.</p>
+      <p class="hint">سيبها فاضية عادي. لو رفعت فاتورة، بتتحفظ مع الحركة وبتظهر في «فواتيري وملفاتي».</p>
     </div>
 
     <button class="details-toggle" type="button" data-act="toggleDetails" aria-expanded="false">تفاصيل إضافية (التاريخ، رقم الإيصال، ملاحظات)</button>
@@ -1941,6 +1981,22 @@ const clickAction = async (ev) => {
         t.dataset.armed = '1';
         t.innerHTML = `${V.icon.trash} متأكد؟ اضغط تاني`;
       }
+      break;
+    }
+    case 'hintDone': await hintDone(id); break;
+    case 'hintAgain': toast(HINT_TEXT[id] || ''); break;
+    case 'docTidy': {
+      const row = document.querySelector('[data-doc="' + id + '"]');
+      if (!row) break;
+      const box = row.querySelector('.docfile-fields');
+      const btn = row.querySelector('.doc-tidy');
+      if (!box) break;
+      const open = box.hidden;
+      box.hidden = !open;
+      row.classList.toggle('open', open);
+      if (btn) btn.textContent = open ? 'خلصت' : 'رتّبها';
+      const steps = document.querySelectorAll('.inv-steps i');
+      if (steps[2]) steps[2].classList.toggle('on', open);
       break;
     }
     case 'docNewFolder': {

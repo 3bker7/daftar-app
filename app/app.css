@@ -600,7 +600,22 @@ textarea.input { min-height: 74px; resize: vertical; }
 .viewer img { display: block; width: 100%; max-height: 62vh; object-fit: contain; border-radius: 10px; }
 .detail-photos img { cursor: pointer; }
 
-.docfile { display: block; padding: 12px; }
+.docfile { display: block; padding: 12px; animation: docIn 240ms ease-out; }
+@keyframes docIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.docfile.open { border-color: var(--ink); transition: border-color 220ms ease; }
+.docfile-fields { animation: docIn 220ms ease-out; }
+.hintbox { display: flex; align-items: flex-start; gap: 8px; background: var(--paper-2); border-radius: 12px; padding: 8px 10px; margin-top: 8px; animation: docIn 220ms ease-out; }
+.hintbox span { font-size: calc(12.5px * var(--fs)); color: var(--ink-2); line-height: 1.6; flex: 1; }
+.hint-x { border: 0; background: none; color: var(--ink-3); font-size: calc(16px * var(--fs)); line-height: 1; padding: 2px 4px; }
+.hintbox-inline { font-size: calc(12.5px * var(--fs)); color: var(--ink-2); line-height: 1.6; margin-top: 6px; }
+.hint-q { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; }
+.inv-line { display: flex; align-items: center; gap: 10px; }
+.inv-label { font-weight: 600; }
+.inv-steps { display: inline-flex; gap: 5px; margin-inline-end: auto; }
+.inv-steps i { width: 18px; height: 4px; border-radius: 2px; background: var(--hair); transition: background 220ms ease; }
+.inv-steps i.on { background: var(--ink); }
+.doc-tidy { margin-top: 8px; }
+.doc-ext { min-width: 34px; text-align: center; }
 .docfile-top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .docfile-row { display: flex; gap: 8px; margin-top: 8px; }
 .docfile .tiny { display: block; margin-top: 8px; }
