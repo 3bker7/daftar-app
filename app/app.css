@@ -411,7 +411,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
   font-size: calc(11.5px * var(--fs)); font-weight: 600; color: var(--ink-2);
   background: var(--hair); border-radius: 999px; padding: 3px 9px; align-self: flex-start;
 }
-.sheet-body { overflow-y: auto; padding: 0 18px 22px; -webkit-overflow-scrolling: touch; }
+.sheet-body { overflow-y: auto; padding: 0 18px 34px; -webkit-overflow-scrolling: touch; }
 
 /* ---------- forms ---------- */
 .field { margin-top: 14px; }
@@ -692,6 +692,8 @@ textarea.input { min-height: 74px; resize: vertical; }
 .amount-cur { font-size: calc(20px * var(--fs)); font-weight: 600; color: var(--ink-2); }
 .chiprow { display: flex; gap: 8px; overflow-x: auto; padding: 0 0 10px; -webkit-overflow-scrolling: touch; }
 .chiprow .chip { flex: 0 0 auto; }
+/* التلات اختيارات بتاعة الفاتورة تبان كلها، مش محتاجة سحب جانبي */
+#iv-kind { flex-wrap: wrap; overflow-x: visible; padding-bottom: 4px; }
 .chip.on { border-color: var(--ink); background: var(--paper-2); }
 .catgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 /* الشيت بيفتح بسطر فئات واحد: الباقي تحت زرار «كل الفئات» */
@@ -714,9 +716,11 @@ textarea.input { min-height: 74px; resize: vertical; }
 .proofpick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .quickwallets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .savebar {
-  position: sticky; bottom: 0; padding: 12px 0 10px; margin-top: 4px;
+  position: sticky; bottom: 0; padding: 12px 0 10px; margin-top: 12px;
   background: linear-gradient(to top, var(--card) 70%, rgba(255,255,255,0));
 }
+/* آخر سطر شرح لازم يعدي من تحت الزرار الثابت، بأي حجم خط */
+.newentry { padding-bottom: 8px; }
 .btn-save { width: 100%; min-height: 58px; font-size: calc(18px * var(--fs)); font-weight: 700; border-radius: 16px; }
 
 /* ---------------- home summary ---------------- */
