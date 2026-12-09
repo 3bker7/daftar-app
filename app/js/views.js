@@ -94,7 +94,7 @@ const V = (() => {
       ${thumb(e)}
       <span class="row-body">
         <span class="row-title">${esc(e.title)}</span>
-        <span class="row-sub">${esc(sub)}${e.photos && e.photos.length ? ' · مُثبت بالصورة' : ''}${e.docs && e.docs.length ? ' · ' + esc((e.docs[0].ext || '').toUpperCase()) + (e.docs.length > 1 ? ' +' + (e.docs.length - 1) : '') : ''}</span>
+        <span class="row-sub">${esc(sub)}${e.photos && e.photos.length ? (e.photos.length === 1 ? ' · مُثبت بصورة' : ' · مُثبت بـ' + e.photos.length + ' صور') : ''}${e.docs && e.docs.length ? ' · ' + esc((e.docs[0].ext || '').toUpperCase()) + (e.docs.length > 1 ? ' +' + (e.docs.length - 1) : '') : ''}</span>
       </span>
       <span class="row-end">
         <span class="row-amount num">${money(e.amount)}</span>

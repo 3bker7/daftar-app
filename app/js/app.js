@@ -139,7 +139,7 @@ function applyFont() {
 
 /* ---------- render ---------- */
 const HEAD = {
-  home: ['Ingobia', 'Follow where my money'],
+  home: ['Ingobia', 'اعرف فلوسك رايحة فين'],
   archive: ['فواتيري وملفاتي', 'كل دفعة بصورتها وتاريخها.'],
   friends: ['أصدقائي', 'فلوس حد تاني، للعرض بس'],
   plans: ['الأقساط', 'مواعيدها قدامك على طول.'],
@@ -152,7 +152,7 @@ function render(opts = {}) {
   const bar = document.querySelector('.tabbar');
   if (S.dataBroken) {
     $('#screenTitle').textContent = 'Ingobia';
-    $('#screenSub').textContent = 'Follow where my money';
+    $('#screenSub').textContent = 'اعرف فلوسك رايحة فين';
     view.innerHTML = V.dataBroken(S);
     if (bar) bar.hidden = true;
     window.scrollTo({ top: 0 });
@@ -160,7 +160,7 @@ function render(opts = {}) {
   }
   if (S.onboard) {
     $('#screenTitle').textContent = 'Ingobia';
-    $('#screenSub').textContent = 'Follow where my money';
+    $('#screenSub').textContent = 'اعرف فلوسك رايحة فين';
     view.innerHTML = V.onboarding(S);
     if (bar) bar.hidden = true;
     window.scrollTo({ top: 0 });
@@ -219,6 +219,10 @@ function syncNavHeight() {
   const h = Math.round(bar.getBoundingClientRect().height);
   const val = (h > 0 ? h : 66) + 'px';
   root.style.setProperty('--nav-h', val);
+  /* شريط «سجل حركة جديدة» عايم فوق آخر كارت، فمساحته بتتحسب وتتضاف لآخر الصفحة */
+  const nb = document.querySelector('.newbar');
+  const nbH = nb ? Math.round(nb.getBoundingClientRect().height) : 0;
+  root.style.setProperty('--bar-h', (nbH > 0 ? nbH : 0) + 'px');
   navMeasuring = false;
   observeNav();
 }
@@ -476,22 +480,35 @@ function entryFormHTML(pre, entry) {
     </div>
 
     <div class="field">
-      <label for="f-date">التاريخ</label>
-      <input class="input num" id="f-date" name="date" type="date" value="${U.esc(d)}">
-      <div class="quickdates">
-        <button class="chip" type="button" data-act="dateQuick" data-id="0">النهاردة</button>
-        <button class="chip" type="button" data-act="dateQuick" data-id="-1">امبارح</button>
-        <button class="chip" type="button" data-act="dateQuick" data-id="-2">قبل يومين</button>
-      </div>
+      <label for="f-title">الاسم <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+      <input class="input" id="f-title" name="title" placeholder="مثال: فاتورة الكهرباء" value="${U.esc(title)}">
+      <p class="hint">لو سيبته فاضي، السجل هيتسمى بتاريخه لوحده.</p>
     </div>
 
-    <button class="details-toggle" type="button" data-act="toggleDetails" aria-expanded="false">تفاصيل إضافية</button>
+    <div class="field">
+      <label>الإثبات</label>
+      <div class="photogrid" id="photoGrid">${photoTiles()}</div>
+      <button class="btn btn-sm" type="button" data-act="proofMenu">${V.icon.plus} إضافة إثبات</button>
+      <div class="proofpick" id="proofPick" hidden>
+        <button class="btn btn-sm" type="button" data-act="shoot">صوّر الفاتورة</button>
+        <button class="btn btn-sm" type="button" data-act="gallery">من المعرض</button>
+        ${Native && Native.pickDocuments ? '<button class="btn btn-sm" type="button" data-act="pickDocs">ملف PDF أو إكسل</button>' : ''}
+      </div>
+      <p class="hint">صورة الفاتورة أو إيصال الدفع أو ملف PDF أو إكسل، بحد أقصى 30 ميجا. هي اللي تنفعك لو حصل خلاف.</p>
+    </div>
+
+    <button class="details-toggle" type="button" data-act="toggleDetails" aria-expanded="false">تفاصيل إضافية (التاريخ، رقم الإيصال، ملاحظات)</button>
     <div class="details-body" id="detailsBody" hidden>
       <div class="field">
-        <label for="f-title">الاسم <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
-        <input class="input" id="f-title" name="title" placeholder="مثال: فاتورة الكهرباء" value="${U.esc(title)}">
-        <p class="hint">لو سيبته فاضي، السجل هيتسمى بتاريخه لوحده.</p>
+        <label for="f-date">التاريخ</label>
+        <input class="input num" id="f-date" name="date" type="date" value="${U.esc(d)}">
+        <div class="quickdates">
+          <button class="chip" type="button" data-act="dateQuick" data-id="0">النهاردة</button>
+          <button class="chip" type="button" data-act="dateQuick" data-id="-1">امبارح</button>
+          <button class="chip" type="button" data-act="dateQuick" data-id="-2">قبل يومين</button>
+        </div>
       </div>
+
       <div class="field">
         <label for="f-ref">رقم المرجع أو الإيصال <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
         <input class="input" id="f-ref" name="ref" placeholder="رقم العملية أو كود الإيصال" value="${U.esc(entry ? entry.ref || '' : '')}">
@@ -499,17 +516,6 @@ function entryFormHTML(pre, entry) {
       <div class="field">
         <label for="f-notes">ملاحظات <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
         <textarea class="input" id="f-notes" name="notes" placeholder="أي تفصيلة تحب تفتكرها بعدين">${U.esc(entry ? entry.notes || '' : '')}</textarea>
-      </div>
-      <div class="field">
-        <label>الإثبات</label>
-        <div class="photogrid" id="photoGrid">${photoTiles()}</div>
-        <button class="btn btn-sm" type="button" data-act="proofMenu">${V.icon.plus} إضافة إثبات</button>
-        <div class="proofpick" id="proofPick" hidden>
-          <button class="btn btn-sm" type="button" data-act="shoot">صوّر الفاتورة</button>
-          <button class="btn btn-sm" type="button" data-act="gallery">من المعرض</button>
-          ${Native && Native.pickDocuments ? '<button class="btn btn-sm" type="button" data-act="pickDocs">ملف PDF أو إكسل</button>' : ''}
-        </div>
-        <p class="hint">صورة الفاتورة أو إيصال الدفع أو ملف PDF أو إكسل، بحد أقصى 30 ميجا. هي اللي تنفعك لو حصل خلاف.</p>
       </div>
     </div>
 
