@@ -170,7 +170,7 @@ function render(opts = {}) {
   const allowed = Profile.tabs();
   if (allowed.indexOf(S.tab) < 0) S.tab = 'home';
   /* صفحة جديدة لكل (تاب + بحث + فولدر): أي تغيير بيرجّع القائمة لأول ٥٠ */
-  const listKey = S.tab + '|' + (S.q || '') + '|' + (S.folder || '');
+  const listKey = S.tab + '|' + (S.q || '') + '|' + (S.folder || '') + '|' + (S.monthFilter || '');
   if (S.listKey !== listKey) { S.listKey = listKey; S.limit = 50; }
   const [title, sub] = HEAD[S.tab] || HEAD.home;
   $('#screenTitle').textContent = title;
@@ -1851,6 +1851,7 @@ const clickAction = async (ev) => {
     case 'gotoArchive': S.tab = 'archive'; render(); break;
     case 'openFolder': S.tab = 'archive'; S.folder = id; S.q = ''; render(); break;
     case 'clearFolder': S.folder = null; render(); break;
+    case 'pickMonth': S.monthFilter = id || null; S.limit = 50; render(); break;
     case 'editEntry': { const e = S.entries.find((x) => x.id === id); if (e) openEntryForm({}, e); break; }
     case 'moveEntry': moveCopySheet(id, 'move'); break;
     case 'copyEntry': moveCopySheet(id, 'copy'); break;

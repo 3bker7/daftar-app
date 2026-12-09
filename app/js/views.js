@@ -71,12 +71,19 @@ const V = (() => {
     if (!q) return true;
     const f = folderOf(S, e.folderId);
     const hay = [e.title, e.notes, e.ref, f ? f.name : '', e.amount != null ? String(e.amount) : '', e.date].join(' ').toLowerCase();
-    return hay.includes(q.toLowerCase().trim());
+    const qq = q.toLowerCase().trim();
+    if (hay.includes(qq)) return true;
+    /* المبلغ: 1,200 و1200 و١٢٠٠ كلهم يوصلوا لنفس الحركة */
+    const digitsOf = (t) => String(t).replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[^0-9.]/g, '');
+    const qd = digitsOf(qq);
+    if (qd.length >= 2 && e.amount != null && digitsOf(e.amount).includes(qd)) return true;
+    return false;
   };
 
   const visibleEntries = (S) => {
     let list = S.entries;
     if (S.folder) list = list.filter((e) => e.folderId === S.folder);
+    if (S.monthFilter) list = list.filter((e) => String(e.date || '').slice(0, 7) === S.monthFilter);
     if (S.q) list = list.filter((e) => matchQ(e, S.q, S));
     return sortedEntries(list);
   };
@@ -1365,9 +1372,23 @@ const V = (() => {
     const more = list.length - shown.length;
     const f = S.folder ? folderOf(S, S.folder) : null;
 
+    const months = (() => {
+      const seen = [];
+      sortedEntries(S.entries).forEach((e) => { const m = String(e.date || '').slice(0, 7); if (m && seen.indexOf(m) < 0) seen.push(m); });
+      return seen.slice(0, 6);
+    })();
+    const folderChips = S.folders.slice(0, 6).map((fo) => `<button class="chip${S.folder === fo.id ? ' on' : ''}" type="button" data-act="openFolder" data-id="${esc(fo.id)}">${esc(fo.name)}</button>`).join('');
     let html = `<div class="searchwrap">
       ${icon.search}
-      <input class="search" id="q" type="search" placeholder="دوّر باسم الفاتورة أو المبلغ" value="${esc(S.q)}" autocomplete="off">
+      <input class="search" id="q" type="search" placeholder="دوّر بالاسم أو بالمبلغ" value="${esc(S.q)}" autocomplete="off">
+    </div>
+    <div class="chiprow">
+      <button class="chip${!S.monthFilter ? ' on' : ''}" type="button" data-act="pickMonth" data-id="">كل الشهور</button>
+      ${months.map((m) => `<button class="chip${S.monthFilter === m ? ' on' : ''}" type="button" data-act="pickMonth" data-id="${esc(m)}">${esc(fmtMonth(m + '-01'))}</button>`).join('')}
+    </div>
+    <div class="chiprow">
+      <button class="chip${!S.folder ? ' on' : ''}" type="button" data-act="clearFolder">كل الفولدرات</button>
+      ${folderChips}
     </div>
     <div class="btnrow" style="margin-bottom:12px">
       <button class="btn btn-quiet" type="button" data-act="openShare">${icon.share} شارك ملف أو فولدر</button>

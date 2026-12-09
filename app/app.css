@@ -662,6 +662,9 @@ textarea.input { min-height: 74px; resize: vertical; }
 }
 .amount-input::placeholder { color: var(--ink-3); }
 .amount-cur { font-size: calc(20px * var(--fs)); font-weight: 600; color: var(--ink-2); }
+.chiprow { display: flex; gap: 8px; overflow-x: auto; padding: 0 0 10px; -webkit-overflow-scrolling: touch; }
+.chiprow .chip { flex: 0 0 auto; }
+.chip.on { border-color: var(--ink); background: var(--paper-2); }
 .catgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .cattile {
   display: flex; flex-direction: column; align-items: center; gap: 6px;
