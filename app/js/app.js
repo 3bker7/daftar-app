@@ -412,6 +412,7 @@ function docTiles() {
           <input class="input num" id="dd-${U.esc(d.id)}" data-doc-date type="date" value="${U.esc(d.date || U.todayISO())}">
         </div>
       </div>
+      <button class="chip" type="button" data-act="docNewFolder" data-id="${U.esc(d.id)}">+ مجلد جديد</button>
     </div>`).join('');
 }
 
@@ -1942,6 +1943,27 @@ const clickAction = async (ev) => {
       }
       break;
     }
+    case 'docNewFolder': {
+      const nm = prompt('اسم الفولدر الجديد');
+      if (!nm || !nm.trim()) break;
+      const fid = await resolveFolder(nm.trim());
+      const d = draftDocs.find((x) => x.id === id);
+      const row = document.querySelector('[data-doc="' + id + '"]');
+      if (!fid || !d) { toast('مقدرتش أعمل الفولدر'); break; }
+      d.folderId = fid;
+      if (row) {
+        const sel = row.querySelector('[data-doc-folder]');
+        if (sel) {
+          if (!Array.from(sel.options).some((o) => o.value === fid)) {
+            const o = document.createElement('option');
+            o.value = fid; o.textContent = nm.trim(); sel.appendChild(o);
+          }
+          sel.value = fid;
+        }
+      }
+      toast('اتعمل الفولدر والفاتورة هتتحفظ فيه');
+      break;
+    }
     case 'newFolder': {
       const name = prompt('اسم الفولدر');
       if (name && name.trim()) { await resolveFolder(name); await load(); render(); toast('اتعمل الفولدر'); }
@@ -1966,7 +1988,9 @@ const clickAction = async (ev) => {
       /* the folder is only deleted once every record inside it has really moved */
       let moved = 0, stuck = 0;
       for (const e of S.entries.filter((x) => x.folderId === f.id)) {
-        const copy = Object.assign({}, e, { folderId: target.id, updatedAt: new Date().toISOString() });
+        /* فواتير الحركة اللي كانت في الفولدر ده تتنقل معاها، وإلا تفضل معلقة على فولدر مش موجود */
+        const docs = (e.docs || []).map((d) => (d.folderId === f.id ? Object.assign({}, d, { folderId: target.id }) : d));
+        const copy = Object.assign({}, e, { folderId: target.id, docs, updatedAt: new Date().toISOString() });
         if (await DB.put('entries', copy) === false) stuck++; else moved++;
       }
       for (const pl of S.plans.filter((x) => x.folderId === f.id)) {
