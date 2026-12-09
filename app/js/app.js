@@ -169,6 +169,9 @@ function render(opts = {}) {
   if (bar) bar.hidden = false;
   const allowed = Profile.tabs();
   if (allowed.indexOf(S.tab) < 0) S.tab = 'home';
+  /* صفحة جديدة لكل (تاب + بحث + فولدر): أي تغيير بيرجّع القائمة لأول ٥٠ */
+  const listKey = S.tab + '|' + (S.q || '') + '|' + (S.folder || '');
+  if (S.listKey !== listKey) { S.listKey = listKey; S.limit = 50; }
   const [title, sub] = HEAD[S.tab] || HEAD.home;
   $('#screenTitle').textContent = title;
   $('#screenSub').textContent = sub;
@@ -2242,6 +2245,7 @@ const clickAction = async (ev) => {
       if (f) { closeSheet(); f.budget = 0; await DB.put('folders', f); await load(); render(); toast('اتشالت الميزانية'); }
       break;
     }
+    case 'loadMore': S.limit = (Number(S.limit) || 50) + 50; render(); break;
     case 'exportCsv': await exportCsv(); break;
     case 'editSalary': sheetCtx = { kind: 'salary' }; openSheet('الراتب والتصفير', V.salaryForm(S)); break;
     case 'resetSalary': {

@@ -1306,8 +1306,14 @@ const V = (() => {
       </div>
     </form>`;
 
+  /* الأرشيف بيرسم أول PAGE_SIZE سجل بس. الإجماليات كلها بتتحسب من القائمة
+     الكاملة، فاللي مكتوب على الشاشة صح حتى لو لسه مفتحش الكل */
+  const PAGE_SIZE = 50;
   const archive = (S) => {
     const list = visibleEntries(S);
+    const limit = Math.max(PAGE_SIZE, Number(S.limit) || PAGE_SIZE);
+    const shown = list.slice(0, limit);
+    const more = list.length - shown.length;
     const f = S.folder ? folderOf(S, S.folder) : null;
 
     let html = `<div class="searchwrap">
@@ -1356,7 +1362,9 @@ const V = (() => {
 
     html += `<div class="section">
       <div class="section-head"><h2>${f ? 'اللي جوه الفولدر' : 'كل الدفعات'}</h2><span class="tiny">${list.length} ${list.length === 1 ? 'سجل' : 'سجلات'}</span></div>
-      ${list.length ? `<div class="card" style="padding:4px 16px"><div class="rows">${grouped(list, S)}</div></div>`
+      ${list.length
+        ? `<div class="card" style="padding:4px 16px"><div class="rows">${grouped(shown, S)}</div></div>`
+          + (more > 0 ? `<button class="btn btn-quiet btn-block" type="button" data-act="loadMore" style="margin-top:10px">حمّل أكتر · باقي ${moneyNum(more)}</button>` : '')
         : S.q ? emptyBlock('مفيش نتايج', 'جرّب كلمة تانية أو امسح البحث.')
         : emptyBlock(f ? 'الفولدر فاضي' : 'الأرشيف فاضي', f ? 'ضيف أول فاتورة جوه الفولدر ده.' : 'كل دفعة تسجلها بتتحفظ هنا بصورتها وتاريخها.', `<button class="btn btn-primary" type="button" data-act="${f ? 'newEntryInFolder" data-id="' + esc(f.id) : 'newEntry'}">سجّل دفعة</button>`)}
     </div>`;
