@@ -1,5 +1,5 @@
 /* ============ app ============ */
-const S = { entries: [], folders: [], plans: [], files: [], recurring: [], planQ: '', auto: {}, tab: 'home', folder: null, q: '', storage: 0, lastBackup: null, salary: null, daily: { on: true, time: '21:00' }, cycles: [], reportKey: null, movesKey: 'all', movesKind: 'all', movesFolder: '' };
+const S = { entries: [], folders: [], plans: [], files: [], recurring: [], planQ: '', custQ: '', auto: {}, tab: 'home', folder: null, q: '', storage: 0, lastBackup: null, salary: null, daily: { on: true, time: '21:00' }, cycles: [], reportKey: null, movesKey: 'all', movesKind: 'all', movesFolder: '' };
 let draftPhotos = [];
 let draftDocs = [];
 let pendingUpload = null;
@@ -1181,6 +1181,50 @@ function entryPrintable(e, folderName) {
 }
 
 /* ---------- entry detail ---------- */
+/* ---------- مواعيد قسط الشركة ---------- */
+function companyPlanDuesHTML(p) {
+  const today = U.todayISO();
+  const left = Company.leftTotal(p);
+  const paid = Company.paidTotal(p);
+  const c = Company.customer(p.customerId);
+  const rows = (p.dues || []).map((d, i) => {
+    const rest = Company.dueLeft(d);
+    const isPaid = d.status === 'paid' || rest <= 0.005;
+    const late = !isPaid && d.due < today;
+    const pill = isPaid ? 'pill-teal' : late ? 'pill-red' : 'pill-amber';
+    const word = isPaid ? 'مدفوع' : late ? 'متأخر' : 'فاضل';
+    const bits = [];
+    if (Number(d.paid) > 0.005 && !isPaid) bits.push(`دفع ${U.money(d.paid)} · فاضل ${U.money(rest)}`);
+    if (Number(d.fine) > 0.005) bits.push(`غرامة ${U.money(d.fine)}`);
+    return `<div class="row" style="display:flex;align-items:center;gap:8px">
+      <span class="row-main" style="flex:1;min-width:0">
+        <span class="row-title">القسط ${d.n || i + 1}</span>
+        <span class="row-sub">${U.fmtDate(d.due)}${bits.length ? ' · ' + bits.join(' · ') : ''}</span>
+      </span>
+      <span class="pill ${pill}">${word}</span>
+      <span class="row-amount num">${U.money(d.amount)}</span>
+    </div>`;
+  }).join('');
+  return `<div class="card" style="padding:14px 16px;margin-bottom:10px">
+      ${c ? `<div class="tiny" style="margin-bottom:8px">العميل: <b>${U.esc(c.name)}</b>${c.phone ? ' · ' + U.esc(c.phone) : ''}</div>` : ''}
+      <div style="display:flex;justify-content:space-between;gap:10px">
+        <div><div class="tiny">فاضل عليه</div><div class="num" style="font-size:20px;font-weight:700">${U.money(left)}</div></div>
+        <div style="text-align:left"><div class="tiny">دفع لحد دلوقتي</div><div class="num" style="font-size:20px;font-weight:700">${U.money(paid)}</div></div>
+      </div>
+      ${p.downPayment ? `<div class="tiny" style="margin-top:8px">منها مقدم ${U.money(p.downPayment)}</div>` : ''}
+    </div>
+    <div class="section-head"><h2>كل المواعيد</h2><span class="tiny">${(p.dues || []).length}</span></div>
+    <div class="card" style="padding:4px 16px"><div class="rows">${rows || '<p class="hint" style="padding:12px 0">مفيش مواعيد.</p>'}</div></div>
+    <p class="hint">الميعاد اللي فات ولسه متدفعش بيتحسب متأخر، والفاضل منه هو اللي بيتحسب مش المبلغ كامل.</p>`;
+}
+
+function openCompanyPlanDues(id) {
+  const p = Company.plan(id);
+  if (!p) return;
+  sheetCtx = { kind: 'companyPlanDues', planId: id };
+  openSheet('مواعيد القسط', companyPlanDuesHTML(p), 'الشركة');
+}
+
 /* ---------- معاينة الملفات جوه التطبيق ---------- */
 function b64ToBytes(b64) {
   const bin = atob(b64);
@@ -2758,6 +2802,7 @@ const clickAction = async (ev) => {
       break;
     }
     case 'openPlanDues': openPlanDues(id); break;
+    case 'companyPlanDues': openCompanyPlanDues(id); break;
     case 'ics': doIcs(); break;
     case 'viewPhoto': viewPhoto(id); break;
     case 'pickDocs': pendingUpload = null; if (!hasNative('pickDocuments')) { needApp(); break; } Native.pickDocuments(); break;
@@ -3183,6 +3228,11 @@ document.addEventListener('focusout', (ev) => {
 let qTimer = null;
 document.addEventListener('input', (ev) => {
   if (ev.target.id === 'cy-amount' && ev.target.form) ev.target.form.dataset.amtTouched = '1';
+  if (ev.target.id === 'custQ') {
+    S.custQ = ev.target.value;
+    if (qTimer) clearTimeout(qTimer);
+    qTimer = setTimeout(() => { render({ focusSearch: true }); }, 150);
+  }
   if (ev.target.id === 'planQ') {
     S.planQ = ev.target.value;
     if (qTimer) clearTimeout(qTimer);

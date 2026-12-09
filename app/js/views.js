@@ -560,7 +560,10 @@ const V = (() => {
 
   const company = (S) => {
     const t = Company.totals();
-    const list = Company.state.customers.slice().sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+    const cq = String(S.custQ || '').trim();
+    const list = Company.state.customers
+      .filter((c) => !cq || String(c.name || '').indexOf(cq) > -1 || String(c.code || '').indexOf(cq) > -1 || String(c.phone || '').indexOf(cq) > -1)
+      .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
     return `<div class="section">
       <div class="summary">
         <div class="eyebrow">أقساط الشركة · ${U.fmtMonth(U.todayISO())}</div>
@@ -571,8 +574,9 @@ const V = (() => {
         </div>
         ${t.lateCount ? `<p class="tiny" style="margin-top:8px">${t.lateCount === 1 ? 'قسط واحد متأخر' : t.lateCount + ' أقساط متأخرة'} عند ${clients(t.customers)}</p>` : `<p class="tiny" style="margin-top:8px">مفيش أقساط متأخرة</p>`}
       </div>
+      ${Company.state.customers.length ? `<div class="searchbar" style="margin-top:12px"><input class="search" id="custQ" type="search" placeholder="دوّر باسم العميل أو الكود أو التليفون" value="${U.esc(S.custQ || '')}" autocomplete="off"></div>` : ''}
       <div class="section-head" style="margin-top:18px"><h2>العملاء</h2><span class="tiny">${list.length ? clients(list.length) : ''}</span></div>
-      ${list.length ? `<div class="card" style="padding:6px 16px"><div class="rows">${list.map(companyRow).join('')}</div></div>` : companyEmpty()}
+      ${list.length ? `<div class="card" style="padding:6px 16px"><div class="rows">${list.map(companyRow).join('')}</div></div>` : (cq ? `<p class="hint">مفيش عميل بالاسم أو الكود ده.</p>` : companyEmpty())}
       ${list.length ? `<div style="margin-top:12px"><button class="btn btn-primary btn-sm" type="button" data-act="newCompanyCustomer">${icon.plus} عميل جديد</button></div>` : ''}
       <p class="hint" style="margin-top:14px">فلوس الشركة هنا لوحدها، مش داخلة في مصاريفك ولا في حسابك الشخصي.</p>
     </div>`;
@@ -600,6 +604,7 @@ const V = (() => {
       </div>`).join('')}</div>` : ''}
       <div class="actiongrid" style="margin-top:10px">
         <button class="btn btn-sm btn-primary" type="button" data-act="companyPay" data-id="${U.esc(p.id)}">${icon.check} سجّل دفعة</button>
+        <button class="btn btn-sm" type="button" data-act="companyPlanDues" data-id="${U.esc(p.id)}">المواعيد</button>
       </div>
     </div>`;
   };
