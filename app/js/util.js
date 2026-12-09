@@ -8,8 +8,9 @@ const U = (() => {
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  const money = (n) => (n == null || isNaN(n) ? '—' : nf.format(n) + ' ج.م');
-  const moneyNum = (n) => (n == null || isNaN(n) ? '—' : nf.format(n));
+  /* العرض بالجنيه الصح: الكسور بتتقرب لأقرب جنيه، والقيمة الأصلية زي ما هي في التخزين */
+  const money = (n) => (n == null || isNaN(n) ? '—' : nf.format(Math.round(Number(n))) + ' ج.م');
+  const moneyNum = (n) => (n == null || isNaN(n) ? '—' : nf.format(Math.round(Number(n))));
   /* الرقم زي ما هو، من غير فواصل: اللي بيتحط في خانة type=number لازم يكون كده،
      لأن الخانة بترفض «1,500» وتفضل فاضية والسجل بيتحفظ بصفر */
   const plainNum = (n) => (n == null || n === '' || isNaN(Number(n)) ? '' : String(Number(n)));

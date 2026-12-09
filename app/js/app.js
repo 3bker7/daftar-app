@@ -472,11 +472,12 @@ function entryFormHTML(pre, entry) {
         return `<span class="cattile on"><span class="cat-ico">${V.catIcon(ic)}</span><span class="cat-name">${U.esc(nm)}</span></span>`;
       })()}</div>
       <p class="hint">الفئة والمحفظة محسوبين على القسط ده، مش محتاج تختارهم تاني.</p>`
-      : `<div class="catgrid">
+      : `<div class="catgrid compact" id="catAll">
         ${cats.map((c) => catTile(c.id, c.name, c.icon)).join('')}
         ${extraFolders.map((f) => catTile('folder:' + f.id, f.name, 'folder')).join('')}
         ${type === 'income' ? '' : catTile('', 'بدون فئة', 'dots')}
-      </div>`}
+      </div>
+      <button class="chip cats-more" type="button" data-act="toggleAllCats">كل الفئات (${cats.length + extraFolders.length + (type === 'income' ? 0 : 1)})</button>`}
     </div>
 
     <div class="field">
@@ -1832,6 +1833,14 @@ const clickAction = async (ev) => {
       form.querySelectorAll('.cattile').forEach((b) => b.classList.toggle('on', b.dataset.id === id));
       const hidden = form.querySelector('input[name="category"]');
       if (hidden) hidden.value = id || '';
+      break;
+    }
+    case 'toggleAllCats': {
+      const grid = document.getElementById('catAll');
+      if (!grid) break;
+      const open = grid.classList.toggle('compact') === false;
+      const b = document.querySelector('[data-act="toggleAllCats"]');
+      if (b) b.textContent = open ? 'أقل' : 'كل الفئات (' + grid.querySelectorAll('.cattile').length + ')';
       break;
     }
     case 'toggleDetails': {

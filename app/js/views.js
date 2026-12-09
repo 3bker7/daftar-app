@@ -249,15 +249,15 @@ const V = (() => {
         left += n * (Number(p.amount) || 0);
         late += sum.lateCount || 0;
       });
-      cards.push({ tab: 'plans', name: 'الأقساط', icon: 'cal', big: moneyNum(left), unit: 'ج.م فاضل في الأقساط', line: `${open} ${open === 1 ? 'قسط' : 'أقساط'}${late ? ' · ' + late + (late === 1 ? ' قسط متأخر' : ' أقساط متأخرة') : ''}`, bad: late > 0 });
+      cards.push({ tab: 'plans', name: 'الأقساط', icon: 'cal', tag: 'عليه', big: moneyNum(left), unit: 'ج.م فاضل في الأقساط', line: `${open} ${open === 1 ? 'قسط' : 'أقساط'}${late ? ' · ' + late + (late === 1 ? ' قسط متأخر' : ' أقساط متأخرة') : ''}`, bad: late > 0 });
     }
     if (has('company')) {
       const t = Company.totals();
-      cards.push({ tab: 'company', name: 'أقساط الشركة', icon: 'card', big: moneyNum(t.left), unit: 'ج.م فاضل عند العملاء', line: `${clients(t.customers)}${t.lateCount ? ' · ' + t.lateCount + (t.lateCount === 1 ? ' قسط متأخر' : ' أقساط متأخرة') : ''}`, bad: t.lateCount > 0 });
+      cards.push({ tab: 'company', name: 'أقساط الشركة', icon: 'card', tag: 'ليه عند العملاء', big: moneyNum(t.left), unit: 'ج.م فاضل عند العملاء', line: `${clients(t.customers)}${t.lateCount ? ' · ' + t.lateCount + (t.lateCount === 1 ? ' قسط متأخر' : ' أقساط متأخرة') : ''}`, bad: t.lateCount > 0 });
     }
     if (has('store')) {
       const t = Stock.totals();
-      cards.push({ tab: 'store', name: 'المخزن', icon: 'folder', big: moneyNum(t.value), unit: 'ج.م قيمة المخزن', line: `${t.items} صنف${t.low ? ' · ' + t.low + ' تحت الحد' : ''}`, bad: t.low > 0 });
+      cards.push({ tab: 'store', name: 'المخزن', icon: 'folder', tag: 'ليه', big: moneyNum(t.value), unit: 'ج.م قيمة المخزن', line: `${t.items} صنف${t.low ? ' · ' + t.low + ' تحت الحد' : ''}`, bad: t.low > 0 });
     }
     if (has('archive')) {
       const photos = S.entries.reduce((n, e) => n + ((e.photos || []).length), 0);
@@ -272,7 +272,7 @@ const V = (() => {
     return `<div class="section">
       <div class="section-head"><h2>عوالمك</h2><span class="tiny">${cards.length} عوالم</span></div>
       <div class="worlds">${cards.map((c) => `<button class="world" type="button" data-tab="${c.tab}">
-        <span class="world-top"><span class="world-ico">${catIcon(c.icon)}</span><span class="world-name">${esc(c.name)}</span></span>
+        <span class="world-top"><span class="world-ico">${catIcon(c.icon)}</span><span class="world-name">${esc(c.name)}</span>${c.tag ? `<span class="world-tag${c.tag === 'عليه' ? ' mine' : ''}">${esc(c.tag)}</span>` : ''}</span>
         <span class="world-big num" dir="ltr">${esc(c.big)}<small>${esc(c.unit)}</small></span>
         <span class="world-line${c.bad ? ' bad' : ''}">${esc(c.line)}</span>
       </button>`).join('')}</div>
@@ -396,14 +396,14 @@ const V = (() => {
       rows.push(`<button class="row" type="button" data-act="gotoPlans">
         <span class="row-body"><span class="row-title">أقساطك اللي فاتت مواعيدها</span>
         <span class="row-sub">${lateCountMine === 1 ? 'قسط واحد' : lateCountMine + ' أقساط'} · إجمالي المتأخر ${U.money(lateMoneyMine)}</span></span>
-        <span class="row-end"><span class="pill pill-red">متأخر</span></span>
+        <span class="row-end"><span class="pill pill-red">عليه · متأخر</span></span>
       </button>`);
     }
     if (lateCountCo) {
       rows.push(`<button class="row" type="button" data-act="gotoCompany">
         <span class="row-body"><span class="row-title">عملاء الشركة اللي عليهم متأخر</span>
-        <span class="row-sub">${lateCountCo === 1 ? 'قسط واحد' : lateCountCo + ' أقساط'} عند ${clients(customersCo)} · فاضل ${U.money(lateLeftCo)}${lateFineCo ? ' · غرامات ' + U.money(lateFineCo) : ''}</span></span>
-        <span class="row-end"><span class="pill pill-red">متأخر</span></span>
+        <span class="row-sub">${lateCountCo === 1 ? 'قسط واحد' : lateCountCo + ' أقساط'} عند ${clients(customersCo)} · فاضل عليهم ${U.money(lateLeftCo)}${lateFineCo ? ' · غرامات ' + U.money(lateFineCo) : ''}</span></span>
+        <span class="row-end"><span class="pill pill-red">لهم · متأخر</span></span>
       </button>`);
     }
     const head = `<div class="section-head"><h2>اللي عليه فلوس</h2>${rows.length ? `<span class="tiny">${rows.length === 1 ? 'حاجة واحدة' : rows.length + ' حاجات'}</span>` : ''}</div>`;
@@ -449,7 +449,7 @@ const V = (() => {
       <p class="eyebrow">ملخص فلوسك · ${esc(Reports.label(monthKey))}</p>
       <div class="summary-net">
         <span>الفرق</span>
-        <b class="num" dir="ltr">${moneyNum(mv.net)} <small>ج.م</small></b>
+        <b class="num" dir="ltr">${moneyNum(Math.round(mv.income) - Math.round(mv.out))} <small>ج.م</small></b>
       </div>
       <div class="summary-grid">
         <div class="sum-cell"><span>المصاريف</span><b class="num mv-out" dir="ltr">${moneyNum(mv.out)}</b></div>
@@ -1221,7 +1221,7 @@ const V = (() => {
       const budgetNote = r.budget
         ? (r.total > r.budget
             ? `<span class="over">زيادة ${moneyNum(r.total - r.budget)} عن الميزانية</span>`
-            : `<span>فاضل ${moneyNum(r.budget - r.total)} من ميزانية ${moneyNum(r.budget)}</span>`)
+            : `<span>فاضل من الميزانية ${moneyNum(r.budget - r.total)} من ${moneyNum(r.budget)}</span>`)
         : '';
       return `<div class="rep-row">
         <div class="rep-top">
