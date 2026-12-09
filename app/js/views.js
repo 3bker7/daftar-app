@@ -628,7 +628,7 @@ const V = (() => {
       <div class="progress" style="margin-top:10px"><i style="width:${pct}%"></i></div>
       ${li.count ? `<p class="tiny" style="color:#b3453c;margin-top:8px">${li.count === 1 ? 'قسط واحد متأخر' : li.count + ' أقساط متأخرة'}${p.graceDays ? ' · سماح ' + p.graceDays + ' يوم' : ''}</p>
       <p class="tiny" style="color:#b3453c;margin-top:4px">إجمالي المتأخر <b>${U.money(li.left)}</b> — منها أصل القسط ${U.money(li.principal)}${li.penalty ? '، وغرامة متسجلة ' + U.money(li.penalty) : ''}${li.suggested ? '، وغرامة لسه ماتضافتش ' + U.money(li.suggested) : ''}</p>` : ''}
-      ${li.inGrace ? `<p class="tiny" style="color:#8a5f1e;margin-top:6px">${icon.clock || ''} ${li.inGrace === 1 ? 'قسط واحد داخل أيام السماح' : li.inGrace + ' أقساط داخل أيام السماح'} · مش متأخر لسه ومش عليه غرامة</p>` : ''}
+      ${li.inGrace ? `<p class="tiny" style="color:#8a5f1e;margin-top:6px">${icon.clock || ''} ${li.inGrace === 1 ? 'قسط واحد داخل أيام السماح' : li.inGrace + ' أقساط داخل أيام السماح'} · متأخر بس مفيش غرامة لسه، الغرامة بتبدأ بعد السماح</p>` : ''}
       ${fines.length ? `<div class="rows" style="margin-top:10px">${fines.map((f) => `<div class="row">
         <span class="row-body"><span class="row-title">قسط ${U.fmtShort(f.due)} · غرامة ${U.money(f.amount)}</span><span class="row-sub">ماتضافتش، لازم تضيفها بنفسك</span></span>
         <button class="btn btn-sm" type="button" data-act="companyFine" data-id="${U.esc(p.id)}" data-due="${U.esc(f.dueId)}">ضيف الغرامة</button>

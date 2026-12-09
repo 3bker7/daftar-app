@@ -108,17 +108,17 @@ const Company = (() => {
   const dueLeft = (d) => Math.max(0, (Number(d.amount) || 0) + (Number(d.fine) || 0) - (Number(d.paid) || 0));
   const leftTotal = (p) => (p.dues || []).reduce((n, d) => n + dueLeft(d), 0);
 
-  /* المتأخر والغرامة لازم يتفقوا: القسط اللي جوه أيام السماح ومش عليه غرامة
-     بيتقال عليه «داخل السماح» ومش بيتحسب متأخر. والغرامة اللي بتتحسب هي اللي
-     متخزنة بس — مفيش غرامة بتتحط لوحدها. */
+  /* «متأخر» = الميعاد فات، وأيام السماح بتأجّل الغرامة بس (قرار أحمد 9 ديسمبر 2026).
+     فالقسط اللي جوه السماح بيتحسب متأخر في العدد والإجمالي، وماعليهوش غرامة لسه.
+     والغرامة اللي بتتحسب هي اللي متخزنة بس — مفيش غرامة بتتحط لوحدها. */
   const lateInfo = (p, today) => {
     const t = today || U.todayISO();
     const grace = Number(p.graceDays) || 0;
     const past = unpaidOf(p).filter((d) => d.due < t);
     const inGrace = past.filter((d) => U.dayDiff(d.due, t) <= grace && !(Number(d.fine) > 0));
-    const late = past.filter((d) => inGrace.indexOf(d) < 0);
+    const late = past;
     const stored = late.reduce((n, d) => n + (Number(d.fine) || 0), 0);
-    const suggested = late.filter((d) => !(Number(d.fine) > 0)).reduce((n, d) => {
+    const suggested = past.filter((d) => U.dayDiff(d.due, t) > grace && !(Number(d.fine) > 0)).reduce((n, d) => {
       const left = Math.max(0, (Number(d.amount) || 0) - (Number(d.paid) || 0));
       return n + (left * (Number(p.penaltyPct) || 0)) / 100;
     }, 0);
