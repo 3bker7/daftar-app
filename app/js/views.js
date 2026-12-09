@@ -161,7 +161,7 @@ const V = (() => {
         <span>من <b class="num">${U.moneyNum(sal.amount)}</b></span>
       </span>
     </button>
-    <div class="tiny" style="margin-top:8px;text-align:center">الدورة من ${esc(U.fmtDate(U.toISO(cyc.start)))} لـ ${esc(U.fmtDate(U.toISO(cyc.next)))} · ${daysLeft === 0 ? 'التصفير النهاردة' : 'فاضل ' + daysLeft + ' يوم'}</div>`;
+    <div class="tiny" style="margin-top:8px;text-align:center">الدورة من ${esc(U.fmtDate(U.toISO(cyc.start)))} لـ ${esc(U.fmtDate(U.toISO(cyc.next)))} · ${daysLeft === 0 ? 'التصفير النهاردة' : 'فاضل ' + daysLeft + ' يوم'}</div>` + hintBox('salary');
   };
 
   const permNotice = (S) => {
@@ -1142,6 +1142,7 @@ const V = (() => {
         <h2 style="font-size:16px;font-weight:600">محافظ الأصدقاء لسه مش شغالة</h2>
         <p class="tiny" style="margin-top:6px">مفيش طريقة تانية توصلك بيها مصاريف حد. اللي بتبعته من هنا بيمشي بمشاركة الموبايل، فبيوصله رسالة أو ملف في التطبيق اللي تختاره.</p>
         <button class="btn btn-quiet btn-block" type="button" data-act="openShare" style="margin-top:12px">${icon.share} ابعت مصاريفك لحد</button>
+        ${hintBox('share')}
       </div></div>`;
     }
     html += `<div class="section"><div class="section-head"><h2>محافظ الأصدقاء</h2><span class="tiny">${list.length}</span></div>
@@ -1600,6 +1601,7 @@ const V = (() => {
           <button class="btn btn-sm" type="button" data-act="import">${icon.up} رجّع نسخة</button>
           <button class="btn btn-sm" type="button" data-act="exportCsv">${icon.down} نزّل جدول</button>
         </div>
+        ${hintBox('backup')}
         <p class="hint">${S.entries.length} سجل · ${photos} صورة · ${size} · ${esc(bst.text)}</p>
         <p class="hint">النسخة الأوتوماتيك: كل سبت التطبيق بيعمل نسخة لوحده في مجلد التنزيلات/Ingobia، وبيحتفظ بآخر ٤ نسخ.${S.auto && S.auto.count ? ' عندك ' + S.auto.count + ' نسخة أوتوماتيك.' : ''}${S.auto && S.auto.fail ? ' آخر محاولة فشلت، جرّب تصدّر بإيدك.' : ''}</p>
         ${bst.stale && S.entries.length ? `<div class="notice notice-warn">${icon.alert}<div><b>${bst.never ? 'مفيش نسخة احتياطية لسه.' : 'عدّت ' + U.dayWord(bst.days) + ' من غير نسخة.'}</b> لو الموبايل ضاع، مفيش حاجة ترجع.<div style="margin-top:8px"><button class="btn btn-sm btn-primary" type="button" data-act="export">${icon.down} صدّر نسخة دلوقتي</button></div></div></div>` : ''}

@@ -33,6 +33,7 @@ const HINT_TEXT = {
   share: 'بتفتح مشاركة الموبايل، وانت تختار تبعت لمين وعلى أي تطبيق.',
   salary: 'اكتب مبلغ الشهر، وIngobia يحسب اللي صرفه ويوريك فاضل كام.',
   backup: 'نسخة كاملة على جهازك: السجلات والصور والملفات نفسها.',
+  proof: 'صورة الفاتورة أو الإيصال بتتحفظ مع الحركة، وتفتحها من السجل في أي وقت.',
 };
 function hintSeen(k) { return !!(S.hints && S.hints[k]); }
 async function hintDone(k) {
@@ -348,6 +349,7 @@ function openSheet(title, html, world) {
   const w = document.getElementById('sheetWorld');
   if (w) { w.textContent = world || ''; w.hidden = !world; }
   sheetBody.innerHTML = html;
+  sheetBody.scrollTop = 0;
   backdrop.hidden = false;
   sheet.hidden = false;
   requestAnimationFrame(() => {
@@ -423,10 +425,10 @@ function docTiles() {
       <div class="docfile-top">
         <span class="doc-ext">${/xls|csv/.test(String(d.ext || '').toLowerCase()) ? 'جدول' : /pdf|doc/.test(String(d.ext || '').toLowerCase()) ? 'ملف' : 'صورة'}</span>
         <span class="doc-name">${U.esc(d.name)}</span>
-        <span class="tiny">${fmtSize(d.size || 0)}</span>
         <button class="rm" type="button" data-act="rmDoc" data-id="${U.esc(d.id)}" aria-label="شيل الملف">
           <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
         </button>
+        <span class="tiny">${fmtSize(d.size || 0)}</span>
       </div>
       <button class="chip doc-tidy" type="button" data-act="docTidy" data-id="${U.esc(d.id)}">رتّبها</button>
       <div class="docfile-fields" hidden>
@@ -559,12 +561,12 @@ function entryFormHTML(pre, entry) {
     <div class="field">
       <div class="inv-line">
         <span class="inv-label">فاتورة؟ <span class="tiny">(اختياري)</span></span>
-        <span class="inv-steps" aria-hidden="true"><i class="on"></i><i class="${draftDocs.length ? 'on' : ''}"></i><i></i></span>
-        <button class="chip" type="button" data-act="proofMenu">${draftDocs.length ? 'زوّد' : 'ارفع'}</button>
+                <button class="chip" type="button" data-act="proofMenu">${draftDocs.length ? 'زوّد' : 'ارفع'}</button>
       </div>
       ${hintBox('invoice')}
 
       <div class="photogrid" id="photoGrid">${photoTiles()}</div>
+      ${hintBox('proof')}
 
       <div class="proofpick" id="proofPick" hidden>
         <button class="btn btn-sm" type="button" data-act="shoot">صوّر الفاتورة</button>
@@ -1986,7 +1988,15 @@ const clickAction = async (ev) => {
       break;
     }
     case 'hintDone': await hintDone(id); break;
-    case 'hintAgain': toast(HINT_TEXT[id] || ''); break;
+    case 'hintAgain': {
+      const q = document.querySelector('.hint-q[data-id="' + id + '"]');
+      const box = document.createElement('div');
+      box.className = 'hintbox';
+      box.id = 'hint-' + id;
+      box.innerHTML = '<span>' + U.esc(HINT_TEXT[id] || '') + '</span><button class="hint-x" type="button" data-act="hintDone" data-id="' + id + '" aria-label="تمام">×</button>';
+      if (q && q.parentElement) q.replaceWith(box); else toast(HINT_TEXT[id] || '');
+      break;
+    }
     case 'docTidy': {
       const row = document.querySelector('[data-doc="' + id + '"]');
       if (!row) break;
@@ -1996,9 +2006,7 @@ const clickAction = async (ev) => {
       const open = box.hidden;
       box.hidden = !open;
       row.classList.toggle('open', open);
-      if (btn) btn.textContent = open ? 'خلصت' : 'رتّبها';
-      const steps = document.querySelectorAll('.inv-steps i');
-      if (steps[2]) steps[2].classList.toggle('on', open);
+      if (btn) btn.textContent = open ? 'خلاص كده' : 'رتّبها';
       break;
     }
     case 'docNewFolder': {

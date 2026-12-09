@@ -456,6 +456,12 @@ textarea.input { min-height: 74px; resize: vertical; }
   display: grid; place-items: center; cursor: pointer;
 }
 .phototile .rm svg { width: 13px; height: 13px; }
+.docfile .rm {
+  width: 26px; height: 26px; border-radius: 50%; border: 0;
+  background: var(--paper); color: var(--ink-2);
+  display: grid; place-items: center; cursor: pointer; flex: none;
+}
+.docfile .rm svg { width: 12px; height: 12px; }
 .photoadd {
   aspect-ratio: 1 / 1;
   border-radius: 14px; border: 1px dashed var(--hair);
