@@ -76,6 +76,7 @@ const HINT_TEXT = {
   proof: 'صورة الفاتورة أو الإيصال بتتحفظ مع الحركة، وتفتحها من السجل في أي وقت.',
   recurring: 'الإيجار والنت والاشتراك الشهري: سجّلها مرة واحدة، وهي هتتسجل لوحدها في نفس اليوم كل شهر. وتقدر توقفها في أي وقت.',
   planAudit: 'الفحص بيعيد حساب كل قسط من الدفعات اللي سجلتها، ويوريك الفرق قبل ما تغيّر أي حاجة.',
+  friendFile: 'الملف اللي صاحبك بعته من Ingobia بينزل على تليفونك (لو جالك على واتساب، نزّله الأول)، وبعدين افتحه من هنا. هيتضاف للعرض بس — مابيدخلش في حساباتك.',
   folderBudget: 'ميزانية الفولدر للفولدر نفسه في الشهر: لو صرفت منه أكتر بتبقى حمرا. مفيش ميزانية واحدة للشهر كله، الشهر هو مجموع اللي صرفته.',
   invPick: 'تقدر تختار العميل من عملاء الشركة، والصنف من أصناف المخزن، وتكتب بنفسك زي الأول عادي.'
 };
@@ -2075,6 +2076,57 @@ async function savePlan(form) {
   toast(base.id ? 'اتحفظ' : 'اتضاف القسط');
 }
 
+/* ---------- ملف صديق: فحص الملف قبل ما يتحفظ ----------
+   بيرجّع {ok:true, share} أو {ok:false, reason} برسالة عربي تقول المشكلة بالظبط،
+   عشان الملف الغلط مايرميش خطأ من غير كلام. */
+function friendShareRead(text) {
+  const t = String(text || '').trim();
+  if (!t) return { ok: false, reason: 'الملف فاضي.' };
+  let data;
+  try { data = JSON.parse(t); } catch (e) { return { ok: false, reason: 'الملف مش مقروء — ممكن يكون متضرر أو مش ملف Ingobia.' }; }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return { ok: false, reason: 'ده مش ملف مصاريف صديق.' };
+  const rawE = data.entries;
+  const rawF = data.files;
+  if (rawE != null && !Array.isArray(rawE)) return { ok: false, reason: 'الملف شكله غلط: السجلات مش قايمة.' };
+  if (rawF != null && !Array.isArray(rawF)) return { ok: false, reason: 'الملف شكله غلط: الملفات مش قايمة.' };
+  const from = String(data.from || '').trim();
+  if (!from) return { ok: false, reason: 'الملف ده مش ملف صديق (مفيش اسم اللي بعته). لو ده ملف نسخة احتياطية، استورده من الإعدادات.' };
+  const entries = (rawE || []).filter((e) => e && typeof e === 'object');
+  const files = (rawF || []).filter((x) => x && typeof x === 'object');
+  if (!entries.length && !files.length) return { ok: false, reason: 'الملف مفيهوش سجلات ولا ملفات.' };
+  return { ok: true, share: Object.assign({}, data, { from, entries, files, months: Array.isArray(data.months) ? data.months : [] }) };
+}
+
+/* اختيار الملف: input من المتصفح نفسه، وبيشتغل جوه التطبيق لأن الغلاف بيفتحه */
+function pickFriendFile() {
+  const inp = document.createElement('input');
+  inp.id = 'friendFileInput';
+  inp.type = 'file';
+  inp.accept = '.json,application/json';
+  inp.style.display = 'none';
+  document.body.appendChild(inp);
+  inp.addEventListener('change', async () => {
+    const f = inp.files && inp.files[0];
+    if (!f) { inp.remove(); return; }
+    if (f.size > 20 * 1024 * 1024) { toast('الملف كبير أوي (أكبر من ٢٠ ميجا).'); inp.remove(); return; }
+    const read = () => new Promise((res) => {
+      const fr = new FileReader();
+      fr.onload = () => res(String(fr.result || ''));
+      fr.onerror = () => res('');
+      fr.readAsText(f);
+    });
+    const text = await read();
+    inp.remove();
+    const out = friendShareRead(text);
+    if (!out.ok) { toast(out.reason); return; }
+    const got = await Friends.receive(out.share);
+    await load();
+    render();
+    toast('اتفتح ملف ' + (got.from || 'صديق') + ' · ' + (got.entries || []).length + ' سجل');
+  });
+  inp.click();
+}
+
 /* ---------- فحص الأقساط ----------
    بيقارن اللي متخزن باللي الدفعات المسجلة بتقوله، ويوري الفرق قبل أي تغيير.
    مفيش أي حاجة بتتكتب هنا: الكتابة في planAuditApply بس. */
@@ -3499,6 +3551,7 @@ const clickAction = async (ev) => {
     case 'openFriend': S.friend = id; S.friendMonth = 'all'; S.tab = 'friends'; render(); break;
     case 'backFriends': S.friend = null; S.friendMonth = 'all'; render(); break;
     case 'friendMonth': S.friendMonth = id || 'all'; render(); break;
+    case 'openFriendFile': pickFriendFile(); break;
     case 'openShare': shareSel = new Set(); shareMode = 'expenses'; shareRange = 'month'; await openShareSheet(); break;
     case 'shareMode': shareMode = id === 'files' ? 'files' : 'expenses'; await openShareSheet(); break;
     case 'shareRange': shareRange = id || 'month'; await openShareSheet(); break;

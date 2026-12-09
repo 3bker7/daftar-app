@@ -1234,11 +1234,16 @@ const V = (() => {
       return html + `<div class="section"><div class="card" style="padding:18px 17px">
         <h2 style="font-size:16px;font-weight:600">لسه مفيش حد بعتلك مصاريفه</h2>
         <p class="tiny" style="margin-top:6px">لما حد يبعتلك ملف مصاريفه من Ingobia وتفتحه، بيظهر هنا للعرض بس. مفيش حاجة بتوصلك لوحدها.</p>
-        <button class="btn btn-quiet btn-block" type="button" data-act="openShare" style="margin-top:12px">${icon.share} ابعت مصاريفك لحد</button>
-        ${hintBox('share')}
+        <button class="btn btn-primary btn-block" type="button" data-act="openFriendFile" style="margin-top:12px">${icon.folder || ''} افتح ملف صديق</button>
+        <button class="btn btn-quiet btn-block" type="button" data-act="openShare" style="margin-top:8px">${icon.share} ابعت مصاريفك لحد</button>
+        ${hintBox('friendFile')}
       </div></div>`;
     }
-    html += `<div class="section"><div class="section-head"><h2>محافظ الأصدقاء</h2><span class="tiny">${list.length}</span></div>
+    html += `<div class="section" style="margin-top:12px">
+      <button class="btn btn-quiet btn-block" type="button" data-act="openFriendFile">${icon.folder || ''} افتح ملف صديق تاني</button>
+      ${hintBox('friendFile')}
+    </div>
+    <div class="section"><div class="section-head"><h2>محافظ الأصدقاء</h2><span class="tiny">${list.length}</span></div>
       <div class="friendlist">${list.map((f) => {
         const m = Friends.summary(f);
         return `<button class="friendcard" type="button" data-act="openFriend" data-id="${esc(f.id)}">
@@ -1768,7 +1773,7 @@ const V = (() => {
         </div>
       </div>
 
-      <div class="setting">
+      ${Profile.has('daily') ? `<div class="setting">
         <h3>مصاريف الشهر</h3>
         <p>حدّد مبلغ الشهر ويوم التصفير، وIngobia يحسب اللي صرفته ويسألك قبل ما يصفّر.</p>
         <div class="setting-row">
@@ -1777,7 +1782,7 @@ const V = (() => {
           <button class="btn btn-sm" type="button" data-act="openCycles">${icon.cal} دورات الشهر</button>
         </div>
         ${Number(sal.amount) ? `<p class="hint">الدورة بدأت ${esc(U.fmtDate(U.toISO(cyc.start)))} · التصفير الجاي ${esc(U.fmtDate(U.toISO(cyc.next)))}</p>` : ''}
-      </div>
+      </div>` : ''}
 
       <div class="setting">
         <h3>مكان حفظ البيانات</h3>

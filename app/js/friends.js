@@ -43,14 +43,14 @@ const Friends = (() => {
     const seenF = new Set((f.files || []).map(keyOfFile));
     let addedE = 0;
     let addedF = 0;
-    (share.entries || []).forEach((e) => {
+    (share.entries || []).filter((e) => e && typeof e === 'object').forEach((e) => {
       const k = keyOfEntry(e);
       if (seenE.has(k)) return;
       seenE.add(k);
       f.entries.push(Object.assign({}, e, { id: (e && e.id) || k }));
       addedE++;
     });
-    (share.files || []).forEach((x) => {
+    (share.files || []).filter((x) => x && typeof x === 'object').forEach((x) => {
       const k = keyOfFile(x);
       if (seenF.has(k)) return;
       seenF.add(k);
