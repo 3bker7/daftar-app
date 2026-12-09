@@ -601,6 +601,8 @@ textarea.input { min-height: 74px; resize: vertical; }
 .detail-photos img { cursor: pointer; }
 
 .docfile { display: block; padding: 12px; animation: docIn 240ms ease-out; }
+/* كارت الفاتورة بياخد العرض كله جوه شبكة المربعات، وإلا كان بيتزنق في عمود واحد */
+.photogrid > .docfile { grid-column: 1 / -1; }
 @keyframes docIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 .docfile.open { border-color: var(--ink); transition: border-color 220ms ease; }
 .docfile-fields { animation: docIn 220ms ease-out; }

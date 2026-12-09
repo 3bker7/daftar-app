@@ -29,7 +29,7 @@ function toast(msg) {
 /* الشرح الصغير اللي جوه كل ميزة: سطر بالعربي + «؟» يفتحه تاني، وبيتقفل لوحده
    بعد أول استخدام ومابيتكررش. النصوص هنا، والحالة في S.hints. */
 const HINT_TEXT = {
-  invoice: 'لو معاك فاتورة، ارفعها هنا وهتتحفظ مع الحركة وتظهر في «فواتيري وملفاتي». مش لازم.',
+  invoice: 'لو معاك فاتورة، ارفعها هنا وهتتحفظ مع الحركة وتظهر في «فواتيري وملفاتي». سيبها فاضية عادي، مش لازم.',
   share: 'بتفتح مشاركة الموبايل، وانت تختار تبعت لمين وعلى أي تطبيق.',
   salary: 'اكتب مبلغ الشهر، وIngobia يحسب اللي صرفه ويوريك فاضل كام.',
   backup: 'نسخة كاملة على جهازك: السجلات والصور والملفات نفسها.',
@@ -571,7 +571,6 @@ function entryFormHTML(pre, entry) {
         <button class="btn btn-sm" type="button" data-act="gallery">من المعرض</button>
         ${Native && Native.pickDocuments ? '<button class="btn btn-sm" type="button" data-act="pickDocs">ملف من الموبايل</button>' : ''}
       </div>
-      <p class="hint">سيبها فاضية عادي. لو رفعت فاتورة، بتتحفظ مع الحركة وبتظهر في «فواتيري وملفاتي».</p>
     </div>
 
     <button class="details-toggle" type="button" data-act="toggleDetails" aria-expanded="false">تفاصيل إضافية (التاريخ، رقم الإيصال، ملاحظات)</button>
