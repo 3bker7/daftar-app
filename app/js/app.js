@@ -1682,7 +1682,7 @@ function companyPlanDuesHTML(p) {
   const left = Company.leftTotal(p);
   const paid = Company.paidTotal(p);
   const c = Company.customer(p.customerId);
-  const rows = (p.dues || []).map((d, i) => {
+  const rows = Company.duesOf(p).map((d, i) => {
     const rest = Company.dueLeft(d);
     const isPaid = d.status === 'paid' || rest <= 0.005;
     const late = !isPaid && d.due < today;
@@ -1708,7 +1708,7 @@ function companyPlanDuesHTML(p) {
       </div>
       ${p.downPayment ? `<div class="tiny" style="margin-top:8px">منها مقدم ${U.money(p.downPayment)}</div>` : ''}
     </div>
-    <div class="section-head"><h2>كل المواعيد</h2><span class="tiny">${(p.dues || []).length}</span></div>
+    <div class="section-head"><h2>كل المواعيد</h2><span class="tiny">${Company.duesOf(p).length}</span></div>
     <div class="card" style="padding:4px 16px"><div class="rows">${rows || '<p class="hint" style="padding:12px 0">مفيش مواعيد.</p>'}</div></div>
     <p class="hint">الميعاد اللي فات ولسه متدفعش بيتحسب متأخر، والفاضل منه هو اللي بيتحسب مش المبلغ كامل.</p>`;
 }
@@ -1735,6 +1735,7 @@ function companyStatementHTML(p) {
       <div class="fact"><span class="k">الغرامات</span><span class="v num">${U.money(st.fines)}</span></div>
       <div class="fact"><span class="k">الفاضل</span><span class="v num">${U.money(st.left)}</span></div>
     </div>
+    ${Math.abs(st.gap) > 0.005 ? `<div class="notice notice-warn" style="margin-bottom:10px">${V.icon.alert || ''}<div>فيه ${U.money(Math.abs(st.gap))} مش متطابقة بين المبلغ الكلي والأقساط. اضغط «تعديل» على القسط واحفظه عشان يتظبط.</div></div>` : ''}
     <div class="section-head"><h2>الأقساط</h2><span class="tiny">${st.rows.length}</span></div>
     <div class="card" style="padding:4px 16px"><div class="rows">${rows || '<p class="hint" style="padding:12px 0">مفيش أقساط.</p>'}</div></div>
     <div class="actiongrid" style="margin-top:12px">
@@ -3903,7 +3904,7 @@ const clickAction = async (ev) => {
       const cp = Company.plan(id);
       if (!cp) break;
       const cust = Company.customer(cp.customerId) || {};
-      const due = (cp.dues || []).filter((d) => d.id === (t.dataset.due || ''))[0] || Company.unpaidOf(cp)[0];
+      const due = Company.duesOf(cp).filter((d) => d.id === (t.dataset.due || ''))[0] || Company.unpaidOf(cp)[0];
       const link = Company.waLink(cust.phone, Company.remindText(cust, cp, due));
       if (!link) { toast('مفيش رقم تليفون للعميل'); break; }
       /* الرابط بيفتح واتساب على رقم العميل والرسالة مكتوبة جاهزة */

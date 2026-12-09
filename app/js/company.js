@@ -12,6 +12,18 @@ const Company = (() => {
     const [customers, plans] = await Promise.all([DB.getAll('customers'), DB.getAll('companyPlans')]);
     state.customers = (customers || []).slice();
     state.plans = (plans || []).slice();
+    /* الصف الناقص بيتصلح في الموبايل مرة واحدة، مش على الشاشة بس: عشان الكارت
+       والتقرير والكشف والدفع كلهم يقرأوا نفس الأرقام. لو الكتابة رجعت فشل بيفضل
+       زي ما هو والقراءة بتحسبه صح برضه. */
+    for (let i = 0; i < state.plans.length; i++) {
+      const p = state.plans[i];
+      if (!p || !(Number(p.total) > 0) || (Array.isArray(p.dues) && p.dues.length)) continue;
+      const fixed = Object.assign({}, p, { start: p.start || U.todayISO() });
+      if (!(Number(fixed.months) > 0)) fixed.months = Math.max(1, Math.round(Number(fixed.count) || 1));
+      fixed.dues = buildDues(fixed);
+      fixed.repairedAt = new Date().toISOString();
+      if (await DB.put('companyPlans', fixed) !== false) state.plans[i] = fixed;
+    }
     state.loaded = true;
     return state;
   };
@@ -51,6 +63,22 @@ const Company = (() => {
       dues.push({ id: 'cd@' + due, n: i + 1, due, amount, paid: 0, status: 'due', paidAt: null });
     }
     return dues;
+  };
+
+  /* الأقساط هي مصدر الأرقام كلها، فصف من غير أقساط كان بيقرا «إجمالي 6,000 وفاضل
+     صفر». الصف القديم أو اللي جاي من ملف مستورد بيتقرا هنا كأنه اتقسم عادي،
+     والمبلغ الكلي مابيختفيش أبدًا. نفس فكرة Plans.migrate في الأقساط الشخصية. */
+  const duesOf = (p) => {
+    const rows = p && Array.isArray(p.dues) ? p.dues : [];
+    if (rows.length) return rows;
+    const total = Number(p && p.total) || 0;
+    if (!(total > 0)) return [];
+    return buildDues({
+      total,
+      months: Number((p && (p.months || p.count)) || 0) || 1,
+      downPayment: Number(p && p.downPayment) || 0,
+      start: (p && p.start) || U.todayISO()
+    });
   };
 
   /* القسط بيتحفظ لو الأرقام سليمة بس: مبلغ موجب، شهور عدد صحيح، مقدم مش أكبر من
@@ -100,13 +128,13 @@ const Company = (() => {
   const customer = (id) => state.customers.filter((c) => c.id === id)[0] || null;
   const plan = (id) => state.plans.filter((p) => p.id === id)[0] || null;
 
-  const unpaidOf = (p) => (p.dues || []).filter((d) => d.status !== 'paid');
-  const paidOf = (p) => (p.dues || []).filter((d) => d.status === 'paid');
+  const unpaidOf = (p) => duesOf(p).filter((d) => d.status !== 'paid');
+  const paidOf = (p) => duesOf(p).filter((d) => d.status === 'paid');
   /* the down payment is money already paid, so it counts in what he collected */
-  const paidTotal = (p) => (Number(p.downPayment) || 0) + (p.dues || []).reduce((n, d) => n + (Number(d.paid) || 0), 0);
+  const paidTotal = (p) => (Number(p.downPayment) || 0) + duesOf(p).reduce((n, d) => n + (Number(d.paid) || 0), 0);
   /* الغرامة بتتخزن على القسط نفسه (مبلغ وتاريخ)، وبتتحسب ضمن اللي عليه */
   const dueLeft = (d) => Math.max(0, (Number(d.amount) || 0) + (Number(d.fine) || 0) - (Number(d.paid) || 0));
-  const leftTotal = (p) => (p.dues || []).reduce((n, d) => n + dueLeft(d), 0);
+  const leftTotal = (p) => duesOf(p).reduce((n, d) => n + dueLeft(d), 0);
 
   /* «متأخر» = الميعاد فات، وأيام السماح بتأجّل الغرامة بس (قرار أحمد 9 ديسمبر 2026).
      فالقسط اللي جوه السماح بيتحسب متأخر في العدد والإجمالي، وماعليهوش غرامة لسه.
@@ -174,7 +202,7 @@ const Company = (() => {
   const withFines = (p, dueIds, date) => {
     const at = date || U.todayISO();
     const ids = (dueIds || []).slice();
-    const dues = (p.dues || []).map((d) => Object.assign({}, d));
+    const dues = duesOf(p).map((d) => Object.assign({}, d));
     const added = [];
     const skipped = [];
     ids.forEach((dueId) => {
@@ -210,7 +238,7 @@ const Company = (() => {
   const payInfo = (p, amount, date) => {
     const left = Math.max(0, Number(amount) || 0);
     if (!left) return { plan: p, applied: 0, leftover: 0 };
-    const next = Object.assign({}, p, { dues: (p.dues || []).map((d) => Object.assign({}, d)) });
+    const next = Object.assign({}, p, { dues: duesOf(p).map((d) => Object.assign({}, d)) });
     const payments = (p.payments || []).slice();
     let rest = left;
     const t = date || U.todayISO();
@@ -283,7 +311,7 @@ const Company = (() => {
     if (p && p.payments && p.payments.length) return p.payments;
     const out = [];
     if (Number(p && p.downPayment) > 0) out.push({ at: p.start, amount: Number(p.downPayment), kind: 'down' });
-    ((p && p.dues) || []).forEach((d) => {
+    duesOf(p).forEach((d) => {
       if (Number(d.paid) > 0) out.push({ at: d.paidAt || d.due, amount: Number(d.paid), n: d.n, dueId: d.id });
     });
     return out;
@@ -326,7 +354,7 @@ const Company = (() => {
     const t = today || U.todayISO();
     const c = customer(p.customerId) || { name: 'عميل', phone: '' };
     const li = lateInfo(p, t);
-    const rows = (p.dues || []).map((d, i) => {
+    const rows = duesOf(p).map((d, i) => {
       const left = dueLeft(d);
       return {
         n: d.n || i + 1, due: d.due, amount: Number(d.amount) || 0,
@@ -334,11 +362,16 @@ const Company = (() => {
         status: d.status === 'paid' || left <= 0.005 ? 'paid' : (String(d.due) < t ? 'late' : 'due')
       };
     });
-    const fines = (p.dues || []).reduce((n, d) => n + (Number(d.fine) || 0), 0);
+    const fines = duesOf(p).reduce((n, d) => n + (Number(d.fine) || 0), 0);
+    const paid = Math.round(paidTotal(p) * 100) / 100;
+    const left = Math.round(leftTotal(p) * 100) / 100;
     return {
       customer: c, at: t, rows, total: Number(p.total) || 0, down: Number(p.downPayment) || 0,
-      paid: Math.round(paidTotal(p) * 100) / 100, left: Math.round(leftTotal(p) * 100) / 100,
-      fines: Math.round(fines * 100) / 100, late: li.count
+      paid, left,
+      fines: Math.round(fines * 100) / 100, late: li.count,
+      /* الفاضل لازم يساوي الإجمالي + الغرامات − المدفوع. أي فرق معناه إن الأقساط
+         نفسها مش مطابقة للمبلغ، وده بيتقال في الكشف بدل ما يعدّي ساكت. */
+      gap: Math.round(((Number(p.total) || 0) + fines - paid - left) * 100) / 100
     };
   };
 
@@ -490,5 +523,5 @@ const Company = (() => {
     return next;
   };
 
-  return { paymentsOf, waNumber, remindText, waLink, statement, statementHtml, statementText, collections, collectionMonths, updatePlan, removePlan, addDoc, removeDoc, state, load, newCode, addCustomer, addPlan, checkPlan, addFine, withFines, fineWhy, fineAmount, finesNeeded, payInfo, dueLeft, buildDues, plansOf, customer, plan, unpaidOf, paidOf, paidTotal, leftTotal, lateInfo, pay, nextDue, totals, customerSummary };
+  return { paymentsOf, waNumber, remindText, waLink, statement, statementHtml, statementText, collections, collectionMonths, updatePlan, removePlan, addDoc, removeDoc, state, load, newCode, addCustomer, addPlan, checkPlan, addFine, withFines, fineWhy, fineAmount, finesNeeded, payInfo, dueLeft, buildDues, duesOf, plansOf, customer, plan, unpaidOf, paidOf, paidTotal, leftTotal, lateInfo, pay, nextDue, totals, customerSummary };
 })();
