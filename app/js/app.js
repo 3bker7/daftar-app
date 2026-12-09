@@ -947,6 +947,15 @@ function entryFormHTML(pre, entry) {
   const fromName = entry && entry.fromFolderId ? ((V.folderOf(S, entry.fromFolderId) || {}).name || '') : (pre.fromName || '');
   const toName = entry && entry.toFolderId ? ((V.folderOf(S, entry.toFolderId) || {}).name || '') : (pre.toName || '');
   return `<form id="entryForm" class="newentry" autocomplete="off">
+    ${entry ? '' : `<div class="saybox">
+      <label class="say-label" for="sayText">اكتبها بكلامك</label>
+      <div class="say-line">
+        <input class="input" id="sayText" type="text" placeholder="دفعت 100 جنيه أكل" autocomplete="off">
+        <button class="btn btn-primary btn-sm" type="button" data-act="sayParse">افهمها</button>
+      </div>
+      <p class="hint">اكتب المبلغ والفئة في جملة واحدة، والتاريخ لو مش النهاردة. مش هيتسجل حاجة غير لما تدوس حفظ.</p>
+    </div>`}
+    ${pre.say ? `<p class="sayline" style="margin:0 0 12px">فهمتها كده: ${U.esc(pre.say)}. عدّل أي حاجة، وبعدين احفظ.</p>` : ''}
     <div class="typerow">
       ${typeBtn('expense', 'مصروف', 'بيخرج من المحفظة')}
       ${typeBtn('income', 'دخل', 'بيدخل المحفظة')}
@@ -1047,6 +1056,112 @@ function openEntryForm(pre = {}, entry = null) {
     const t = $('#f-amount');
     if (t && !entry && !pre.amount) t.focus();
   }, 320);
+}
+
+/* ---------- الجملة اللي بيكتبها ---------- */
+/* كل حاجة هنا بتحوّل جملة لشكل الشيت العادي، ومفيش أي كتابة على الموبايل قبل ما يدوس حفظ.
+   لو الجملة فيها أكتر من مبلغ، بيتعرض ملخص بكل الحركات وبزرار واحد بس بعد ما يتأكد. */
+let sayCtx = null;
+
+const sayMoney = (it) => U.money(it.amount);
+const sayRow = (it, dateLabel) => `<div class="row" style="display:flex;align-items:center;gap:8px">
+    <span class="row-main" style="flex:1;min-width:0">
+      <span class="row-title">${U.esc(it.catName || it.unknownWord || 'بدون فئة')}</span>
+      <span class="row-sub">${U.esc(dateLabel || 'النهاردة')}${it.kind === 'income' ? ' · دخل' : ''}</span>
+    </span>
+    <span class="row-amount num">${sayMoney(it)}</span>
+  </div>`;
+
+async function openParsedOne(it, res) {
+  const folderId = it.catName ? await resolveFolder(it.catName) : (it.folderId || null);
+  openEntryForm({
+    amount: it.amount,
+    date: res.date,
+    title: it.catName || it.unknownWord || '',
+    folderId,
+    type: it.kind === 'income' ? 'income' : 'expense',
+    say: Parse.line(it, res.dateLabel)
+  });
+}
+
+function openSayConfirm(res) {
+  openSheet('تمام كده؟', `<p class="hint" style="margin-top:0">فهمت ${res.items.length} حركات من الجملة. راجعهم، ومفيش حاجة بتتسجل غير لما تدوس «سجّل الكل».</p>
+    <div class="rows">${res.items.map((it) => sayRow(it, res.dateLabel)).join('')}</div>
+    <p class="hint">الجملة: «${U.esc(res.text)}»</p>
+    <button class="btn btn-primary btn-block" type="button" data-act="saySaveAll" style="margin-top:12px">سجّل الكل (${res.items.length})</button>
+    <button class="btn btn-ghost btn-block" type="button" data-act="sayBack" style="margin-top:8px">رجّع اكتب تاني</button>`, 'محفظتي');
+}
+
+function openSayUnknown(res) {
+  const it = res.items.filter((x) => !x.catId)[0];
+  const word = it ? (it.unknownWord || '') : '';
+  const rest = res.items.length - 1;
+  openSheet('فئة غير مضافة', `<p class="hint" style="margin-top:0">فئة غير مضافة، تحب أنشئ فئة «${U.esc(word)}»؟</p>
+    <div class="rows">${sayRow(it, res.dateLabel)}</div>
+    ${rest ? `<p class="hint">وفي ${rest === 1 ? 'حركة تانية' : rest + ' حركات تانية'} في نفس الجملة، هتتسجل معاها.</p>` : ''}
+    <button class="btn btn-primary btn-block" type="button" data-act="sayCreateCat" style="margin-top:12px">أنشئ فئة «${U.esc(word)}» وكمّل</button>
+    <button class="btn btn-ghost btn-block" type="button" data-act="sayBack" style="margin-top:8px">سيبها، هكتبها بنفسي</button>`, 'محفظتي');
+}
+
+async function sayParse() {
+  const inp = $('#sayText');
+  const res = Parse.parse(inp ? inp.value : '');
+  if (!res.ok) { toast(res.reason); return; }
+  sayCtx = res;
+  if (res.items.some((it) => !it.catId)) { openSayUnknown(res); return; }
+  if (res.items.length > 1) { openSayConfirm(res); return; }
+  await openParsedOne(res.items[0], res);
+}
+
+async function sayCreateCat() {
+  const res = sayCtx;
+  if (!res) return;
+  const it = res.items.filter((x) => !x.catId)[0];
+  if (!it) return;
+  const word = it.unknownWord;
+  if (!word) { toast('مش عارف اسم الفئة من الجملة. اكتبها بنفسك'); return; }
+  const folderId = await resolveFolder(word);
+  it.catId = 'folder:' + folderId;
+  it.catName = word;
+  it.folderId = folderId;
+  if (res.items.length > 1) { openSayConfirm(res); return; }
+  await openParsedOne(it, res);
+}
+
+async function saySaveAll() {
+  const res = sayCtx;
+  if (!res) return;
+  let n = 0;
+  for (const it of res.items) {
+    const folderId = it.folderId || (it.catName ? await resolveFolder(it.catName) : null);
+    const entry = {
+      id: U.uid(),
+      title: it.catName || it.unknownWord || U.fmtDate(res.date),
+      amount: it.amount,
+      date: res.date,
+      folderId,
+      fromFolderId: null,
+      toFolderId: null,
+      ref: '',
+      notes: 'اتسجلت من جملة: ' + res.text,
+      photos: [],
+      docs: [],
+      type: it.kind === 'income' ? 'income' : 'payment',
+      planId: null,
+      invoiceId: null,
+      src: 'wallet',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      opId: U.uid()
+    };
+    if (await DB.put('entries', entry) !== false) n += 1;
+  }
+  const total = res.items.length;
+  sayCtx = null;
+  closeSheet();
+  await load();
+  render();
+  toast(n === total ? (total === 1 ? 'اتسجلت الحركة' : 'اتسجلت ' + total + ' حركات') : 'اتسجل ' + n + ' من ' + total + '، والباقي ماحفظش. جرّب تاني');
 }
 
 let savingEntry = false;
@@ -3065,6 +3180,10 @@ const clickAction = async (ev) => {
 
   switch (act) {
     case 'addHere': await openAddFor(S.tab); break;
+    case 'sayParse': await sayParse(); break;
+    case 'sayCreateCat': await sayCreateCat(); break;
+    case 'saySaveAll': await saySaveAll(); break;
+    case 'sayBack': sayCtx = null; openEntryForm(); break;
     case 'newEntry':
       /* من جوه المخزن، «سجل حركة» بتاعة المحفظة مالهاش معنى: الشيت بيبقى شيت المخزن */
       if (S.tab === 'store') { openSheet('حركة مخزن', V.stockMoveStart(S), 'المخزن'); break; }
