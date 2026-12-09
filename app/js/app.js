@@ -558,8 +558,8 @@ function entryFormHTML(pre, entry) {
         <span class="inv-label">فاتورة؟ <span class="tiny">(اختياري)</span></span>
         <span class="inv-steps" aria-hidden="true"><i class="on"></i><i class="${draftDocs.length ? 'on' : ''}"></i><i></i></span>
         <button class="chip" type="button" data-act="proofMenu">${draftDocs.length ? 'زوّد' : 'ارفع'}</button>
-        ${hintBox('invoice')}
       </div>
+      ${hintBox('invoice')}
 
       <div class="photogrid" id="photoGrid">${photoTiles()}</div>
 
