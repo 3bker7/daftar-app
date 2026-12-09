@@ -673,14 +673,22 @@ textarea.input { min-height: 74px; resize: vertical; }
 .mv-cell small { font-size: calc(11px * var(--fs)); font-weight: 400; color: var(--ink-2); }
 
 /* ---------------- new movement screen ---------------- */
-.newentry { display: flex; flex-direction: column; gap: 16px; padding-bottom: 96px; }
+.newentry { display: flex; flex-direction: column; gap: 6px; padding-bottom: 84px; }
+.newentry .field { margin-top: 0; }
+.newentry .amountbox { padding: 12px 16px 8px; }
 .typerow { display: flex; gap: 10px; }
 .typebtn {
-  flex: 1; min-height: 60px; padding: 10px 8px; border-radius: 16px;
-  border: 1.5px solid var(--hair); background: var(--card); color: var(--ink);
-  font-size: calc(15px * var(--fs)); font-weight: 600; line-height: 1.35; text-align: center;
+  flex: 1; min-height: 52px; padding: 8px 6px; border-radius: 16px;
+  border: 1.5px solid var(--hair); background: var(--card); color: var(--ink-2);
+  font-size: calc(16px * var(--fs)); font-weight: 600; line-height: 1.25; text-align: center;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
 }
-.typebtn.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.typebtn .typebtn-sub { font-size: calc(11.5px * var(--fs)); font-weight: 400; opacity: .75; }
+.typebtn.on {
+  background: var(--ink); border-color: var(--ink); color: #fff;
+  box-shadow: 0 6px 14px -8px rgba(0,0,0,.5);
+}
+.typebtn.on .typebtn-sub { opacity: .85; }
 .amountbox { background: var(--paper-2); border-radius: 20px; padding: 16px 18px 12px; }
 .amount-label { display: block; font-size: calc(15px * var(--fs)); color: var(--ink-2); margin-bottom: 4px; }
 .amount-line { display: flex; align-items: baseline; gap: 10px; }
@@ -701,10 +709,13 @@ textarea.input { min-height: 74px; resize: vertical; }
 .catgrid.compact > *:nth-child(n+5) { display: none; }
 .cats-more { align-self: flex-start; }
 .cattile {
-  display: flex; flex-direction: column; align-items: center; gap: 6px;
-  padding: 10px 4px; border-radius: 16px; border: 1.5px solid var(--hair);
-  background: var(--card); color: var(--ink); font-size: calc(13px * var(--fs)); line-height: 1.2;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  padding: 7px 4px; border-radius: 14px; border: 1.5px solid var(--hair);
+  background: var(--card); color: var(--ink); font-size: calc(12.5px * var(--fs)); line-height: 1.2;
 }
+.catgrid.compact { gap: 8px; }
+.catgrid.compact .cattile { min-height: 66px; }
+.catgrid.compact .cat-ico svg { width: 22px; height: 22px; }
 .cattile.on { border-color: var(--ink); background: var(--paper-2); }
 .cat-ico svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .cat-name { text-align: center; }
@@ -720,7 +731,6 @@ textarea.input { min-height: 74px; resize: vertical; }
   background: linear-gradient(to top, var(--card) 70%, rgba(255,255,255,0));
 }
 /* آخر سطر شرح لازم يعدي من تحت الزرار الثابت، بأي حجم خط */
-.newentry { padding-bottom: 8px; }
 .btn-save { width: 100%; min-height: 58px; font-size: calc(18px * var(--fs)); font-weight: 700; border-radius: 16px; }
 
 /* ---------------- home summary ---------------- */

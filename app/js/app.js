@@ -718,13 +718,13 @@ function entryFormHTML(pre, entry) {
       <span class="cat-ico">${V.catIcon(icon)}</span>
       <span class="cat-name">${U.esc(name)}</span>
     </button>`;
-  const typeBtn = (id, label) => `<button class="typebtn${type === id ? ' on' : ''}" type="button" data-act="pickType" data-id="${id}">${U.esc(label)}</button>`;
+  const typeBtn = (id, label, sub) => `<button class="typebtn${type === id ? ' on' : ''}" type="button" data-act="pickType" data-id="${id}">${U.esc(label)}<span class="typebtn-sub">${U.esc(sub)}</span></button>`;
   const fromName = entry && entry.fromFolderId ? ((V.folderOf(S, entry.fromFolderId) || {}).name || '') : (pre.fromName || '');
   const toName = entry && entry.toFolderId ? ((V.folderOf(S, entry.toFolderId) || {}).name || '') : (pre.toName || '');
   return `<form id="entryForm" class="newentry" autocomplete="off">
     <div class="typerow">
-      ${typeBtn('expense', 'هيخرج من محفظتي')}
-      ${typeBtn('income', 'هيدخل محفظتي')}
+      ${typeBtn('expense', 'مصروف', 'بيخرج من المحفظة')}
+      ${typeBtn('income', 'دخل', 'بيدخل المحفظة')}
     </div>
 
     <div class="amountbox">
@@ -760,23 +760,6 @@ function entryFormHTML(pre, entry) {
       <p class="hint">لو سيبته فاضي، السجل هيتسمى بتاريخه لوحده.</p>
     </div>
 
-    <div class="field">
-      <div class="inv-line">
-        <span class="inv-label">فاتورة؟ <span class="tiny">(اختياري)</span></span>
-                <button class="chip" type="button" data-act="proofMenu">${draftDocs.length ? 'زوّد' : 'ارفع'}</button>
-      </div>
-      ${hintBox('invoice', invoiceHintFor(type))}
-
-      <div class="photogrid" id="photoGrid">${photoTiles()}</div>
-      ${hintBox('proof')}
-
-      <div class="proofpick" id="proofPick" hidden>
-        <button class="btn btn-sm" type="button" data-act="shoot">صوّر الفاتورة</button>
-        <button class="btn btn-sm" type="button" data-act="gallery">من المعرض</button>
-        ${Native && Native.pickDocuments ? '<button class="btn btn-sm" type="button" data-act="pickDocs">ملف من الموبايل</button>' : ''}
-      </div>
-    </div>
-
     <button class="details-toggle" type="button" data-act="toggleDetails" aria-expanded="false">تفاصيل إضافية (التاريخ، رقم الإيصال، ملاحظات)</button>
     <div class="details-body" id="detailsBody" hidden>
       <div class="field">
@@ -796,6 +779,24 @@ function entryFormHTML(pre, entry) {
       <div class="field">
         <label for="f-notes">ملاحظات <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
         <textarea class="input" id="f-notes" name="notes" placeholder="أي تفصيلة تحب تفتكرها بعدين">${U.esc(entry ? entry.notes || '' : '')}</textarea>
+      </div>
+    </div>
+
+    <button class="details-toggle" type="button" data-act="invToggle" aria-expanded="false">فاتورة؟ (اختياري)</button>
+    <div class="field" id="invBox" hidden>
+      <div class="inv-line">
+        <span class="inv-label">فاتورة؟ <span class="tiny">(اختياري)</span></span>
+        <button class="chip" type="button" data-act="proofMenu">${draftDocs.length ? 'زوّد' : 'ارفع'}</button>
+      </div>
+      ${hintBox('invoice', invoiceHintFor(type))}
+
+      <div class="photogrid" id="photoGrid">${photoTiles()}</div>
+      ${hintBox('proof')}
+
+      <div class="proofpick" id="proofPick" hidden>
+        <button class="btn btn-sm" type="button" data-act="shoot">صوّر الفاتورة</button>
+        <button class="btn btn-sm" type="button" data-act="gallery">من المعرض</button>
+        ${Native && Native.pickDocuments ? '<button class="btn btn-sm" type="button" data-act="pickDocs">ملف من الموبايل</button>' : ''}
       </div>
     </div>
 
@@ -2158,6 +2159,14 @@ const clickAction = async (ev) => {
       if (!body) break;
       body.hidden = !body.hidden;
       t.setAttribute('aria-expanded', body.hidden ? 'false' : 'true');
+      break;
+    }
+    case 'invToggle': {
+      const box = document.getElementById('invBox');
+      const btn = document.querySelector('[data-act="invToggle"]');
+      if (!box) break;
+      box.hidden = !box.hidden;
+      if (btn) btn.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
       break;
     }
     case 'proofMenu': {
