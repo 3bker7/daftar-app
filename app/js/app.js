@@ -49,12 +49,21 @@ async function hintDone(k) {
     q.setAttribute('data-act', 'hintAgain');
     q.setAttribute('data-id', k);
     q.textContent = '؟';
+    if (box.getAttribute('data-text')) q.setAttribute('data-text', box.getAttribute('data-text'));
     box.replaceWith(q);
   }
 }
-function hintBox(k) {
+function hintBox(k, text) {
+  const body = text || HINT_TEXT[k] || '';
   if (hintSeen(k)) return `<button class="chip hint-q" type="button" data-act="hintAgain" data-id="${k}" aria-label="شرح">؟</button>`;
-  return `<div class="hintbox" id="hint-${k}"><span>${U.esc(HINT_TEXT[k] || '')}</span><button class="hint-x" type="button" data-act="hintDone" data-id="${k}" aria-label="تمام">×</button></div>`;
+  return `<div class="hintbox" id="hint-${k}" data-text="${U.esc(body)}"><span>${U.esc(body)}</span><button class="hint-x" type="button" data-act="hintDone" data-id="${k}" aria-label="تمام">×</button></div>`;
+}
+
+/* الشرح بيتكلم عن اللي هو بيعمله دلوقتي: مصروف ولا دخل */
+function invoiceHintFor(type) {
+  return type === 'income'
+    ? 'الفاتورة بتتحفظ مع الحركة اللي بتسجلها دلوقتي (دخل لمحفظتك)، وبتظهر في «فواتيري وملفاتي».'
+    : 'الفاتورة بتتحفظ مع الحركة اللي بتسجلها دلوقتي (مصروف من محفظتك)، وبتظهر في «فواتيري وملفاتي».';
 }
 
 async function load() {
@@ -536,7 +545,7 @@ function invoiceFormHTML() {
         <label for="iv-amount">المبلغ</label>
         <input class="input num" id="iv-amount" inputmode="decimal" placeholder="0">
       </div>
-      <p class="hint">لو ماختارتش، بتتحفظ فاتورة بس ومتتحسبش في أي إجمالي.</p>
+      <p class="hint" id="iv-hint">بتتحفظ في الملفات ومتتحسبش في أي إجمالي.</p>
     </div>
     <div class="savebar"><button class="btn btn-primary btn-save" type="submit">احفظ الفاتورة</button></div>
   </form>`;
@@ -756,7 +765,7 @@ function entryFormHTML(pre, entry) {
         <span class="inv-label">فاتورة؟ <span class="tiny">(اختياري)</span></span>
                 <button class="chip" type="button" data-act="proofMenu">${draftDocs.length ? 'زوّد' : 'ارفع'}</button>
       </div>
-      ${hintBox('invoice')}
+      ${hintBox('invoice', invoiceHintFor(type))}
 
       <div class="photogrid" id="photoGrid">${photoTiles()}</div>
       ${hintBox('proof')}
@@ -2080,6 +2089,12 @@ const clickAction = async (ev) => {
     case 'newInvoice': openInvoiceForm(); break;
     case 'invKind': {
       invKind = id || '';
+      const hintEl = document.getElementById('iv-hint');
+      if (hintEl) {
+        hintEl.textContent = invKind === 'out' ? 'بتتسجل مصروف في المحفظة وتتحسب في مصاريف الشهر.'
+          : invKind === 'in' ? 'بتتسجل دخل في المحفظة وتتحسب في دخل الشهر.'
+          : 'بتتحفظ في الملفات ومتتحسبش في أي إجمالي.';
+      }
       document.querySelectorAll('#iv-kind .chip').forEach((c) => c.classList.toggle('on', (c.getAttribute('data-id') || '') === invKind));
       const w = document.getElementById('iv-amountWrap');
       if (w) w.hidden = invKind === '';
@@ -2100,6 +2115,11 @@ const clickAction = async (ev) => {
     case 'gallery': $('#galInput').click(); break;
     case 'rmPhoto': draftPhotos = draftPhotos.filter((p) => p !== id); $('#photoGrid').innerHTML = photoTiles(); Photos.hydrate(); break;
     case 'pickType': {
+      const invBox = document.getElementById('hint-invoice');
+      const invChip = document.querySelector('.hint-q[data-id="invoice"]');
+      const nextHint = invoiceHintFor(id);
+      if (invBox) { invBox.setAttribute('data-text', nextHint); const sp = invBox.querySelector('span'); if (sp) sp.textContent = nextHint; }
+      if (invChip) invChip.setAttribute('data-text', nextHint);
       const form = document.getElementById('entryForm');
       if (!form) break;
       const ctx = sheetCtx || {};
@@ -2205,8 +2225,10 @@ const clickAction = async (ev) => {
       const box = document.createElement('div');
       box.className = 'hintbox';
       box.id = 'hint-' + id;
-      box.innerHTML = '<span>' + U.esc(HINT_TEXT[id] || '') + '</span><button class="hint-x" type="button" data-act="hintDone" data-id="' + id + '" aria-label="تمام">×</button>';
-      if (q && q.parentElement) q.replaceWith(box); else toast(HINT_TEXT[id] || '');
+      const words = (q && q.getAttribute('data-text')) || HINT_TEXT[id] || '';
+      box.setAttribute('data-text', words);
+      box.innerHTML = '<span>' + U.esc(words) + '</span><button class="hint-x" type="button" data-act="hintDone" data-id="' + id + '" aria-label="تمام">×</button>';
+      if (q && q.parentElement) q.replaceWith(box); else toast(words);
       break;
     }
     case 'docTidy': {
