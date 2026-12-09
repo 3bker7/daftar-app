@@ -141,8 +141,8 @@ const V = (() => {
 
     if (!Number(sal.amount)) {
       return `<button class="salarycard" type="button" data-act="editSalary">
-        <span class="salarycard-top"><span class="eyebrow">الراتب الشهري</span></span>
-        <span class="salarycard-amount">حدّد راتبك</span>
+        <span class="salarycard-top"><span class="eyebrow">مصاريف الشهر</span></span>
+        <span class="salarycard-amount">حدّد مبلغ الشهر</span>
         <span class="salarycard-foot"><span>وتعرف فلوسك راحت فين، وتفضل عارف فاضل كام</span></span>
       </button>`;
     }
@@ -151,10 +151,10 @@ const V = (() => {
     const over = run.left < 0;
     return `<button class="salarycard" type="button" data-act="openSalary">
       <span class="salarycard-top">
-        <span class="eyebrow">الراتب الشهري</span>
+        <span class="eyebrow">مصاريف الشهر</span>
         <span class="pill ${over || cyc.due ? 'pill-red' : 'pill-teal'}">${over ? 'زيادة ' + esc(U.moneyNum(Math.abs(run.left))) : whenPill}</span>
       </span>
-      <span class="salarycard-amount num">${U.moneyNum(run.left)}<small>ج.م فاضل من الراتب</small></span>
+      <span class="salarycard-amount num">${U.moneyNum(run.left)}<small>ج.م فاضل من مبلغ الشهر</small></span>
       <span class="salarybar"><i style="width:${pct}%;${over ? 'background:var(--red)' : ''}"></i></span>
       <span class="salarycard-foot">
         <span>سجلت <b class="num">${U.moneyNum(run.spent)}</b></span>
@@ -214,7 +214,7 @@ const V = (() => {
 
   /* what each section is called and does, in one line, for the preview */
   const SECTIONS = {
-    home: { name: 'الرئيسية', note: 'ملخص الشهر، الراتب، وأقرب قسط.', icon: 'home' },
+    home: { name: 'الرئيسية', note: 'ملخص الشهر، مصاريف الشهر، وأقرب قسط.', icon: 'home' },
     archive: { name: 'فواتيري وملفاتي', note: 'كل دفعة بصورة إثباتها، وتقدر تدوّر فيها.', icon: 'receipt' },
     friends: { name: 'أصدقائي', note: 'فلوس حد تاني، للعرض بس من غير ما تدخل في حسابك.', icon: 'users' },
     plans: { name: 'الأقساط', note: 'مواعيد الأقساط، فاضل كام، والغرامة لو اتأخرت.', icon: 'cal' },
@@ -253,7 +253,7 @@ const V = (() => {
     }
     if (has('company')) {
       const t = Company.totals();
-      cards.push({ tab: 'company', name: 'أقساط الشركة', icon: 'card', tag: 'ليه عند العملاء', big: moneyNum(t.left), unit: 'ج.م فاضل عند العملاء', line: `${clients(t.customers)}${t.lateCount ? ' · ' + t.lateCount + (t.lateCount === 1 ? ' قسط متأخر' : ' أقساط متأخرة') : ''}`, bad: t.lateCount > 0 });
+      cards.push({ tab: 'company', name: 'أقساط الشركة', icon: 'card', tag: 'ليه', big: moneyNum(t.left), unit: 'ج.م فاضل عند العملاء', line: `${clients(t.customers)}${t.lateCount ? ' · ' + t.lateCount + (t.lateCount === 1 ? ' قسط متأخر' : ' أقساط متأخرة') : ''}`, bad: t.lateCount > 0 });
     }
     if (has('store')) {
       const t = Stock.totals();
@@ -294,7 +294,7 @@ const V = (() => {
     if (!Number(sal.amount)) return '';
     const cyc = Salary.cycle(sal);
     if (!cyc.due) return '';
-    return `<div class="notice notice-warn">${icon.alert}<div><b>ميعاد التصفير جاي.</b> تحب تصفّر مصاريف الراتب وتبدأ دورة جديدة؟<div style="margin-top:8px"><button class="btn btn-sm btn-primary" type="button" data-act="resetSalary">صفّر وابدأ دورة جديدة</button></div></div></div>`;
+    return `<div class="notice notice-warn">${icon.alert}<div><b>ميعاد التصفير جاي.</b> تحب تصفّر مصاريف الشهر وتبدأ دورة جديدة؟<div style="margin-top:8px"><button class="btn btn-sm btn-primary" type="button" data-act="resetSalary">صفّر وابدأ دورة جديدة</button></div></div></div>`;
   };
 
   const salarySheet = (S) => {
@@ -318,7 +318,7 @@ const V = (() => {
 
     return `<div class="sheet-hero">
         <div class="sheet-hero-top">
-          <span class="eyebrow">فاضل من الراتب</span>
+          <span class="eyebrow">فاضل من مبلغ الشهر</span>
           <button class="iconbtn" type="button" data-act="resetSalary" aria-label="تصفير المصاريف">${icon.trash}</button>
         </div>
         <div class="sheet-hero-amount num ${over ? 'over' : ''}">${U.moneyNum(run.left)}<small>ج.م</small></div>
@@ -337,7 +337,7 @@ const V = (() => {
       </div>
 
       <div class="actiongrid" style="margin-top:22px">
-        <button class="btn btn-sm" type="button" data-act="editSalary">${icon.edit} تعديل الراتب</button>
+        <button class="btn btn-sm" type="button" data-act="editSalary">${icon.edit} تعديل مبلغ الشهر</button>
         <button class="btn btn-sm btn-danger" type="button" data-act="resetSalary">${icon.trash} تصفير المصاريف</button>
       </div>
       <p class="hint">التصفير بيبدأ دورة جديدة من دلوقتي. الدفعات القديمة بتفضل في فواتيري وملفاتي زي ما هي.</p>`;
@@ -350,7 +350,7 @@ const V = (() => {
     days.push(`<option value="last"${sal.resetDay === 'last' ? ' selected' : ''}>آخر يوم في الشهر</option>`);
     return `<form id="salaryForm" autocomplete="off">
       <div class="field">
-        <label for="s-amount">الراتب الشهري</label>
+        <label for="s-amount">مبلغ الشهر</label>
         <input class="input num" id="s-amount" name="amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0" value="${Number(sal.amount) ? U.esc(sal.amount) : ''}">
       </div>
       <div class="field-row">
@@ -1511,7 +1511,7 @@ const V = (() => {
     let html = `${notice}
       <div style="display:flex;gap:8px;margin-top:12px">
         <button class="btn btn-primary btn-sm" type="button" data-act="newPlan" style="flex:1">${icon.plus} قسط جديد</button>
-        ${Native ? '' : `<button class="btn btn-sm" type="button" data-act="ics" style="flex:1">${icon.cal} نزّل للتقويم</button>`}
+        ${Native ? '' : `<button class="btn btn-sm" type="button" data-act="ics" style="flex:1">${icon.cal} التقويم</button>`}
       </div>`;
 
     html += `<div class="section">
@@ -1555,19 +1555,19 @@ const V = (() => {
       </div>
 
       <div class="setting">
-        <h3>الراتب والتصفير</h3>
-        <p>حدّد راتبك ويوم التصفير. Ingobia يحسب اللي صرفته من بداية الدورة ويوريك راح فين، ويسألك قبل ما يصفّر.</p>
+        <h3>مصاريف الشهر</h3>
+        <p>حدّد مبلغ الشهر ويوم التصفير، وIngobia يحسب اللي صرفته ويسألك قبل ما يصفّر.</p>
         <div class="setting-row">
-          <button class="btn btn-sm" type="button" data-act="editSalary">${icon.edit} ${Number(sal.amount) ? 'تعديل الراتب' : 'حدّد راتبك'}</button>
+          <button class="btn btn-sm" type="button" data-act="editSalary">${icon.edit} ${Number(sal.amount) ? 'تعديل مبلغ الشهر' : 'حدّد مبلغ الشهر'}</button>
           <button class="btn btn-sm" type="button" data-act="resetSalary">${icon.trash} تصفير المصاريف</button>
-          <button class="btn btn-sm" type="button" data-act="openCycles">${icon.cal} دورات الراتب</button>
+          <button class="btn btn-sm" type="button" data-act="openCycles">${icon.cal} دورات الشهر</button>
         </div>
         ${Number(sal.amount) ? `<p class="hint">الدورة بدأت ${esc(U.fmtDate(U.toISO(cyc.start)))} · التصفير الجاي ${esc(U.fmtDate(U.toISO(cyc.next)))}</p>` : ''}
       </div>
 
       <div class="setting">
         <h3>مكان حفظ البيانات</h3>
-        <p>اختار تحفظ على الموبايل بس، أو في السحابة، أو الاتنين عشان تفتحها من أي مكان.</p>
+        <p>فين تتحفظ فلوسك: على الموبايل بس، أو في السحابة كمان.</p>
         <div class="chips" style="flex-wrap:wrap">
           ${[['local', 'على الموبايل'], ['cloud', 'سحابي'], ['both', 'الاتنين']].map(([m, label]) => `<button class="chip${DB.state.wanted === m ? ' on' : ''}" type="button" data-act="setStorage" data-mode="${m}">${label}</button>`).join('')}
         </div>
@@ -1584,11 +1584,11 @@ const V = (() => {
 
       <div class="setting">
         <h3>النسخة الاحتياطية</h3>
-        <p>كل حاجة محفوظة على جهازك انت بس، مفيش سيرفر. النسخة بتشمل السجلات والصور وملفات PDF والإكسل نفسها، مش أسمائها بس.</p>
+        <p>نسخة كاملة على جهازك: السجلات والصور والملفات نفسها.</p>
         <div class="setting-row">
           <button class="btn btn-sm" type="button" data-act="export">${icon.down} صدّر نسخة</button>
           <button class="btn btn-sm" type="button" data-act="import">${icon.up} رجّع نسخة</button>
-          <button class="btn btn-sm" type="button" data-act="exportCsv">${icon.down} نزّل CSV</button>
+          <button class="btn btn-sm" type="button" data-act="exportCsv">${icon.down} نزّل جدول</button>
         </div>
         <p class="hint">${S.entries.length} سجل · ${photos} صورة · ${size} · ${esc(bst.text)}</p>
         <p class="hint">النسخة الأوتوماتيك: كل سبت التطبيق بيعمل نسخة لوحده في مجلد التنزيلات/Ingobia، وبيحتفظ بآخر ٤ نسخ.${S.auto && S.auto.count ? ' عندك ' + S.auto.count + ' نسخة أوتوماتيك.' : ''}${S.auto && S.auto.fail ? ' آخر محاولة فشلت، جرّب تصدّر بإيدك.' : ''}</p>
@@ -1598,9 +1598,9 @@ const V = (() => {
       <div class="setting">
         <h3>مكان بياناتك</h3>
         <p>${Native
-          ? 'انت دلوقتي في التطبيق المثبّت، وبياناته محفوظة في ملفات جوه التطبيق على الموبايل.'
-          : 'انت دلوقتي في نسخة المتصفح، وبياناتها محفوظة في المتصفح.'}
-          التطبيق المثبّت والمتصفح مكانين منفصلين ومش بيشوفوا بعض، فلو سجلت في واحد التاني هيفضل فاضي.</p>
+          ? 'انت دلوقتي في التطبيق المثبّت، وبياناته على الموبايل.'
+          : 'انت دلوقتي في نسخة المتصفح، وبياناتها في المتصفح.'}
+          الاتنين منفصلين: اللي تسجله في واحد مش هيبان في التاني.</p>
         <p class="hint">اللي على الموبايل في المكان ده دلوقتي: ${S.entries.length} سجل · ${S.plans.length} قسط · ${Stock.state.items.length} صنف · ${Company.state.customers.length} عميل</p>
         ${(S.restored || []).length ? `<p class="hint">رجعت نسخة سابقة من: ${esc(S.restored.join(' · '))}</p>` : ''}
         ${S.dataBroken ? `<p class="hint" style="color:var(--red)">فيه ملف مقدرتش أقراه، ومفيش حاجة بتتكتب لحد ما يتحل.</p>` : ''}
@@ -1618,7 +1618,7 @@ const V = (() => {
       <div class="setting">
         <h3>التنبيهات</h3>
         ${Native
-          ? `<p>Ingobia بينبهك قبل ميعاد كل قسط، حتى والتطبيق مقفول. عشان التنبيه يجي في وقته، لازم يكون مسموح للتطبيق يبعت إشعارات، ولازم أندرويد يسمح بالمنبهات بالوقت بالظبط. لو المنبهات بالظبط مقفولة، التنبيه لسه بيوصل بس ممكن يتأخر دقايق.</p>
+          ? `<p>Ingobia بينبهك قبل ميعاد كل قسط، حتى والتطبيق مقفول. لازم تسمح بالإشعارات، ولو المنبهات بالوقت بالظبط مقفولة التنبيه ممكن يتأخر دقايق.</p>
              <p class="hint">الإشعارات: <b>${(S.perm || {}).notif === false ? 'مقفولة' : 'مفتوحة'}</b> · التنبيهات بالدقيقة: <b>${(S.perm || {}).exact === false ? 'مقفولة' : 'مفتوحة'}</b></p>
              <div class="setting-row">
                <button class="btn btn-sm${(S.perm || {}).notif === false ? ' btn-primary' : ' btn-quiet'}" type="button" data-act="fixNotif">${icon.bell} إعدادات الإشعارات</button>

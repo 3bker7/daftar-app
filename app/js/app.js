@@ -976,14 +976,14 @@ async function saveSalary(form) {
   closeSheet();
   /* الكتابة لو مارجعتش true يبقى ماحصلتش: مفيش رسالة نجاح كدابة */
   if (await DB.put('meta', { k: 'salary', v: S.salary }) === false) {
-    toast('مقدرتش أحفظ الراتب، مجاش حاجة. جرّب تاني');
+    toast('مقدرتش أحفظ مبلغ الشهر، جرّب تاني');
     await load();
     render();
     return;
   }
   await load();
   render();
-  toast('اتحفظ الراتب');
+  toast('اتحفظ مبلغ الشهر');
 }
 
 /* ---------- company installments ---------- */
@@ -2291,7 +2291,7 @@ const clickAction = async (ev) => {
       break;
     }
     case 'openMore': openSheet('المزيد', V.moreSheet(S)); break;
-    case 'openSalary': openSheet('الراتب', V.salarySheet(S)); break;
+    case 'openSalary': openSheet('مصاريف الشهر', V.salarySheet(S)); break;
     case 'openReports': S.reportKey = S.reportKey || Reports.thisKey(); openSheet('تقرير الشهر', V.reportSheet(S, S.reportKey)); break;
     case 'repPrev': S.reportKey = Reports.shift(S.reportKey || Reports.thisKey(), -1); openSheet('تقرير الشهر', V.reportSheet(S, S.reportKey)); break;
     case 'repNext': S.reportKey = Reports.shift(S.reportKey || Reports.thisKey(), 1); openSheet('تقرير الشهر', V.reportSheet(S, S.reportKey)); break;
