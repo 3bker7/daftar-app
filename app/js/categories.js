@@ -80,6 +80,7 @@ const Categories = (() => {
     { id: 'invest', name: 'استثمارات', icon: 'monitor', kind: 'income', match: ['استثمار', 'أرباح', 'اسهم'] },
     { id: 'bonus', name: 'مكافآت', icon: 'star', kind: 'income', match: ['مكافأة', 'مكافاه', 'بونس'] },
     { id: 'income_gift', name: 'هدايا', icon: 'gift', kind: 'income', match: [] },
+    { id: 'sales', name: 'مبيعات', icon: 'tag', kind: 'income', match: ['مبيعات', 'فاتورة'] },
     { id: 'sold', name: 'بيع حاجة', icon: 'tag', kind: 'income', match: ['بيع', 'بعت'] },
     { id: 'debt_back', name: 'دين رجعلي', icon: 'swap', kind: 'income', match: ['دين', 'سلفة رجعت'] },
     { id: 'income_other', name: 'أخرى', icon: 'dots', kind: 'income', match: [] },

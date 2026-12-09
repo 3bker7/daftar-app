@@ -929,7 +929,7 @@ function entryFormHTML(pre, entry) {
     const hit = Categories.LIST.filter((c) => Categories.norm(c.name) === Categories.norm(f.name))[0];
     return hit ? hit.id : 'folder:' + f.id;
   };
-  const currentCat = catOf(entry ? entry.folderId : (pre.folderId || null)) || (pre.lockCat ? 'installment' : '');
+  const currentCat = catOf(entry ? entry.folderId : (pre.folderId || null)) || (pre.lockCat ? (pre.catId || 'installment') : '');
   /* his own folders show up as categories, but only in the grid that fits them */
   const extraFolders = type !== 'expense' ? [] : S.folders.filter((f) => !Categories.LIST.some((c) => Categories.norm(c.name) === Categories.norm(f.name)));
   /* every category of this kind stays on screen. Turning a section off hides the
@@ -966,7 +966,7 @@ function entryFormHTML(pre, entry) {
         const ic = (hit && hit.icon) || 'card';
         return `<span class="cattile on"><span class="cat-ico">${V.catIcon(ic)}</span><span class="cat-name">${U.esc(nm)}</span></span>`;
       })()}</div>
-      <p class="hint">الفئة والمحفظة محسوبين على القسط ده، مش محتاج تختارهم تاني.</p>`
+      <p class="hint">${pre.catId === 'sales' ? 'الفئة «مبيعات» محسوبة من الفاتورة، مش محتاج تختار.' : 'الفئة والمحفظة محسوبين على القسط ده، مش محتاج تختارهم تاني.'}</p>`
       : `<div class="catgrid compact" id="catAll">
         ${cats.map((c) => catTile(c.id, c.name, c.icon)).join('')}
         ${extraFolders.map((f) => catTile('folder:' + f.id, f.name, 'folder')).join('')}
@@ -3256,7 +3256,7 @@ const clickAction = async (ev) => {
       const inv = (S.invoices || []).find((x) => x.id === id);
       if (!inv || (inv.walletEntryId && (S.entries || []).some((e) => e.id === inv.walletEntryId))) break;
       closeSheet();
-      setTimeout(() => openEntryForm({ type: 'income', amount: inv.total || 0, title: 'فاتورة رقم ' + inv.no + (inv.customer ? ' · ' + inv.customer : ''), invoiceId: inv.id, date: U.todayISO() }), 260);
+      setTimeout(() => openEntryForm({ type: 'income', amount: inv.total || 0, title: 'فاتورة رقم ' + inv.no + (inv.customer ? ' · ' + inv.customer : ''), invoiceId: inv.id, catId: 'sales', lockCat: true, date: (inv.payment === 'credit' ? inv.collectedAt : inv.date) || U.todayISO() }), 260);
       break;
     }
     case 'invAddItem': invDraft.items.push({ name: '', qty: 1, price: '' }); refreshInvoiceTotals(); break;
