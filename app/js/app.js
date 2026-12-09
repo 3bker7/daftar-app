@@ -1,5 +1,5 @@
 /* ============ app ============ */
-const S = { entries: [], folders: [], plans: [], files: [], recurring: [], planQ: '', custQ: '', auto: {}, tab: 'home', folder: null, q: '', storage: 0, lastBackup: null, salary: null, daily: { on: true, time: '21:00' }, cycles: [], reportKey: null, movesKey: 'all', movesKind: 'all', movesFolder: '' };
+const S = { entries: [], folders: [], plans: [], files: [], recurring: [], invoices: [], planQ: '', custQ: '', auto: {}, tab: 'home', folder: null, q: '', storage: 0, lastBackup: null, salary: null, daily: { on: true, time: '21:00' }, cycles: [], reportKey: null, movesKey: 'all', movesKind: 'all', movesFolder: '' };
 let draftPhotos = [];
 let draftDocs = [];
 let pendingUpload = null;
@@ -115,6 +115,8 @@ async function load() {
   S.entries = entries;
   S.files = files || [];
   try { S.recurring = (await DB.getAll('recurring')) || []; } catch (e) { S.recurring = []; }
+  try { S.invoices = (await DB.getAll('invoices')) || []; } catch (e) { S.invoices = []; }
+  try { const sh = await DB.get('meta', 'shop'); S.shop = (sh && sh.v) || {}; } catch (e) { S.shop = {}; }
   await runRecurring();
   S.folders = folders.sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
   S.plans = plans.map((p) => Plans.migrate(p));
@@ -1181,6 +1183,231 @@ function entryPrintable(e, folderName) {
 }
 
 /* ---------- entry detail ---------- */
+/* ---------- فاتورة ببنود ---------- */
+let invDraft = null;
+
+function shopInfo() {
+  const sh = S.shop || {};
+  return { name: sh.name || '', phone: sh.phone || '', address: sh.address || '' };
+}
+
+function nextInvoiceNo() {
+  const nums = (S.invoices || []).map((i) => Number(i.no) || 0);
+  return (nums.length ? Math.max.apply(null, nums) : 0) + 1;
+}
+
+function invLineTotal(it) {
+  return Math.round((Number(it.qty) || 0) * (Number(it.price) || 0) * 100) / 100;
+}
+
+function invDraftTotals() {
+  const d = invDraft || { items: [], discount: 0 };
+  const sub = (d.items || []).reduce((n, it) => n + invLineTotal(it), 0);
+  const disc = Number(d.discount) || 0;
+  return { sub: Math.round(sub * 100) / 100, disc: Math.round(disc * 100) / 100, total: Math.round((sub - disc) * 100) / 100 };
+}
+
+function invItemsHTML() {
+  const items = (invDraft && invDraft.items) || [];
+  return items.map((it, i) => `<div class="inv-item" data-i="${i}" style="display:flex;gap:6px;align-items:flex-end;margin-bottom:8px">
+      <div class="field" style="margin:0;flex:1.6">
+        ${i === 0 ? '<label>الصنف</label>' : ''}
+        <input class="input" data-inv="name" data-i="${i}" value="${U.esc(it.name || '')}" placeholder="اسم الصنف">
+      </div>
+      <div class="field" style="margin:0;flex:0.7">
+        ${i === 0 ? '<label>الكمية</label>' : ''}
+        <input class="input num" data-inv="qty" data-i="${i}" inputmode="decimal" value="${U.esc(it.qty == null ? '' : it.qty)}" placeholder="1">
+      </div>
+      <div class="field" style="margin:0;flex:0.9">
+        ${i === 0 ? '<label>السعر</label>' : ''}
+        <input class="input num" data-inv="price" data-i="${i}" inputmode="decimal" value="${U.esc(it.price == null ? '' : it.price)}" placeholder="0">
+      </div>
+      <div class="field" style="margin:0;flex:0.9">
+        ${i === 0 ? '<label>الإجمالي</label>' : ''}
+        <div class="num" style="padding:10px 0;font-weight:600" id="inv-line-${i}">${U.moneyNum(invLineTotal(it))}</div>
+      </div>
+      <button class="iconbtn" type="button" data-act="invDelItem" data-id="${i}" aria-label="امسح البند">${V.icon.trash}</button>
+    </div>`).join('');
+}
+
+function invTotalsHTML() {
+  const t = invDraftTotals();
+  return `<div class="card" style="padding:12px 14px;margin-top:10px">
+      <div style="display:flex;justify-content:space-between"><span class="tiny">المجموع</span><span class="num" id="inv-sub">${U.money(t.sub)}</span></div>
+      <div style="display:flex;justify-content:space-between;margin-top:6px"><span class="tiny">الخصم</span><span class="num" id="inv-disc">${U.money(t.disc)}</span></div>
+      <div style="display:flex;justify-content:space-between;margin-top:8px;font-weight:700"><span>الإجمالي</span><span class="num" id="inv-total">${U.money(t.total)}</span></div>
+    </div>`;
+}
+
+function invoiceDocFormHTML(inv) {
+  const sh = shopInfo();
+  const no = inv ? inv.no : nextInvoiceNo();
+  return `<form id="invDocForm" autocomplete="off">
+    <div class="field-row">
+      <div class="field" style="margin-top:0">
+        <label for="id-no">رقم الفاتورة</label>
+        <input class="input num" id="id-no" value="${U.esc(no)}" readonly>
+      </div>
+      <div class="field" style="margin-top:0">
+        <label for="id-date">التاريخ</label>
+        <input class="input num" id="id-date" name="date" type="date" value="${U.esc(inv ? inv.date : U.todayISO())}">
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field" style="margin-top:0">
+        <label for="id-cust">اسم العميل <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+        <input class="input" id="id-cust" name="customer" value="${U.esc(inv ? inv.customer || '' : '')}" placeholder="اسم العميل">
+      </div>
+      <div class="field" style="margin-top:0">
+        <label for="id-phone">تليفونه <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+        <input class="input num" id="id-phone" name="phone" type="tel" inputmode="tel" value="${U.esc(inv ? inv.phone || '' : '')}" placeholder="01xxxxxxxxx">
+      </div>
+    </div>
+    <div class="section-head" style="margin-top:6px"><h2>البنود</h2><button class="linkbtn" type="button" data-act="invAddItem">ضيف بند</button></div>
+    <div id="invItems">${invItemsHTML()}</div>
+    <div class="field">
+      <label for="id-disc">خصم <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+      <input class="input num" id="id-disc" name="discount" inputmode="decimal" value="${U.esc(inv && inv.discount ? inv.discount : '')}" placeholder="0">
+    </div>
+    <div id="invTotals">${invTotalsHTML()}</div>
+    <div class="field">
+      <label for="id-note">ملاحظة <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+      <input class="input" id="id-note" name="note" value="${U.esc(inv ? inv.note || '' : '')}" placeholder="مثال: البضاعة مستردة خلال 14 يوم">
+    </div>
+    <div class="field">
+      <label>بيانات المحل</label>
+      <input class="input" id="sh-name" value="${U.esc(sh.name)}" placeholder="اسم المحل">
+      <input class="input" id="sh-phone" style="margin-top:6px" value="${U.esc(sh.phone)}" placeholder="تليفون المحل">
+      <input class="input" id="sh-address" style="margin-top:6px" value="${U.esc(sh.address)}" placeholder="العنوان">
+      <p class="hint" style="margin-top:6px">بتتحفظ مرة واحدة، وبتظهر على كل فاتورة.</p>
+    </div>
+    <div class="formfoot">
+      <button class="btn btn-primary" type="submit">${inv ? 'احفظ' : 'احفظ الفاتورة'}</button>
+      <button class="btn btn-ghost" type="button" data-act="closeSheet">إلغاء</button>
+    </div>
+    ${inv ? `<button class="btn btn-danger btn-block" type="button" data-act="delInvoice" data-id="${U.esc(inv.id)}" style="margin-top:10px">${V.icon.trash} امسح الفاتورة</button>` : ''}
+  </form>`;
+}
+
+function openInvoiceDoc(inv) {
+  invDraft = {
+    id: inv ? inv.id : null,
+    no: inv ? inv.no : nextInvoiceNo(),
+    items: inv && inv.items && inv.items.length ? inv.items.map((x) => Object.assign({}, x)) : [{ name: '', qty: 1, price: '' }],
+    discount: inv ? Number(inv.discount) || 0 : 0
+  };
+  sheetCtx = { kind: 'invoiceDoc', inv: inv || null };
+  openSheet(inv ? 'فاتورة رقم ' + inv.no : 'فاتورة جديدة', invoiceDocFormHTML(inv || null), 'فواتيري');
+}
+
+function refreshInvoiceTotals() {
+  const box = document.getElementById('invItems');
+  if (box) box.innerHTML = invItemsHTML();
+  const t = document.getElementById('invTotals');
+  if (t) t.innerHTML = invTotalsHTML();
+}
+
+async function saveInvoiceDoc(form) {
+  const fd = new FormData(form);
+  const items = (invDraft.items || [])
+    .map((it) => ({ name: String(it.name || '').trim(), qty: Number(it.qty) || 0, price: Number(it.price) || 0 }))
+    .filter((it) => it.name || it.qty || it.price);
+  if (!items.length) { toast('ضيف بند واحد على الأقل'); return; }
+  if (items.some((it) => !it.name)) { toast('كل بند لازم يكون له اسم'); return; }
+  const t = invDraftTotals();
+  if (t.total < 0) { toast('الخصم أكبر من المجموع'); return; }
+  const shop = {
+    name: (document.getElementById('sh-name') || {}).value || '',
+    phone: (document.getElementById('sh-phone') || {}).value || '',
+    address: (document.getElementById('sh-address') || {}).value || ''
+  };
+  S.shop = shop;
+  await DB.put('meta', { k: 'shop', v: shop });
+  const ctx = sheetCtx || {};
+  const base = ctx.inv || {};
+  const inv = {
+    id: base.id || U.uid(),
+    no: base.id ? base.no : nextInvoiceNo(),
+    date: (fd.get('date') || '').toString() || U.todayISO(),
+    customer: (fd.get('customer') || '').toString().trim(),
+    phone: (fd.get('phone') || '').toString().trim(),
+    items,
+    discount: t.disc,
+    sub: t.sub,
+    total: t.total,
+    note: (fd.get('note') || '').toString().trim(),
+    createdAt: base.createdAt || new Date().toISOString()
+  };
+  if (await DB.put('invoices', inv) === false) { toast('الفاتورة ماحفظتش، جرّب تاني'); return; }
+  S.invoices = (S.invoices || []).filter((x) => x.id !== inv.id).concat([inv]);
+  closeSheet();
+  render();
+  toast(base.id ? 'اتحفظت' : 'الفاتورة اتحفظت');
+}
+
+function invoicePrintable(inv) {
+  const sh = shopInfo();
+  const rows = (inv.items || []).map((it, i) => `<tr>
+      <td>${i + 1}</td>
+      <td>${U.esc(it.name)}</td>
+      <td>${U.esc(it.qty)}</td>
+      <td>${U.moneyNum(it.price)}</td>
+      <td>${U.moneyNum(Math.round((Number(it.qty) || 0) * (Number(it.price) || 0) * 100) / 100)}</td>
+    </tr>`).join('');
+  return `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8">
+    <style>
+      body{font-family:sans-serif;padding:18px;color:#111}
+      h1{font-size:20px;margin:0 0 4px}
+      .muted{color:#555;font-size:12px}
+      table{width:100%;border-collapse:collapse;margin-top:14px;font-size:13px}
+      th,td{border:1px solid #999;padding:6px;text-align:right}
+      th{background:#eee}
+      .tot{margin-top:12px;font-size:14px}
+      .tot b{font-size:16px}
+    </style></head><body>
+    <h1>${U.esc(sh.name || 'فاتورة')}</h1>
+    <div class="muted">${U.esc(sh.phone || '')}${sh.address ? ' · ' + U.esc(sh.address) : ''}</div>
+    <hr>
+    <div>فاتورة رقم <b>${U.esc(inv.no)}</b> · ${U.esc(U.fmtDate(inv.date))}</div>
+    ${inv.customer ? `<div>العميل: ${U.esc(inv.customer)}${inv.phone ? ' · ' + U.esc(inv.phone) : ''}</div>` : ''}
+    <table><tr><th>#</th><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr>${rows}</table>
+    <div class="tot">المجموع: ${U.moneyNum(inv.sub || 0)} ج.م<br>
+      ${inv.discount ? 'الخصم: ' + U.moneyNum(inv.discount) + ' ج.م<br>' : ''}
+      <b>الإجمالي: ${U.moneyNum(inv.total || 0)} ج.م</b></div>
+    ${inv.note ? `<p class="muted">${U.esc(inv.note)}</p>` : ''}
+    </body></html>`;
+}
+
+function invoiceSheetHTML(inv) {
+  const rows = (inv.items || []).map((it, i) => `<div class="row" style="display:flex;gap:8px;align-items:center">
+      <span class="row-main" style="flex:1;min-width:0">
+        <span class="row-title">${U.esc(it.name)}</span>
+        <span class="row-sub">${U.esc(it.qty)} × ${U.money(it.price)}</span>
+      </span>
+      <span class="row-amount num">${U.money(Math.round((Number(it.qty) || 0) * (Number(it.price) || 0) * 100) / 100)}</span>
+    </div>`).join('');
+  return `<div class="card" style="padding:14px 16px">
+      <div class="tiny">فاتورة رقم ${U.esc(inv.no)} · ${U.esc(U.fmtDate(inv.date))}</div>
+      ${inv.customer ? `<div style="margin-top:6px">العميل: <b>${U.esc(inv.customer)}</b>${inv.phone ? ' · ' + U.esc(inv.phone) : ''}</div>` : ''}
+      <div class="rows" style="margin-top:10px">${rows}</div>
+      <div style="display:flex;justify-content:space-between;margin-top:10px" class="tiny"><span>المجموع</span><span class="num">${U.money(inv.sub || 0)}</span></div>
+      ${inv.discount ? `<div style="display:flex;justify-content:space-between" class="tiny"><span>الخصم</span><span class="num">${U.money(inv.discount)}</span></div>` : ''}
+      <div style="display:flex;justify-content:space-between;margin-top:6px;font-weight:700"><span>الإجمالي</span><span class="num">${U.money(inv.total || 0)}</span></div>
+    </div>
+    <div class="actiongrid" style="margin-top:12px">
+      <button class="btn btn-sm btn-primary" type="button" data-act="printInvoice" data-id="${U.esc(inv.id)}">${V.icon.down || ''} طباعة أو حفظ PDF</button>
+      <button class="btn btn-sm" type="button" data-act="editInvoice" data-id="${U.esc(inv.id)}">تعديل</button>
+    </div>
+    <p class="hint">من شاشة الطباعة تقدر تحفظها PDF أو تطبعها أو تبعتها واتساب.</p>`;
+}
+
+function openInvoiceView(id) {
+  const inv = (S.invoices || []).filter((x) => x.id === id)[0];
+  if (!inv) return;
+  sheetCtx = { kind: 'invoiceView', inv };
+  openSheet('فاتورة رقم ' + inv.no, invoiceSheetHTML(inv), 'فواتيري');
+}
+
 /* ---------- مواعيد قسط الشركة ---------- */
 function companyPlanDuesHTML(p) {
   const today = U.todayISO();
@@ -2802,6 +3029,41 @@ const clickAction = async (ev) => {
       break;
     }
     case 'openPlanDues': openPlanDues(id); break;
+    case 'newInvoiceDoc': openInvoiceDoc(null); break;
+    case 'invAddItem': invDraft.items.push({ name: '', qty: 1, price: '' }); refreshInvoiceTotals(); break;
+    case 'invDelItem': {
+      const i = Number(id);
+      if (invDraft && invDraft.items.length > 1) invDraft.items.splice(i, 1);
+      else if (invDraft) invDraft.items = [{ name: '', qty: 1, price: '' }];
+      refreshInvoiceTotals();
+      break;
+    }
+    case 'openInvoiceView': openInvoiceView(id); break;
+    case 'editInvoice': {
+      const inv = (S.invoices || []).filter((x) => x.id === id)[0];
+      if (inv) openInvoiceDoc(inv);
+      break;
+    }
+    case 'printInvoice': {
+      const inv = (S.invoices || []).filter((x) => x.id === id)[0];
+      if (!inv) break;
+      if (!hasNative('printHtml')) { needApp(); break; }
+      try { Native.printHtml('فاتورة ' + inv.no, invoicePrintable(inv)); } catch (e) { needApp(); }
+      break;
+    }
+    case 'delInvoice': {
+      if (t.dataset.armed === '1') {
+        if (await DB.del('invoices', id) === false) { toast('مقدرتش أمسح الفاتورة'); break; }
+        S.invoices = (S.invoices || []).filter((x) => x.id !== id);
+        closeSheet();
+        render();
+        toast('اتمسحت');
+      } else {
+        t.dataset.armed = '1';
+        t.innerHTML = `${V.icon.trash} متأكد؟ اضغط تاني`;
+      }
+      break;
+    }
     case 'companyPlanDues': openCompanyPlanDues(id); break;
     case 'ics': doIcs(); break;
     case 'viewPhoto': viewPhoto(id); break;
@@ -3202,6 +3464,7 @@ document.addEventListener('submit', async (ev) => {
   else if (form.id === 'fileForm') { ev.preventDefault(); await saveFile(form); }
   else if (form.id === 'invForm') { ev.preventDefault(); await saveInvoice(); }
   else if (form.id === 'recurForm') { ev.preventDefault(); await saveRecurring(); }
+  else if (form.id === 'invDocForm') { ev.preventDefault(); await saveInvoiceDoc(form); }
   else if (form.id === 'planForm') { ev.preventDefault(); await savePlan(form); }
   else if (form.id === 'salaryForm') { ev.preventDefault(); await saveSalary(form); }
   else if (form.id === 'companyCustomerForm') { ev.preventDefault(); await saveCompanyCustomer(form); }
@@ -3228,6 +3491,25 @@ document.addEventListener('focusout', (ev) => {
 let qTimer = null;
 document.addEventListener('input', (ev) => {
   if (ev.target.id === 'cy-amount' && ev.target.form) ev.target.form.dataset.amtTouched = '1';
+  if (ev.target && ev.target.dataset && ev.target.dataset.inv && invDraft) {
+    const i = Number(ev.target.dataset.i);
+    const field = ev.target.dataset.inv;
+    const it = invDraft.items[i];
+    if (it) {
+      it[field] = ev.target.value;
+      const line = document.getElementById('inv-line-' + i);
+      if (line) line.textContent = U.moneyNum(invLineTotal(it));
+      const t = document.getElementById('invTotals');
+      if (t) t.innerHTML = invTotalsHTML();
+    }
+    return;
+  }
+  if (ev.target.id === 'id-disc' && invDraft) {
+    invDraft.discount = ev.target.value;
+    const t = document.getElementById('invTotals');
+    if (t) t.innerHTML = invTotalsHTML();
+    return;
+  }
   if (ev.target.id === 'custQ') {
     S.custQ = ev.target.value;
     if (qTimer) clearTimeout(qTimer);

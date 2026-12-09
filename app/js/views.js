@@ -1429,8 +1429,18 @@ const V = (() => {
     </div>
     <div class="btnrow" style="margin-bottom:12px">
       <button class="btn btn-primary" type="button" data-act="newInvoice">${icon.plus} فاتورة جديدة</button>
-      <button class="btn btn-quiet" type="button" data-act="openShare">${icon.share} شارك ملف أو فولدر</button>
-    </div>`;
+      <button class="btn btn-quiet" type="button" data-act="newInvoiceDoc">${icon.receipt || icon.plus} فاتورة ببنود</button>
+    </div>
+    <div class="btnrow" style="margin-bottom:12px">
+      <button class="btn btn-quiet btn-block" type="button" data-act="openShare">${icon.share} شارك ملف أو فولدر</button>
+    </div>
+    ${(S.invoices || []).length ? `<div class="section" style="margin-top:6px">
+      <div class="section-head"><h2>فواتير ببنود</h2><span class="tiny">${S.invoices.length}</span></div>
+      <div class="card" style="padding:4px 16px"><div class="rows">${S.invoices.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).map((inv) => `<button class="row" type="button" data-act="openInvoiceView" data-id="${esc(inv.id)}">
+        <span class="row-main"><span class="row-title">فاتورة ${esc(inv.no)}${inv.customer ? ' · ' + esc(inv.customer) : ''}</span><span class="row-sub">${esc(fmtDate(inv.date))} · ${(inv.items || []).length} ${(inv.items || []).length === 1 ? 'بند' : 'بنود'}</span></span>
+        <span class="row-amount num">${money(inv.total || 0)}</span>
+      </button>`).join('')}</div></div>
+    </div>` : ''}`;
 
     if (f) {
       const total = list.reduce((s, e) => s + (Number(e.amount) || 0), 0);

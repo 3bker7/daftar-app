@@ -187,7 +187,7 @@ const LocalDB = (() => {
   const open = () => {
     if (dbp) return dbp;
     dbp = new Promise((res, rej) => {
-      const req = indexedDB.open('daftar', 8);
+      const req = indexedDB.open('daftar', 9);
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains('entries')) db.createObjectStore('entries', { keyPath: 'id' });
@@ -206,6 +206,7 @@ const LocalDB = (() => {
         if (!db.objectStoreNames.contains('books')) db.createObjectStore('books', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('storeInvoices')) db.createObjectStore('storeInvoices', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('recurring')) db.createObjectStore('recurring', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('invoices')) db.createObjectStore('invoices', { keyPath: 'id' });
       };
       req.onsuccess = () => res(req.result);
       req.onerror = () => rej(req.error);
