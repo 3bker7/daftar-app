@@ -1148,7 +1148,7 @@ const V = (() => {
         <select class="input" id="sa-pay" name="pay"><option value="">اختار</option><option value="cash">نقدي</option><option value="credit">آجل</option></select></div>` : ''}
       ${Profile.has('daily') ? `<label class="checkline" style="display:flex;gap:8px;align-items:flex-start;margin-top:10px">
         <input type="checkbox" id="sa-wallet" name="wallet" value="1" disabled>
-        <span class="tiny">سجّل الفلوس في المحفظة كمان <span id="sa-wallet-note">(مقفول: بيفتح لوحده في البيع النقدي)</span></span>
+        <span class="tiny">سجّل الفلوس كمان في مصاريف وإيراد الشهر <span id="sa-wallet-note">(مقفول: بيفتح لوحده في البيع النقدي)</span></span>
       </label>
       <div class="field" id="sa-catbox"><label for="sa-cat">فئة المخزن</label>
         <select class="input" id="sa-cat" name="storeCat" disabled>${STORE_CATS.map((c) => `<option value="${U.esc(c)}">${U.esc(c)}</option>`).join('')}</select></div>` : ''}
@@ -1305,9 +1305,22 @@ const V = (() => {
   };
 
   /* ---------------- archive ---------------- */
+  /* الفولدر بيقول اللي جواه بنوعه: حركات (دفعات) وفواتير ببنود. الكلمة بتفرق،
+     والفلوس بتتحسب من الحركات بس، لأن «فاتورة بس» مش محسوبة في المحفظة */
+  const folderCounts = (S, f) => {
+    const moves = (S.entries || []).filter((e) => e.folderId === f.id);
+    const invs = (S.invoices || []).filter((i) => i.folderId === f.id);
+    const word = (n, one, two, few, many) => (n === 1 ? one : n === 2 ? two : (n >= 3 && n <= 10 ? n + ' ' + few : n + ' ' + many));
+    const bits = [];
+    if (moves.length) bits.push(word(moves.length, 'حركة واحدة', 'حركتين', 'حركات', 'حركة'));
+    if (invs.length) bits.push(word(invs.length, 'فاتورة ببنود', 'فاتورتين ببنود', 'فواتير ببنود', 'فاتورة ببنود'));
+    const total = moves.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    return { moves: moves.length, invs: invs.length, total, text: bits.join(' · ') || 'فاضي' };
+  };
+
   const folderCard = (S, f) => {
     const list = S.entries.filter((e) => e.folderId === f.id);
-    const total = list.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const fc = folderCounts(S, f);
     const budget = Number(f.budget) > 0 ? Number(f.budget) : 0;
     const monthKey = todayISO().slice(0, 7);
     const monthTotal = list.filter((e) => String(e.date || '').startsWith(monthKey)).reduce((s, e) => s + (Number(e.amount) || 0), 0);
@@ -1317,7 +1330,7 @@ const V = (() => {
     return `<button class="folder-card" type="button" data-act="openFolder" data-id="${esc(f.id)}">
       <span class="folder-icon">${icon.folder}</span>
       <span class="folder-name">${esc(f.name)}</span>
-      <span class="folder-meta">${list.length} ${list.length === 1 ? 'فاتورة' : 'فواتير'}${list.length ? ' · ' + money(total) : ''}</span>
+      <span class="folder-meta">${fc.text}${fc.moves ? ' · ' + money(fc.total) : ''}</span>
       ${budgetLine}
     </button>`;
   };
@@ -1553,14 +1566,13 @@ const V = (() => {
     </div>` : ''}`;
 
     if (f) {
-      const total = list.reduce((s, e) => s + (Number(e.amount) || 0), 0);
       html += `<div class="section" style="margin-top:16px">
         <div class="card" style="padding:16px 17px">
           <div style="display:flex;align-items:center;gap:10px">
             <span class="folder-icon">${icon.folder}</span>
             <div style="flex:1;min-width:0">
               <div style="font-size:16px;font-weight:600">${esc(f.name)}</div>
-              <div class="tiny">${list.length} ${list.length === 1 ? 'فاتورة' : 'فواتير'}${list.length ? ' · ' + money(total) : ''}</div>
+              <div class="tiny">${(() => { const fc = folderCounts(S, f); return fc.text + (fc.moves ? ' · ' + money(fc.total) : ''); })()}</div>
             </div>
             <button class="iconbtn" type="button" data-act="renameFolder" data-id="${esc(f.id)}" aria-label="تغيير اسم الفولدر">${icon.edit}</button>
             <button class="iconbtn" type="button" data-act="delFolder" data-id="${esc(f.id)}" aria-label="مسح الفولدر">${icon.trash}</button>

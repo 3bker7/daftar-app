@@ -2710,7 +2710,7 @@ async function saveStockMove(form) {
       note: fd.get('note')
     });
     delete form.dataset.zeroOk;
-    let walletMsg = '';
+    let moneyMsg = '';
     if (fd.get('wallet') && (kind === 'in' || kind === 'out')) {
       const amt = Math.round(qty * (Number(fd.get('unitPrice')) || 0) * 100) / 100;
       if (amt > 0) {
@@ -2722,7 +2722,8 @@ async function saveStockMove(form) {
           type: kind === 'out' ? 'income' : 'payment', planId: null, stockMove: true,
           createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
         };
-        walletMsg = (await DB.put('entries', we)) === false ? ' · الفلوس ماتسجلتش في المحفظة' : ' · اتسجلت ' + U.money(amt) + ' في المحفظة';
+        const moneyWord = kind === 'out' ? 'إيراد الشهر' : 'مصاريف الشهر';
+        moneyMsg = (await DB.put('entries', we)) === false ? ' · الفلوس ماتسجلتش في ' + moneyWord : ' · اتسجلت ' + U.money(amt) + ' في ' + moneyWord;
       }
     }
     closeSheet();
@@ -2730,7 +2731,7 @@ async function saveStockMove(form) {
     render();
     const left = res.item.qty;
     const low = Number(res.item.minQty) > 0 && left <= Number(res.item.minQty);
-    toast(`اتسجلت. باقي في المخزن ${U.moneyNum(left)}${low ? ' · الصنف بقى قليل' : ''}${walletMsg}`);
+    toast(`اتسجلت. باقي في المخزن ${U.moneyNum(left)}${low ? ' · الصنف بقى قليل' : ''}${moneyMsg}`);
   } catch (e) {
     if (e && e.message === 'over') { toast(`الكمية أكبر من المتاح (${U.moneyNum(it.available)})`); return; }
     if (e && e.message === 'overReserved') { toast(`المحجوز أقل من كده (${U.moneyNum(it.reserved)})`); return; }
