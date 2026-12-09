@@ -1382,7 +1382,8 @@ const V = (() => {
     sortedEntries(S.entries).forEach((e) => {
       (e.docs || []).forEach((d) => out.push({ doc: d, entry: e }));
     });
-    return out;
+    (S.files || []).forEach((f) => out.push({ doc: f, entry: null }));
+    return out.sort((a, b) => String((b.doc && b.doc.date) || '').localeCompare(String((a.doc && a.doc.date) || '')));
   };
 
   const archive = (S) => {
@@ -1411,6 +1412,7 @@ const V = (() => {
       ${folderChips}
     </div>
     <div class="btnrow" style="margin-bottom:12px">
+      <button class="btn btn-primary" type="button" data-act="newInvoice">${icon.plus} فاتورة جديدة</button>
       <button class="btn btn-quiet" type="button" data-act="openShare">${icon.share} شارك ملف أو فولدر</button>
     </div>`;
 
@@ -1450,17 +1452,18 @@ const V = (() => {
       </div>`;
     }
 
-    const files = allDocs(S).filter((x) => !S.folder || x.doc.folderId === S.folder || x.entry.folderId === S.folder);
+    const files = allDocs(S).filter((x) => !S.folder || x.doc.folderId === S.folder || (x.entry && x.entry.folderId === S.folder));
     if (files.length) {
       html += `<div class="section">
         <div class="section-head"><h2>الملفات</h2><span class="tiny">${files.length}</span></div>
         <div class="card" style="padding:6px 14px"><div class="rows">${files.slice(0, 40).map(({ doc, entry }) => {
           const fname = (S.folders.filter((x) => x.id === doc.folderId)[0] || {}).name || 'بدون فولدر';
-          const when = doc.date || entry.date || '';
-          return `<button class="row" type="button" data-act="openFile" data-id="${esc(entry.id + '|' + doc.id)}">
+          const when = doc.date || (entry && entry.date) || '';
+          const link = entry ? esc(entry.title || fmtDate(entry.date || '')) : 'فاتورة بس · مش محسوبة';
+          return `<button class="row" type="button" data-act="openFile" data-id="${esc((entry ? entry.id : 'f') + '|' + doc.id)}">
             <span class="row-main"><span class="row-title">${esc(doc.name || 'ملف')}</span>
             <span class="row-sub">${esc(fname)} · ${esc(fmtDate(when))}</span>
-            <span class="row-end tiny">${esc(entry.title || fmtDate(entry.date || ''))}</span>
+            <span class="row-end tiny">${link}</span>
           </button>`;
         }).join('')}</div></div>
       </div>`;

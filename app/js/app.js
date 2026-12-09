@@ -1,5 +1,5 @@
 /* ============ app ============ */
-const S = { entries: [], folders: [], plans: [], auto: {}, tab: 'home', folder: null, q: '', storage: 0, lastBackup: null, salary: null, daily: { on: true, time: '21:00' }, cycles: [], reportKey: null, movesKey: 'all', movesKind: 'all', movesFolder: '' };
+const S = { entries: [], folders: [], plans: [], files: [], auto: {}, tab: 'home', folder: null, q: '', storage: 0, lastBackup: null, salary: null, daily: { on: true, time: '21:00' }, cycles: [], reportKey: null, movesKey: 'all', movesKind: 'all', movesFolder: '' };
 let draftPhotos = [];
 let draftDocs = [];
 let pendingUpload = null;
@@ -63,8 +63,9 @@ async function load() {
     const sm = await DB.get('meta', 'storageMode');
     DB.setWanted(sm ? sm.v : 'local');
   } catch (e) { DB.setWanted('local'); }
-  const [entries, folders, plans] = await Promise.all([DB.getAll('entries'), DB.getAll('folders'), DB.getAll('plans')]);
+  const [entries, folders, plans, files] = await Promise.all([DB.getAll('entries'), DB.getAll('folders'), DB.getAll('plans'), DB.getAll('files')]);
   S.entries = entries;
+  S.files = files || [];
   S.folders = folders.sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
   S.plans = plans.map((p) => Plans.migrate(p));
   await Company.load();
@@ -491,8 +492,122 @@ function photoTiles() {
     </button>` : ''}`;
 }
 
+let invKind = '';
+
+function invoiceFormHTML() {
+  const today = U.todayISO();
+  const folderOpts = S.folders.map((f) => `<option value="${U.esc(f.id)}">${U.esc(f.name)}</option>`).join('');
+  return `<form id="invForm" class="newentry" autocomplete="off">
+    <div class="field">
+      <div class="inv-line">
+        <span class="inv-label">الملف <span class="tiny">(اختياري)</span></span>
+        <button class="chip" type="button" data-act="proofMenu">${draftDocs.length ? 'زوّد' : 'ارفع'}</button>
+      </div>
+      <div class="photogrid" id="photoGrid">${photoTiles()}</div>
+      <div class="proofpick" id="proofPick" hidden>
+        <button class="btn btn-sm" type="button" data-act="shoot">صوّر الفاتورة</button>
+        <button class="btn btn-sm" type="button" data-act="gallery">من المعرض</button>
+        ${Native && Native.pickDocuments ? '<button class="btn btn-sm" type="button" data-act="pickDocs">ملف من الموبايل</button>' : ''}
+      </div>
+      <p class="hint">تقدر تحفظها من غير ملف كمان.</p>
+    </div>
+    <div class="field">
+      <label for="iv-name">اسم الفاتورة <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+      <input class="input" id="iv-name" placeholder="مثال: فاتورة الكهرباء" value="">
+      <p class="hint">لو سيبته فاضي، بتتسمى بتاريخها لوحدها.</p>
+    </div>
+    <div class="field">
+      <label for="iv-folder">تتحفظ في</label>
+      <select class="input" id="iv-folder"><option value="">بدون فولدر</option>${folderOpts}</select>
+      <button class="chip" type="button" data-act="invNewFolder" style="margin-top:8px">+ مجلد جديد</button>
+    </div>
+    <div class="field">
+      <label for="iv-date">التاريخ</label>
+      <input class="input num" id="iv-date" type="date" value="${today}">
+    </div>
+    <div class="field">
+      <label>داخلة المحفظة ولا خارجة؟ <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+      <div class="chiprow" id="iv-kind">
+        <button class="chip on" type="button" data-act="invKind" data-id="">فاتورة بس</button>
+        <button class="chip" type="button" data-act="invKind" data-id="out">خارجة من المحفظة</button>
+        <button class="chip" type="button" data-act="invKind" data-id="in">داخلة المحفظة</button>
+      </div>
+      <div id="iv-amountWrap" hidden style="margin-top:10px">
+        <label for="iv-amount">المبلغ</label>
+        <input class="input num" id="iv-amount" inputmode="decimal" placeholder="0">
+      </div>
+      <p class="hint">لو ماختارتش، بتتحفظ فاتورة بس ومتتحسبش في أي إجمالي.</p>
+    </div>
+    <div class="savebar"><button class="btn btn-primary btn-save" type="submit">احفظ الفاتورة</button></div>
+  </form>`;
+}
+
+function openInvoiceForm() {
+  draftDocs = [];
+  invKind = '';
+  sheetCtx = { kind: 'invoice' };
+  openSheet('فاتورة جديدة', invoiceFormHTML(), 'فواتيري');
+}
+
+async function saveInvoice() {
+  const nameEl = document.getElementById('iv-name');
+  const folderEl = document.getElementById('iv-folder');
+  const dateEl = document.getElementById('iv-date');
+  const amountEl = document.getElementById('iv-amount');
+  const date = dateEl && dateEl.value ? dateEl.value : U.todayISO();
+  const typed = nameEl ? nameEl.value.trim() : '';
+  const folderId = folderEl && folderEl.value ? folderEl.value : null;
+  const first = draftDocs[0] || null;
+  const ext = first ? (first.ext || '') : '';
+  const name = typed || (first && first.name ? first.name : U.fmtDate(date));
+  const doc = { id: first ? first.id : U.uid(), name, ext, size: first ? first.size : 0, folderId, date };
+  if (invKind === '') {
+    if (await DB.put('files', doc) === false) { toast('الفاتورة ماحفظتش، جرّب تاني'); return; }
+    S.files = [doc].concat(S.files || []);
+    closeSheet();
+    render();
+    toast('اتحفظت في فواتيري');
+    return;
+  }
+  const amount = amountEl ? Number(String(amountEl.value).replace(/,/g, '')) : NaN;
+  if (!(amount > 0)) {
+    toast('اكتب مبلغ الفاتورة');
+    if (amountEl) amountEl.focus();
+    return;
+  }
+  const entry = {
+    id: U.uid(),
+    title: name,
+    amount,
+    date,
+    folderId,
+    fromFolderId: null,
+    toFolderId: null,
+    ref: '',
+    notes: '',
+    photos: [],
+    docs: [doc],
+    type: invKind === 'in' ? 'income' : 'payment',
+    planId: null,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    opId: U.uid()
+  };
+  if (await DB.put('entries', entry) === false) { toast('الحركة ماحفظتش، جرّب تاني'); return; }
+  S.entries.push(entry);
+  closeSheet();
+  render();
+  toast(invKind === 'in' ? 'اتحفظت، ودخلت المحفظة' : 'اتحفظت، وخرجت من المحفظة');
+}
+
 function fileSheetHTML(entry, doc) {
-  const linked = (entry.title || U.fmtDate(entry.date || '')) + ' · ' + U.money(entry.amount);
+  const when = doc.date || (entry && entry.date) || U.todayISO();
+  const linked = entry
+    ? `<p class="hint">الملف ده مربوط بحركة: ${U.esc((entry.title || U.fmtDate(entry.date || '')) + ' · ' + U.money(entry.amount))}. أي تعديل هنا بيبان عليها.</p>`
+      : `<p class="hint">فاتورة بس، مش مربوطة بحركة، ومش محسوبة في أي إجمالي.</p>`;
+  const openBtn = entry
+    ? `<button class="btn btn-quiet btn-block" type="button" data-act="openLinkedEntry" data-id="${U.esc(entry.id)}">افتح الحركة المرتبطة</button>`
+    : '';
   return `<form id="fileForm" class="newentry" autocomplete="off">
     <div class="field">
       <label for="fd-name">اسم الملف</label>
@@ -504,10 +619,10 @@ function fileSheetHTML(entry, doc) {
     </div>
     <div class="field">
       <label for="fd-date">تاريخ الفاتورة</label>
-      <input class="input num" id="fd-date" type="date" value="${U.esc(doc.date || entry.date || U.todayISO())}">
+      <input class="input num" id="fd-date" type="date" value="${U.esc(when)}">
     </div>
-    <p class="hint">الملف ده مربوط بحركة: ${U.esc(linked)}. أي تعديل هنا بيبان عليها.</p>
-    <button class="btn btn-quiet btn-block" type="button" data-act="openLinkedEntry" data-id="${U.esc(entry.id)}">افتح الحركة المرتبطة</button>
+    ${linked}
+    ${openBtn}
     <div class="savebar">
       <button class="btn btn-primary btn-save" type="submit">احفظ الملف</button>
     </div>
@@ -516,6 +631,13 @@ function fileSheetHTML(entry, doc) {
 
 function openFileSheet(id) {
   const parts = String(id).split('|');
+  if (parts[0] === 'f') {
+    const file = (S.files || []).filter((x) => x.id === parts[1])[0];
+    if (!file) { toast('الملف مش موجود'); return; }
+    sheetCtx = { kind: 'file', fileId: file.id };
+    openSheet('الملف', fileSheetHTML(null, file), 'فواتيري');
+    return;
+  }
   const entry = S.entries.filter((e) => e.id === parts[0])[0];
   const doc = entry ? (entry.docs || []).filter((d) => d.id === parts[1])[0] : null;
   if (!entry || !doc) { toast('الملف مش موجود'); return; }
@@ -525,6 +647,25 @@ function openFileSheet(id) {
 
 async function saveFile(form) {
   const ctx = sheetCtx || {};
+  if (ctx.fileId) {
+    const file = (S.files || []).filter((x) => x.id === ctx.fileId)[0];
+    if (!file) return;
+    const nm2 = document.getElementById('fd-name');
+    const fd2 = document.getElementById('fd-folder');
+    const dt2 = document.getElementById('fd-date');
+    const upd = {
+      ...file,
+      name: nm2 && nm2.value.trim() ? nm2.value.trim() : file.name,
+      folderId: fd2 ? (fd2.value || null) : file.folderId,
+      date: dt2 && dt2.value ? dt2.value : file.date,
+    };
+    await DB.put('files', upd);
+    S.files = (S.files || []).map((x) => (x.id === upd.id ? upd : x));
+    closeSheet();
+    render();
+    toast('اتحفط الملف');
+    return;
+  }
   const entry = S.entries.filter((e) => e.id === ctx.entryId)[0];
   if (!entry) return;
   const doc = (entry.docs || []).filter((d) => d.id === ctx.docId)[0];
@@ -1936,6 +2077,23 @@ const clickAction = async (ev) => {
     case 'newEntryInFolder': openEntryForm({ folderName: (V.folderOf(S, id) || {}).name || '' }); break;
     case 'openEntry': openEntryDetail(id); break;
     case 'openFile': openFileSheet(id); break;
+    case 'newInvoice': openInvoiceForm(); break;
+    case 'invKind': {
+      invKind = id || '';
+      document.querySelectorAll('#iv-kind .chip').forEach((c) => c.classList.toggle('on', (c.getAttribute('data-id') || '') === invKind));
+      const w = document.getElementById('iv-amountWrap');
+      if (w) w.hidden = invKind === '';
+      if (invKind !== '') { const a = document.getElementById('iv-amount'); if (a) setTimeout(() => a.focus(), 120); }
+      break;
+    }
+    case 'invNewFolder': {
+      const nm = prompt('اسم الفولدر الجديد');
+      if (!nm || !nm.trim()) break;
+      const fid = await resolveFolder(nm.trim());
+      const sel = document.getElementById('iv-folder');
+      if (sel && fid) sel.innerHTML = '<option value="">بدون فولدر</option>' + S.folders.map((f) => `<option value="${U.esc(f.id)}"${f.id === fid ? ' selected' : ''}>${U.esc(f.name)}</option>`).join('');
+      break;
+    }
     case 'openLinkedEntry': closeSheet(); setTimeout(() => openEntryDetail(id), 260); break;
     case 'closeSheet': closeSheet(); break;
     case 'shoot': $('#camInput').click(); break;
@@ -2572,6 +2730,7 @@ document.addEventListener('submit', async (ev) => {
   const form = ev.target;
   if (form.id === 'entryForm') { ev.preventDefault(); await saveEntry(form); }
   else if (form.id === 'fileForm') { ev.preventDefault(); await saveFile(form); }
+  else if (form.id === 'invForm') { ev.preventDefault(); await saveInvoice(); }
   else if (form.id === 'planForm') { ev.preventDefault(); await savePlan(form); }
   else if (form.id === 'salaryForm') { ev.preventDefault(); await saveSalary(form); }
   else if (form.id === 'companyCustomerForm') { ev.preventDefault(); await saveCompanyCustomer(form); }
