@@ -505,7 +505,7 @@ const V = (() => {
     html += permNotice(S);
     html += salaryNotice(S);
 
-    html += `<div class="newbar"><button class="btn btn-primary btn-save" type="button" data-act="newEntry">سجل حركة جديدة</button></div>`;
+    html += `<div class="newbar"><button class="btn btn-primary btn-save" type="button" data-act="newEntry">حركة محفظتي جديدة</button><p class="tiny" style="text-align:center;margin-top:8px">الإصدار ${esc(window.APP_VERSION || '')}</p></div>`;
 
     return html;
   };
@@ -1082,13 +1082,52 @@ const V = (() => {
     return: 'النوع، والسبب، والعميل أو المورد، وهل رجعت ولا تالفة.'
   };
   /* the + inside المخزن: a stock movement starts with the item, never with money */
-  const stockMoveStart = (S) => {
+  const STORE_CATS = ['بضاعة', 'تغليف', 'شحن', 'إيجار', 'كهرباء', 'مرتبات', 'صيانة', 'تالف', 'أدوات'];
+  /* شيت المخزن: الصنف ثابت فوق، وزرارين داخل/خارج. مفيش حاجة من المحفظة هنا إلا بطلبه */
+  const stockMoveStart = (S, pickId) => {
     const list = Stock.state.items.slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
-    return `<div class="section">
-      <p class="hint">دي حركة مخزن، مش حركة فلوس. اختار الصنف، وبعدها تختار داخل ولا خارج ولا جرد ولا حجز.</p>
-      <button class="btn btn-primary btn-block" type="button" data-act="newStockItem" style="margin:12px 0">${icon.plus} صنف جديد</button>
-      ${list.length ? `<div class="card" style="padding:6px 16px"><div class="rows">${list.map(stockRow).join('')}</div></div>` : '<p class="hint">لسه مفيش أصناف. ابدأ بصنف جديد.</p>'}
-    </div>`;
+    if (!list.length) {
+      return `<div class="section"><div class="card" style="padding:18px 17px">
+        <h2 style="font-size:16px;font-weight:600">ضيف صنف الأول</h2>
+        <p class="tiny" style="margin-top:6px">مفيش أصناف لسه. سجّل الصنف مرة واحدة، وبعدها تسجّل اللي دخل واللي خرج.</p>
+        <div style="margin-top:12px"><button class="btn btn-primary btn-block" type="button" data-act="newStockItem">${icon.plus} صنف جديد</button></div>
+      </div></div>`;
+    }
+    const cur = pickId && list.some((x) => x.id === pickId) ? pickId : list[0].id;
+    return `<form id="stockAddForm" autocomplete="off">
+      <input type="hidden" name="kind" value="in">
+      <div class="field">
+        <label for="sa-item">الصنف</label>
+        <select class="input" id="sa-item" name="itemId">${list.map((x) => `<option value="${U.esc(x.id)}" data-cost="${U.plainNum(x.cost)}" data-price="${U.plainNum(x.price)}"${x.id === cur ? ' selected' : ''}>${U.esc(x.name)} · متاح ${U.moneyNum(x.available)}</option>`).join('')}</select>
+      </div>
+      <div class="field-row">
+        <div class="field" style="margin-top:0"><label for="sm-qty">الكمية</label>
+          <input class="input num" id="sm-qty" name="qty" type="number" inputmode="decimal" step="1" min="0" placeholder="0"></div>
+        <div class="field" style="margin-top:0"><label for="sm-price">السعر للوحدة</label>
+          <input class="input num" id="sm-price" name="unitPrice" type="number" inputmode="decimal" step="0.01" min="0" placeholder="سعر الصنف"></div>
+      </div>
+      <div class="field"><label for="sm-party">المورد أو العميل <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+        <input class="input" id="sm-party" name="party" list="stockPartyList" placeholder="">
+        <datalist id="stockPartyList">${Company.state.customers.map((c) => `<option value="${U.esc(c.name)}"></option>`).join('')}</datalist></div>
+      <button class="details-toggle" type="button" data-act="toggleDetails" aria-expanded="false">تفاصيل إضافية (رقم الفاتورة، التاريخ، ملاحظات)</button>
+      <div class="details-body" id="detailsBody" hidden>
+        <div class="field"><label for="sm-invoice">رقم الفاتورة</label><input class="input" id="sm-invoice" name="invoice" placeholder="مثال: 1024"></div>
+        <div class="field"><label for="sm-date">التاريخ</label><input class="input num" id="sm-date" name="date" type="date" value="${U.todayISO()}"></div>
+        <div class="field"><label for="sm-note">ملاحظات</label><input class="input" id="sm-note" name="note" placeholder=""></div>
+      </div>
+      <div class="field"><label for="sa-pay">الدفع</label>
+        <select class="input" id="sa-pay" name="pay"><option value="">اختار</option><option value="cash">نقدي</option><option value="credit">آجل</option></select></div>
+      <label class="checkline" style="display:flex;gap:8px;align-items:flex-start;margin-top:10px">
+        <input type="checkbox" id="sa-wallet" name="wallet" value="1" disabled>
+        <span class="tiny">سجّل الفلوس في المحفظة كمان <span id="sa-wallet-note">(مقفول: بيفتح لوحده في البيع النقدي)</span></span>
+      </label>
+      <div class="field" id="sa-catbox"><label for="sa-cat">فئة المخزن</label>
+        <select class="input" id="sa-cat" name="storeCat" disabled>${STORE_CATS.map((c) => `<option value="${U.esc(c)}">${U.esc(c)}</option>`).join('')}</select></div>
+      <div class="formfoot">
+        <button class="btn btn-primary" type="button" data-act="stockAddGo" data-kind="in">داخل المخزن</button>
+        <button class="btn" type="button" data-act="stockAddGo" data-kind="out">خارج من المخزن</button>
+      </div>
+    </form>`;
   };
 
   /* the + inside شركة: a customer or a payment, never a wallet movement */
@@ -1732,5 +1771,5 @@ const V = (() => {
       <p class="tiny" style="text-align:center">Ingobia — بياناتك على جهازك، بإثبات كل دفعة.</p>`;
   };
 
-  return { catIcon, sectionPreview, SECTIONS, dataBroken, drawerList, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
+  return { catIcon, sectionPreview, SECTIONS, dataBroken, drawerList, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, STORE_CATS, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
 })();

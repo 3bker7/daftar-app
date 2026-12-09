@@ -1173,6 +1173,19 @@ async function saveEntry(form) {
         }
       }
     }
+    /* تعديل دفعة مربوطة بقسط: القسط بيتحسب من جديد من الحركات، زي المسح بالظبط */
+    if (base.id) {
+      const ids = new Set([base.planId, entry.planId].filter(Boolean));
+      for (const pid of ids) {
+        const pl = S.plans.find((x) => x.id === pid);
+        if (!pl) continue;
+        const list = (S.entries || []).filter((x) => x.id !== entry.id && x.planId === pid);
+        if (entry.planId === pid) list.push(entry);
+        const nx = Plans.recompute(pl, list);
+        if (nx.active === false && Plans.unpaid(nx).length) nx.active = true;
+        if (await DB.put('plans', nx) === false) toast('الدفعة اتعدلت، بس القسط لسه زي ما هو. جرّب تاني');
+      }
+    }
     await load();
     render();
     toast((base.id ? 'اتحفظ التعديل' : 'اتسجلت الدفعة') + (ghostPhotos ? ` · ${ghostPhotos} صورة مش موجودة اتشالت` : ''));
@@ -1841,7 +1854,7 @@ function planFormHTML(p) {
       </div>
       <div class="field" style="margin-top:0">
         <label for="p-due">أول ميعاد</label>
-        <input class="input num" id="p-due" name="due" type="date" value="${U.esc(p ? p.nextDue : U.todayISO())}">
+        <input class="input num" id="p-due" name="due" type="date" value="${U.esc(p ? (Plans.migrate(p).start || p.nextDue) : U.todayISO())}">
       </div>
     </div>
     <div class="field">
@@ -2224,12 +2237,27 @@ async function saveStockMove(form) {
       note: fd.get('note')
     });
     delete form.dataset.zeroOk;
+    let walletMsg = '';
+    if (fd.get('wallet') && (kind === 'in' || kind === 'out')) {
+      const amt = Math.round(qty * (Number(fd.get('unitPrice')) || 0) * 100) / 100;
+      if (amt > 0) {
+        const cat = (fd.get('storeCat') || '').toString();
+        const we = {
+          id: U.uid(), title: 'مخزن · ' + it.name + ' ' + U.moneyNum(qty), amount: amt,
+          date: (fd.get('date') || '').toString() || U.todayISO(), folderId: null, ref: '',
+          notes: 'من المخزن' + (cat ? ' · ' + cat : ''), photos: [], docs: [],
+          type: kind === 'out' ? 'income' : 'payment', planId: null, stockMove: true,
+          createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+        };
+        walletMsg = (await DB.put('entries', we)) === false ? ' · الفلوس ماتسجلتش في المحفظة' : ' · اتسجلت ' + U.money(amt) + ' في المحفظة';
+      }
+    }
     closeSheet();
     await load();
     render();
     const left = res.item.qty;
     const low = Number(res.item.minQty) > 0 && left <= Number(res.item.minQty);
-    toast(`اتسجلت. باقي في المخزن ${U.moneyNum(left)}${low ? ' · الصنف بقى قليل' : ''}`);
+    toast(`اتسجلت. باقي في المخزن ${U.moneyNum(left)}${low ? ' · الصنف بقى قليل' : ''}${walletMsg}`);
   } catch (e) {
     if (e && e.message === 'over') { toast(`الكمية أكبر من المتاح (${U.moneyNum(it.available)})`); return; }
     if (e && e.message === 'overReserved') { toast(`المحجوز أقل من كده (${U.moneyNum(it.reserved)})`); return; }
@@ -3549,6 +3577,18 @@ const clickAction = async (ev) => {
       break;
     }
     case 'companyOpenContract': await openDocPreview(t.dataset.doc || '', t.dataset.ext || 'pdf'); break;
+    case 'stockAddGo': {
+      const form = document.getElementById('stockAddForm');
+      if (!form) break;
+      const k = t.dataset.kind === 'out' ? 'out' : 'in';
+      form.elements.kind.value = k;
+      const sel = form.elements.itemId.selectedOptions[0];
+      const pr = form.elements.unitPrice;
+      /* السعر الفاضي بياخد سعر الصنف نفسه (شراء للداخل، بيع للخارج) */
+      if (pr && pr.value === '' && sel) pr.value = k === 'in' ? sel.dataset.cost : sel.dataset.price;
+      await saveStockMove(form);
+      break;
+    }
     case 'companyPay': {
       const cp = Company.plan(id);
       if (cp) openSheet('دفعة من العميل', V.companyPayForm(cp), 'شركة');
@@ -3816,3 +3856,18 @@ window.daftarResume = () => { refreshPerm(); if (typeof render === 'function' &&
     }
   }
 })();
+
+/* شيت المخزن: مربع المحفظة بيفتح لوحده في البيع النقدي بس، وفئة المخزن بتتفعّل معاه */
+document.addEventListener('change', (ev) => {
+  const form = document.getElementById('stockAddForm');
+  if (!form || !ev.target || !form.contains(ev.target)) return;
+  const pay = form.elements.pay.value;
+  const w = form.elements.wallet;
+  const note = document.getElementById('sa-wallet-note');
+  if (ev.target.name === 'pay') {
+    w.disabled = pay !== 'cash';
+    w.checked = pay === 'cash';
+    if (note) note.textContent = pay === 'cash' ? '(بيسجّل المبلغ دخل لو بعت، ومصروف لو اشتريت)' : '(مقفول: بيفتح لوحده في البيع النقدي)';
+  }
+  form.elements.storeCat.disabled = !w.checked;
+});
