@@ -472,7 +472,10 @@ function photoTiles() {
         <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
     </div>`).join('');
-  return `${tiles}${docTiles()}
+  const docs = docTiles();
+  /* مفيش حاجة مرفوعة؟ مفيش مربعات فاضية: زرار «ارفع» هو اللي بيفتح الاختيارات */
+  if (!tiles && !docs) return '';
+  return `${tiles}${docs}
     <button class="photoadd" type="button" data-act="shoot">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2L9 5h6l1.5 2h2A1.5 1.5 0 0 1 20 8.5v9A1.5 1.5 0 0 1 18.5 19h-13A1.5 1.5 0 0 1 4 17.5v-9Z"/><circle cx="12" cy="12.6" r="3.1"/></svg>
       صوّر الفاتورة
