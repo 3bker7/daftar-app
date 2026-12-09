@@ -483,6 +483,17 @@ const V = (() => {
       </div></div>`;
     }
 
+    const recList = S.recurring || [];
+    html += `<div class="section">
+      <div class="section-head"><h2>حركات متكررة</h2>${recList.length ? '<button class="linkbtn" type="button" data-act="openRecurring">إدارة</button>' : ''}</div>
+      ${recList.length
+        ? `<div class="card" style="padding:4px 16px"><div class="rows">${recList.map((r) => `<button class="row" type="button" data-act="openRecurring">
+            <span class="row-main"><span class="row-title">${U.esc(r.title || 'حركة')}</span><span class="row-sub">${U.money(r.amount)} · ${r.every === 'week' ? 'كل أسبوع' : 'كل شهر'} · ${r.active === false ? 'موقوفة' : 'الجاية ' + U.fmtDate(r.nextDue || U.todayISO())}</span></span>
+          </button>`).join('')}</div></div>`
+        : `<div class="card" style="padding:16px 17px"><p class="tiny">الإيجار والنت والاشتراك الشهري: سجّلها مرة واحدة وهتتسجل لوحدها في نفس اليوم كل شهر.</p><button class="btn btn-quiet btn-block" type="button" data-act="openRecurring" style="margin-top:12px">ضيف حركة متكررة</button></div>`}
+      ${hintBox('recurring')}
+    </div>`;
+
     if (cards.recent) html += `<div class="section">
       <div class="section-head"><h2>آخر حاجة سجلتها</h2>${S.entries.length > 2 ? '<button class="linkbtn" type="button" data-act="gotoArchive">فواتيري وملفاتي</button>' : ''}</div>
       ${recent.length

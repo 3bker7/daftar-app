@@ -1,5 +1,5 @@
 /* ============ app ============ */
-const S = { entries: [], folders: [], plans: [], files: [], auto: {}, tab: 'home', folder: null, q: '', storage: 0, lastBackup: null, salary: null, daily: { on: true, time: '21:00' }, cycles: [], reportKey: null, movesKey: 'all', movesKind: 'all', movesFolder: '' };
+const S = { entries: [], folders: [], plans: [], files: [], recurring: [], auto: {}, tab: 'home', folder: null, q: '', storage: 0, lastBackup: null, salary: null, daily: { on: true, time: '21:00' }, cycles: [], reportKey: null, movesKey: 'all', movesKind: 'all', movesFolder: '' };
 let draftPhotos = [];
 let draftDocs = [];
 let pendingUpload = null;
@@ -14,6 +14,44 @@ const backdrop = $('#backdrop');
 const toastEl = $('#toast');
 
 let toastTimer = null;
+let lastDeleted = null;
+let undoPurgeTimer = 0;
+
+function toastUndo(msg) {
+  toastEl.innerHTML = U.esc(msg) + ' <button class="toast-undo" type="button" data-act="undoDelete">تراجع</button>';
+  toastEl.hidden = false;
+  requestAnimationFrame(() => toastEl.classList.add('show'));
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toastEl.classList.remove('show');
+    setTimeout(() => { toastEl.hidden = true; toastEl.innerHTML = ''; }, 220);
+  }, 7000);
+}
+
+async function purgeDeleted() {
+  const d = lastDeleted;
+  lastDeleted = null;
+  if (!d) return;
+  const e = d.entry;
+  for (const pid of e.photos || []) await Photos.remove(pid);
+  if (Native) {
+    for (const doc of e.docs || []) {
+      try { Native.docDelete(doc.id, doc.ext); } catch (x) { /* الملف بيفضل، السجل مشي */ }
+    }
+  }
+}
+
+async function undoDelete() {
+  const d = lastDeleted;
+  if (!d) return;
+  lastDeleted = null;
+  clearTimeout(undoPurgeTimer);
+  if (await DB.put('entries', d.entry) === false) { toast('مقدرتش أرجّع الحركة'); return; }
+  await load();
+  render();
+  toast('رجعت زي ما كانت');
+}
+
 function toast(msg) {
   toastEl.textContent = msg;
   toastEl.hidden = false;
@@ -34,6 +72,7 @@ const HINT_TEXT = {
   salary: 'اكتب مبلغ الشهر، وIngobia يحسب اللي صرفه ويوريك فاضل كام.',
   backup: 'نسخة كاملة على جهازك: السجلات والصور والملفات نفسها.',
   proof: 'صورة الفاتورة أو الإيصال بتتحفظ مع الحركة، وتفتحها من السجل في أي وقت.',
+  recurring: 'الإيجار والنت والاشتراك الشهري: سجّلها مرة واحدة، وهي هتتسجل لوحدها في نفس اليوم كل شهر. وتقدر توقفها في أي وقت.',
 };
 function hintSeen(k) { return !!(S.hints && S.hints[k]); }
 async function hintDone(k) {
@@ -75,6 +114,8 @@ async function load() {
   const [entries, folders, plans, files] = await Promise.all([DB.getAll('entries'), DB.getAll('folders'), DB.getAll('plans'), DB.getAll('files')]);
   S.entries = entries;
   S.files = files || [];
+  try { S.recurring = (await DB.getAll('recurring')) || []; } catch (e) { S.recurring = []; }
+  await runRecurring();
   S.folders = folders.sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
   S.plans = plans.map((p) => Plans.migrate(p));
   await Company.load();
@@ -499,6 +540,180 @@ function photoTiles() {
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M14 3.5V8h4"/></svg>
       ملف PDF أو إكسل
     </button>` : ''}`;
+}
+
+/* ---------- الحركات المتكررة (إيجار، نت، اشتراك) ---------- */
+function recurAdd(iso, every) {
+  if (every === 'week') return U.addDays(iso, 7);
+  const d = new Date(iso + 'T00:00:00');
+  const day = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + 1);
+  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(day, last));
+  return U.toISO(d);
+}
+
+function recurFirstDue(r) {
+  const start = r.start || U.todayISO();
+  if (r.every === 'week') return start;
+  const d = new Date(start + 'T00:00:00');
+  const day = Number(r.day) || d.getDate();
+  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(day, last));
+  return U.toISO(d);
+}
+
+/* كل ما يفتح التطبيق: أي ميعاد عدّ ولسه متسجلش بيتسجل لوحده، مرة واحدة بس */
+async function runRecurring() {
+  const today = U.todayISO();
+  let made = 0;
+  for (const r of (S.recurring || [])) {
+    if (r.active === false) continue;
+    if (!r.nextDue) {
+      r.nextDue = recurFirstDue(r);
+      await DB.put('recurring', r);
+    }
+    let guard = 0;
+    while (r.nextDue && r.nextDue <= today && guard++ < 24) {
+      const key = r.id + ':' + r.nextDue;
+      if (!S.entries.some((e) => e.recurringKey === key)) {
+        const entry = {
+          id: U.uid(),
+          title: r.title || 'حركة متكررة',
+          amount: Number(r.amount) || 0,
+          date: r.nextDue,
+          folderId: r.folderId || null,
+          fromFolderId: null,
+          toFolderId: null,
+          ref: '',
+          notes: '',
+          photos: [],
+          docs: [],
+          type: r.type === 'income' ? 'income' : 'payment',
+          planId: null,
+          recurringId: r.id,
+          recurringKey: key,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          opId: U.uid()
+        };
+        if (await DB.put('entries', entry) !== false) { S.entries.push(entry); made++; }
+      }
+      r.nextDue = recurAdd(r.nextDue, r.every);
+      await DB.put('recurring', r);
+    }
+  }
+  return made;
+}
+
+function recurringSheetHTML() {
+  const list = S.recurring || [];
+  const catOpts = Categories.LIST.map((c) => `<option value="${U.esc(c.id)}">${U.esc(c.name)}</option>`).join('');
+  return `<div class="section-head"><h2>حركات متكررة</h2><span class="tiny">${list.length || ''}</span></div>
+    ${list.length ? `<div class="card" style="padding:6px 14px"><div class="rows">${list.map((r) => `<div class="row" style="display:flex;align-items:center;gap:8px">
+      <span class="row-main" style="flex:1;min-width:0">
+        <span class="row-title">${U.esc(r.title || 'حركة')}</span>
+        <span class="row-sub">${U.money(r.amount)} · ${r.every === 'week' ? 'كل أسبوع' : 'كل شهر'} · ${r.active === false ? 'موقوفة' : 'الجاية ' + U.fmtDate(r.nextDue || U.todayISO())}</span>
+      </span>
+      <button class="chip" type="button" data-act="recurToggle" data-id="${U.esc(r.id)}">${r.active === false ? 'شغّلها' : 'وقّفها'}</button>
+      <button class="iconbtn" type="button" data-act="recurDel" data-id="${U.esc(r.id)}" aria-label="امسح"><svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V5h6v2M8 7l1 13h6l1-13"/></svg></button>
+    </div>`).join('')}</div></div>` : `<p class="hint">مفيش حركة متكررة. ضيف الإيجار أو النت مرة واحدة وهيتسجل لوحده كل شهر.</p>`}
+    <form id="recurForm" class="newentry" autocomplete="off" style="margin-top:16px">
+      <div class="field">
+        <label for="rc-title">إيه اللي بيتكرر؟</label>
+        <input class="input" id="rc-title" placeholder="مثال: إيجار الشقة">
+      </div>
+      <div class="field">
+        <label for="rc-amount">المبلغ</label>
+        <input class="input num" id="rc-amount" inputmode="decimal" placeholder="0">
+      </div>
+      <div class="field">
+        <label for="rc-type">النوع</label>
+        <select class="input" id="rc-type" onchange="recurCatFilter()">
+          <option value="expense">مصروف (بيخرج من المحفظة)</option>
+          <option value="income">دخل (بيدخل المحفظة)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="rc-cat">الفئة</label>
+        <select class="input" id="rc-cat"><option value="">بدون فئة</option>${catOpts}</select>
+      </div>
+      <div class="field">
+        <label for="rc-every">كل قد إيه؟</label>
+        <select class="input" id="rc-every">
+          <option value="month">كل شهر</option>
+          <option value="week">كل أسبوع</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="rc-day">يوم الشهر</label>
+        <input class="input num" id="rc-day" type="number" min="1" max="31" value="${new Date().getDate()}">
+      </div>
+      <div class="field">
+        <label for="rc-start">يبدأ من</label>
+        <input class="input num" id="rc-start" type="date" value="${U.todayISO()}">
+      </div>
+      <p class="hint">هيتسجل لوحده في نفس اليوم كل شهر، وتقدر توقفه أو تعدله من هنا.</p>
+      <div class="savebar"><button class="btn btn-primary btn-save" type="submit">ضيف الحركة المتكررة</button></div>
+    </form>`;
+}
+
+function recurCatFilter() {
+  const typeEl = document.getElementById('rc-type');
+  const catEl = document.getElementById('rc-cat');
+  if (!typeEl || !catEl) return;
+  const kind = typeEl.value === 'income' ? 'income' : 'expense';
+  let first = '';
+  for (const opt of Array.from(catEl.options)) {
+    if (!opt.value) continue;
+    const c = Categories.LIST.filter((x) => x.id === opt.value)[0];
+    const ok = !c || c.kind === kind;
+    opt.hidden = !ok;
+    opt.disabled = !ok;
+    if (ok && !first) first = opt.value;
+  }
+  const cur = catEl.value ? Categories.LIST.filter((x) => x.id === catEl.value)[0] : null;
+  if (cur && cur.kind !== kind) catEl.value = '';
+}
+
+function openRecurring() {
+  sheetCtx = { kind: 'recurring' };
+  openSheet('حركات متكررة', recurringSheetHTML(), 'محفظتي');
+}
+
+async function saveRecurring() {
+  const titleEl = document.getElementById('rc-title');
+  const amountEl = document.getElementById('rc-amount');
+  const typeEl = document.getElementById('rc-type');
+  const catEl = document.getElementById('rc-cat');
+  const everyEl = document.getElementById('rc-every');
+  const dayEl = document.getElementById('rc-day');
+  const startEl = document.getElementById('rc-start');
+  const title = titleEl ? titleEl.value.trim() : '';
+  const amount = amountEl ? Number(String(amountEl.value).replace(/,/g, '')) : NaN;
+  if (!title) { toast('اكتب اسم الحركة'); if (titleEl) titleEl.focus(); return; }
+  if (!(amount > 0)) { toast('اكتب المبلغ'); if (amountEl) amountEl.focus(); return; }
+  const start = startEl && startEl.value ? startEl.value : U.todayISO();
+  const rule = {
+    id: U.uid(),
+    title,
+    amount,
+    type: typeEl && typeEl.value === 'income' ? 'income' : 'expense',
+    folderId: catEl && catEl.value ? catEl.value : null,
+    every: everyEl && everyEl.value === 'week' ? 'week' : 'month',
+    day: dayEl ? Number(dayEl.value) || null : null,
+    start,
+    active: true,
+    createdAt: new Date().toISOString()
+  };
+  rule.nextDue = recurFirstDue(rule);
+  if (await DB.put('recurring', rule) === false) { toast('الحركة ماحفظتش، جرّب تاني'); return; }
+  S.recurring = (S.recurring || []).concat([rule]);
+  await load();
+  openRecurring();
+  render();
+  toast('اتضافت، وهتتسجل لوحدها');
 }
 
 let invKind = '';
@@ -2088,6 +2303,30 @@ const clickAction = async (ev) => {
     case 'openEntry': openEntryDetail(id); break;
     case 'openFile': openFileSheet(id); break;
     case 'newInvoice': openInvoiceForm(); break;
+    case 'openRecurring': openRecurring(); break;
+    case 'recurToggle': {
+      const r = (S.recurring || []).filter((x) => x.id === id)[0];
+      if (!r) break;
+      r.active = r.active === false;
+      if (r.active && !r.nextDue) r.nextDue = recurFirstDue(r);
+      await DB.put('recurring', r);
+      await load();
+      openRecurring();
+      render();
+      toast(r.active ? 'شغّلتها' : 'وقفتها');
+      break;
+    }
+    case 'recurDel': {
+      const r = (S.recurring || []).filter((x) => x.id === id)[0];
+      if (!r) break;
+      if (await DB.del('recurring', id) === false) { toast('مامسحتش، جرّب تاني'); break; }
+      S.recurring = S.recurring.filter((x) => x.id !== id);
+      openRecurring();
+      render();
+      toast('اتمسحت، والحركات اللي اتسجلت قبل كده فضلت');
+      break;
+    }
+    case 'undoDelete': await undoDelete(); break;
     case 'invKind': {
       invKind = id || '';
       const hintEl = document.getElementById('iv-hint');
@@ -2205,8 +2444,13 @@ const clickAction = async (ev) => {
             if (!gone) blocked = true;
           }
           if (blocked) { toast('مقدرتش أمسح ملف من الموبايل، فسجلت الحركة زي ما هي'); t.dataset.armed = '0'; break; }
-          for (const pid of e.photos || []) await Photos.remove(pid);
           if (await DB.del('entries', id) === false) { toast('مقدرتش أمسح الحركة، جرّب تاني'); break; }
+          /* الصور والملفات بتفضل 7 ثواني: لو ضغط «تراجع» الحركة بترجع كاملة.
+             لو ماضغطش، بننضفها بعد كده. */
+          if (lastDeleted) await purgeDeleted();
+          lastDeleted = { entry: JSON.parse(JSON.stringify(e)) };
+          clearTimeout(undoPurgeTimer);
+          undoPurgeTimer = setTimeout(() => { purgeDeleted(); }, 7000);
           /* a payment that is gone must not leave its due looking paid */
           if (e.planId) {
             const plan = S.plans.find((x) => x.id === e.planId);
@@ -2221,7 +2465,7 @@ const clickAction = async (ev) => {
         }
         await load();
         render();
-        toast('اتمسحت');
+        toastUndo('اتمسحت');
       } else {
         t.dataset.armed = '1';
         t.innerHTML = `${V.icon.trash} متأكد؟ اضغط تاني`;
@@ -2762,6 +3006,7 @@ document.addEventListener('submit', async (ev) => {
   if (form.id === 'entryForm') { ev.preventDefault(); await saveEntry(form); }
   else if (form.id === 'fileForm') { ev.preventDefault(); await saveFile(form); }
   else if (form.id === 'invForm') { ev.preventDefault(); await saveInvoice(); }
+  else if (form.id === 'recurForm') { ev.preventDefault(); await saveRecurring(); }
   else if (form.id === 'planForm') { ev.preventDefault(); await savePlan(form); }
   else if (form.id === 'salaryForm') { ev.preventDefault(); await saveSalary(form); }
   else if (form.id === 'companyCustomerForm') { ev.preventDefault(); await saveCompanyCustomer(form); }
