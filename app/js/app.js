@@ -388,14 +388,46 @@ const folderOptions = (sel) => S.folders.map((f) => `<option value="${U.esc(f.na
 /* ---------- entry form ---------- */
 const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' ميجا' : Math.max(1, Math.round(n / 1024)) + ' كيلو');
 function docTiles() {
-  return draftDocs.map((d) => `<div class="doctile">
-      <span class="doc-ext">${U.esc((d.ext || '').toUpperCase())}</span>
-      <span class="doc-name">${U.esc(d.name)}</span>
-      <span class="tiny">${fmtSize(d.size || 0)}</span>
-      <button class="rm" type="button" data-act="rmDoc" data-id="${U.esc(d.id)}" aria-label="شيل الملف">
-        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
-      </button>
+  return draftDocs.map((d) => `<div class="doctile docfile" data-doc="${U.esc(d.id)}">
+      <div class="docfile-top">
+        <span class="doc-ext">${U.esc((d.ext || '').toUpperCase())}</span>
+        <span class="doc-name">${U.esc(d.name)}</span>
+        <span class="tiny">${fmtSize(d.size || 0)}</span>
+        <button class="rm" type="button" data-act="rmDoc" data-id="${U.esc(d.id)}" aria-label="شيل الملف">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <label class="tiny" for="dn-${U.esc(d.id)}">اسم الفاتورة</label>
+      <input class="input" id="dn-${U.esc(d.id)}" data-doc-name value="${U.esc(d.name)}">
+      <div class="docfile-row">
+        <div style="flex:1">
+          <label class="tiny" for="df-${U.esc(d.id)}">تتحفظ في</label>
+          <select class="input" id="df-${U.esc(d.id)}" data-doc-folder>
+            <option value="">بدون فولدر</option>
+            ${S.folders.map((f) => `<option value="${U.esc(f.id)}"${f.id === d.folderId ? ' selected' : ''}>${U.esc(f.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div style="flex:1">
+          <label class="tiny" for="dd-${U.esc(d.id)}">تاريخ الفاتورة</label>
+          <input class="input num" id="dd-${U.esc(d.id)}" data-doc-date type="date" value="${U.esc(d.date || U.todayISO())}">
+        </div>
+      </div>
     </div>`).join('');
+}
+
+/* اللي بيكتبه في اسم الفاتورة وفولدرها وتاريخها بيتقرا قبل الحفظ */
+function syncDocFields() {
+  document.querySelectorAll('[data-doc]').forEach((row) => {
+    const id = row.getAttribute('data-doc');
+    const d = draftDocs.find((x) => x.id === id);
+    if (!d) return;
+    const nm = row.querySelector('[data-doc-name]');
+    const fd = row.querySelector('[data-doc-folder]');
+    const dt = row.querySelector('[data-doc-date]');
+    if (nm) d.name = nm.value.trim() || d.name;
+    if (fd) d.folderId = fd.value || null;
+    if (dt) d.date = dt.value || d.date;
+  });
 }
 
 function photoTiles() {
@@ -487,7 +519,7 @@ function entryFormHTML(pre, entry) {
     </div>
 
     <div class="field">
-      <label>الإثبات</label>
+      <label>تحب تحمّل فاتورة؟ <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
       <div class="photogrid" id="photoGrid">${photoTiles()}</div>
       <button class="btn btn-sm" type="button" data-act="proofMenu">${V.icon.plus} إضافة إثبات</button>
       <div class="proofpick" id="proofPick" hidden>
@@ -495,7 +527,7 @@ function entryFormHTML(pre, entry) {
         <button class="btn btn-sm" type="button" data-act="gallery">من المعرض</button>
         ${Native && Native.pickDocuments ? '<button class="btn btn-sm" type="button" data-act="pickDocs">ملف PDF أو إكسل</button>' : ''}
       </div>
-      <p class="hint">صورة الفاتورة أو إيصال الدفع أو ملف PDF أو إكسل، بحد أقصى 30 ميجا. هي اللي تنفعك لو حصل خلاف.</p>
+      <p class="hint">لو مامعاكش فاتورة، سيبها فاضية والحركة بتتسجل عادي. ولو حمّلتها، بتتحفظ مع الحركة وبتظهر في «فواتيري وملفاتي» باسمها وتاريخها.</p>
     </div>
 
     <button class="details-toggle" type="button" data-act="toggleDetails" aria-expanded="false">تفاصيل إضافية (التاريخ، رقم الإيصال، ملاحظات)</button>
@@ -559,6 +591,7 @@ async function saveEntry(form) {
   const submit = form.querySelector('button[type="submit"]');
   if (submit) { submit.disabled = true; submit.dataset.label = submit.textContent; submit.textContent = 'بيسجل…'; }
   try {
+    syncDocFields();
     const fd = new FormData(form);
     const date = (fd.get('date') || '').toString() || U.todayISO();
     const titleRaw = (fd.get('title') || '').toString().trim();
@@ -604,7 +637,7 @@ async function saveEntry(form) {
       ref: (fd.get('ref') || '').toString().trim(),
       notes: (fd.get('notes') || '').toString().trim(),
       photos: goodPhotos,
-      docs: draftDocs.map((d) => ({ ...d })),
+      docs: draftDocs.map((d) => ({ ...d, folderId: d.folderId || folderId || null, date: d.date || date })),
       type: base.type && base.id ? base.type : (typeIn === 'income' ? 'income' : (ctx.pre && ctx.pre.planId ? 'installment' : 'payment')),
       planId: typeIn === 'expense' ? (base.planId || (ctx.pre && ctx.pre.planId) || null) : null,
       createdAt: base.createdAt || new Date().toISOString(),
