@@ -1516,7 +1516,7 @@ const V = (() => {
       <div class="plan-top">
         <div style="min-width:0">
           <div class="plan-name">${esc(p.title)}${sum.kind !== 'installment' ? ` <span class="tiny">· ${esc(sum.kindText)}</span>` : ''}</div>
-          <div class="plan-meta">${repeatText}${p.count ? ' · ' + paid + ' من ' + p.count : paid ? (paid === 1 ? ' · دفعته مرة' : paid === 2 ? ' · دفعته مرتين' : ' · دفعته ' + paid + ' مرات') : ''}${late ? ' · ' + esc(sum.statusText) : ''}</div>
+          <div class="plan-meta">${p.lender ? esc(p.lender) + ' · ' : ''}${repeatText}${p.count ? ' · ' + paid + ' من ' + p.count : paid ? (paid === 1 ? ' · دفعته مرة' : paid === 2 ? ' · دفعته مرتين' : ' · دفعته ' + paid + ' مرات') : ''}${late ? ' · ' + esc(sum.statusText) : ''}</div>
         </div>
         <div class="plan-amt num">${money(p.amount)}${
           (function () {
@@ -1529,6 +1529,7 @@ const V = (() => {
       </div>
       ${prog != null ? `<div class="progress"><i style="width:${prog}%"></i></div>` : ''}
       ${sum.lateCount ? `<p class="tiny" style="color:#b3453c;margin:6px 0 0">إجمالي المتأخر <b>${money(sum.lateTotal)}</b> على ${sum.lateCount === 1 ? 'قسط واحد' : sum.lateCount + ' أقساط'}</p>` : ''}
+      ${sum.lateFees > 0 ? `<p class="tiny" style="color:#b3453c;margin:4px 0 0">غرامات التأخير <b>${money(sum.lateFees)}</b></p>` : ''}
       <div class="plan-due">
         <span class="pill ${pill}">${sum.nextDue ? esc(dueText(sum.nextDue)) : 'خلص'}</span>
         ${sum.nextDue ? `<span class="tiny">${esc(fmtDate(sum.nextDue))}</span>` : ''}
@@ -1553,13 +1554,16 @@ const V = (() => {
     <div class="formfoot"><button class="btn btn-ghost" type="button" data-act="closeSheet">إلغاء</button></div>`;
 
   const plans = (S) => {
-    const active = S.plans.filter((p) => p.active !== false).sort((a, b) => String(a.nextDue || '').localeCompare(String(b.nextDue || '')));
-    const done = S.plans.filter((p) => p.active === false);
+    const q = String(S.planQ || '').trim();
+    const match = (p) => !q || String(p.title || '').indexOf(q) > -1 || String(p.lender || '').indexOf(q) > -1;
+    const active = S.plans.filter((p) => p.active !== false && match(p)).sort((a, b) => String(a.nextDue || '').localeCompare(String(b.nextDue || '')));
+    const done = S.plans.filter((p) => p.active === false && match(p));
 
     const notice = Native
       ? `<div class="notice notice-soft">${icon.bell}<div>التنبيه بيوصلك على الموبايل حتى والتطبيق مقفول، قبل الميعاد اللي محدد لكل قسط. لو مفيش تنبيهات بتوصل، اسمح لـ Ingobia بالتنبيهات من إعدادات الموبايل.</div></div>`
       : `<div class="notice notice-soft">${icon.bell}<div>عشان يوصلك تنبيه والبرنامج مقفول، نزّل المواعيد على التقويم.</div></div>`;
     let html = `${notice}
+      ${S.plans.length ? `<div class="searchbar" style="margin-top:12px"><input class="search" id="planQ" type="search" placeholder="دوّر باسم القسط أو جهة التمويل" value="${esc(S.planQ || '')}" autocomplete="off"></div>` : ''}
       <div style="display:flex;gap:8px;margin-top:12px">
         <button class="btn btn-primary btn-sm" type="button" data-act="newPlan" style="flex:1">${icon.plus} قسط جديد</button>
         ${Native ? '' : `<button class="btn btn-sm" type="button" data-act="ics" style="flex:1">${icon.cal} التقويم</button>`}
@@ -1573,7 +1577,7 @@ const V = (() => {
         <div style="display:flex;justify-content:space-between;gap:10px;text-align:center">
           <div style="flex:1"><div class="tiny">فاضل عليك</div><div class="num" style="font-size:19px;font-weight:700">${moneyNum(allLeft)} <span class="tiny">ج.م</span></div></div>
           <div style="flex:1"><div class="tiny">متأخر</div><div class="num" style="font-size:19px;font-weight:700;color:${allLate > 0 ? '#b3453c' : 'inherit'}">${moneyNum(allLate)} <span class="tiny">ج.م</span></div></div>
-          <div style="flex:1"><div class="tiny">أقرب ميعاد</div><div style="font-size:13px;font-weight:600;margin-top:4px">${nextOne ? esc(fmtShort(nextOne)) : '—'}</div></div>
+          <div style="flex:1"><div class="tiny">${nextOne && nextOne < todayISO() ? 'أقدم متأخر' : 'أقرب ميعاد'}</div><div style="font-size:13px;font-weight:600;margin-top:4px;${nextOne && nextOne < todayISO() ? 'color:#b3453c' : ''}">${nextOne ? esc(fmtShort(nextOne)) : '—'}</div></div>
         </div>
       </div>`;
     }

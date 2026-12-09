@@ -1,5 +1,5 @@
 /* ============ app ============ */
-const S = { entries: [], folders: [], plans: [], files: [], recurring: [], auto: {}, tab: 'home', folder: null, q: '', storage: 0, lastBackup: null, salary: null, daily: { on: true, time: '21:00' }, cycles: [], reportKey: null, movesKey: 'all', movesKind: 'all', movesFolder: '' };
+const S = { entries: [], folders: [], plans: [], files: [], recurring: [], planQ: '', auto: {}, tab: 'home', folder: null, q: '', storage: 0, lastBackup: null, salary: null, daily: { on: true, time: '21:00' }, cycles: [], reportKey: null, movesKey: 'all', movesKind: 'all', movesFolder: '' };
 let draftPhotos = [];
 let draftDocs = [];
 let pendingUpload = null;
@@ -1189,6 +1189,19 @@ function b64ToBytes(b64) {
   return out;
 }
 
+/* صفحة فاضية = كل بكسلاتها لون واحد فاتح. بنعدّ عيّنة كل 16 بكسل عشان تبقى سريعة */
+function canvasIsBlank(ctx2, cv) {
+  try {
+    const d = ctx2.getImageData(0, 0, cv.width, cv.height).data;
+    for (let i = 0; i < d.length; i += 4 * 16) {
+      if (d[i] < 245 || d[i + 1] < 245 || d[i + 2] < 245) return false;
+    }
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 async function renderPdf(bytes) {
   const wrap = document.getElementById('pdfwrap');
   if (!wrap) return;
@@ -1207,6 +1220,7 @@ async function renderPdf(bytes) {
     wrap.innerHTML = '';
     const total = Math.min(doc.numPages, 20);
     const dpr = window.devicePixelRatio || 1;
+    let shown = 0;
     for (let n = 1; n <= total; n++) {
       const page = await doc.getPage(n);
       const base = page.getViewport({ scale: 1 });
@@ -1215,14 +1229,23 @@ async function renderPdf(bytes) {
       const cv = document.createElement('canvas');
       cv.width = Math.round(vp.width);
       cv.height = Math.round(vp.height);
+      const ctx2 = cv.getContext('2d');
+      /* الكانفس لازم يكون LTR: التطبيق RTL، وكان بيقلب ترتيب الكلام العربي جوه الـPDF */
+      ctx2.direction = 'ltr';
+      ctx2.fillStyle = '#fff';
+      ctx2.fillRect(0, 0, cv.width, cv.height);
+      await page.render({ canvasContext: ctx2, viewport: vp }).promise;
+      /* الصفحة البيضاء بتتشال من العرض: كتير من الملفات فيها صفحة فاضية في الأول */
+      if (canvasIsBlank(ctx2, cv)) continue;
       cv.className = 'pdfpage';
       cv.style.width = '100%';
-      /* الكانفس لازم يكون LTR: التطبيق RTL، وكان بيقلب ترتيب الكلام العربي جوه الـPDF */
       cv.style.direction = 'ltr';
       wrap.appendChild(cv);
-      const ctx2 = cv.getContext('2d');
-      ctx2.direction = 'ltr';
-      await page.render({ canvasContext: ctx2, viewport: vp }).promise;
+      shown++;
+    }
+    if (!shown) {
+      wrap.innerHTML = '<p class="hint">الملف فاضي — مفيش أي صفحة فيها محتوى.</p>';
+      return;
     }
     if (doc.numPages > total) {
       wrap.insertAdjacentHTML('beforeend', `<p class="hint">باقي ${doc.numPages - total} صفحة. افتح الملف من برّه لو محتاجهم.</p>`);
@@ -1387,7 +1410,9 @@ function planDuesHTML(p) {
     const late = !isPaid && d.due < today;
     const pill = isPaid ? 'pill-teal' : late ? 'pill-red' : 'pill-amber';
     const word = isPaid ? 'مدفوع' : late ? 'متأخر' : 'فاضل';
-    const extra = paid > 0.005 && !isPaid ? `<span class="row-sub">دفعت ${U.money(paid)} · فاضل ${U.money(left)}</span>` : '';
+    const fee = Plans.lateFeeOf(p, d, today);
+    const extra = (paid > 0.005 && !isPaid ? `<span class="row-sub">دفعت ${U.money(paid)} · فاضل ${U.money(left)}</span>` : '')
+      + (fee > 0 ? `<span class="row-sub" style="color:#b3453c">غرامة تأخير ${U.money(fee)}</span>` : '');
     return `<div class="row" style="display:flex;align-items:center;gap:8px">
       <span class="row-main" style="flex:1;min-width:0">
         <span class="row-title">القسط ${d.n || i + 1}</span>
@@ -1398,15 +1423,30 @@ function planDuesHTML(p) {
       <span class="row-amount num">${U.money(amt)}</span>
     </div>`;
   }).join('');
+  const fees = Plans.lateFees(p, today);
+  const pays = (S.entries || []).filter((e) => e.planId === p.id).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  const paysHtml = pays.length
+    ? `<div class="section-head" style="margin-top:14px"><h2>الدفعات</h2><span class="tiny">${pays.length}</span></div>
+      <div class="card" style="padding:4px 16px"><div class="rows">${pays.map((e) => `<div class="row" style="display:flex;align-items:center;gap:8px">
+        <span class="row-main" style="flex:1;min-width:0">
+          <span class="row-title">${U.money(e.amount)}</span>
+          <span class="row-sub">${U.fmtDate(e.date)}${e.note ? ' · ' + U.esc(e.note) : ''}</span>
+        </span>
+        <span class="pill pill-teal">مدفوع</span>
+      </div>`).join('')}</div></div>`
+    : '<p class="hint">لسه مفيش دفعات متسجلة على القسط ده.</p>';
   return `<div class="card" style="padding:14px 16px;margin-bottom:10px">
       <div style="display:flex;justify-content:space-between;gap:10px">
         <div><div class="tiny">فاضل عليك</div><div class="num" style="font-size:20px;font-weight:700">${U.money(totalLeft)}</div></div>
         <div style="text-align:left"><div class="tiny">دفعت لحد دلوقتي</div><div class="num" style="font-size:20px;font-weight:700">${U.money(paidAll)}</div></div>
       </div>
+      ${fees > 0 ? `<div class="tiny" style="color:#b3453c;margin-top:8px">+ غرامات تأخير ${U.money(fees)}</div>` : ''}
+      ${p.lender ? `<div class="tiny" style="margin-top:8px">جهة التمويل: ${U.esc(p.lender)}</div>` : ''}
     </div>
     <div class="section-head"><h2>كل المواعيد</h2><span class="tiny">${dues.length}</span></div>
     <div class="card" style="padding:4px 16px"><div class="rows">${rows || '<p class="hint" style="padding:12px 0">مفيش مواعيد لسه.</p>'}</div></div>
-    <p class="hint">الميعاد اللي فات ولسه متدفعش بيتحسب متأخر، والفاضل منه هو اللي بيتحسب مش المبلغ كامل.</p>`;
+    <p class="hint">الميعاد اللي فات ولسه متدفعش بيتحسب متأخر، والفاضل منه هو اللي بيتحسب مش المبلغ كامل.</p>
+    ${paysHtml}`;
 }
 
 function openPlanDues(id) {
@@ -1434,6 +1474,10 @@ function planFormHTML(p) {
     <div class="field">
       <label for="p-title">اسم القسط أو الدين</label>
       <input class="input" id="p-title" name="title" placeholder="مثال: قسط العربية" value="${U.esc(p ? p.title : '')}">
+    </div>
+    <div class="field">
+      <label for="p-lender">جهة التمويل <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+      <input class="input" id="p-lender" name="lender" placeholder="مثال: بنك أو محل أو شخص" value="${U.esc(p && p.lender ? p.lender : '')}">
     </div>
     <div class="field-row">
       <div class="field" style="margin-top:0">
@@ -1487,6 +1531,11 @@ function planFormHTML(p) {
     </div>
     <p class="hint" style="margin-top:-4px">السماح هو المهلة اللي بعد آخر ميعاد قبل ما تبدأ الغرامة. Ingobia ينبهك قبلها.</p>
     <div class="field">
+      <label for="p-fee">غرامة التأخير <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+      <input class="input num" id="p-fee" name="lateFee" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0" value="${p && p.lateFee ? U.esc(p.lateFee) : ''}">
+      <p class="hint" style="margin-top:6px">بتتحسب مرة واحدة على كل قسط عدّى أيام السماح ولسه متدفعش.</p>
+    </div>
+    <div class="field">
       <label for="p-notes">ملاحظات <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
       <textarea class="input" id="p-notes" name="notes" placeholder="مثال: بيخصم آخر الشهر">${U.esc(p ? p.notes || '' : '')}</textarea>
     </div>
@@ -1528,6 +1577,8 @@ async function savePlan(form) {
     repeat: (fd.get('repeat') || 'monthly').toString(),
     count: Number((fd.get('count') || '').toString()) || null,
     reminderDays: Number((fd.get('reminderDays') || '0').toString()) || 0,
+    lender: (fd.get('lender') || '').toString().trim(),
+    lateFee: Number((fd.get('lateFee') || '0').toString()) || 0,
     folderId: await resolveFolder(fd.get('folder')),
     notes: (fd.get('notes') || '').toString().trim(),
     paidCount: base.paidCount || 0,
@@ -3132,6 +3183,11 @@ document.addEventListener('focusout', (ev) => {
 let qTimer = null;
 document.addEventListener('input', (ev) => {
   if (ev.target.id === 'cy-amount' && ev.target.form) ev.target.form.dataset.amtTouched = '1';
+  if (ev.target.id === 'planQ') {
+    S.planQ = ev.target.value;
+    if (qTimer) clearTimeout(qTimer);
+    qTimer = setTimeout(() => { render({ focusSearch: true }); }, 150);
+  }
   if (ev.target.id === 'q') {
     S.q = ev.target.value;
     /* البحث مابقاش بيعيد رسم الأرشيف مع كل حرف: 150 مللي ثانية بس */

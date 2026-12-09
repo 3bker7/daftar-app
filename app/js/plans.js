@@ -252,6 +252,20 @@ const Plans = (() => {
   };
 
   /* One row per obligation for the list, with what is due next and what is late. */
+  /* غرامة التأخير: مبلغ ثابت على كل قسط عدّى أيام السماح ولسه متدفعش */
+  const daysBetween = (a, b) => Math.round((U.parseISO(b) - U.parseISO(a)) / 86400000);
+  const lateFeeOf = (p, d, today) => {
+    const fee = Number(p.lateFee) || 0;
+    if (!fee) return 0;
+    const t = today || U.todayISO();
+    if (!d || d.status === 'paid') return 0;
+    if (d.due >= t) return 0;
+    const grace = Number(p.graceDays) || 0;
+    if (grace && daysBetween(d.due, t) <= grace) return 0;
+    return fee;
+  };
+  const lateFees = (p, today) => (unpaid(p) || []).reduce((n, d) => n + lateFeeOf(p, d, today), 0);
+
   const summary = (p, today) => {
     const t = today || U.todayISO();
     const s = status(p, t);
@@ -269,6 +283,7 @@ const Plans = (() => {
       lateCount: l.length,
       /* المتأخر = الفاضل في كل قسط متأخر، مش مبلغ القسط كامل (كان بيقرا 2000 وفاضل 1700) */
       lateTotal: Math.round(l.reduce((s2, d) => s2 + Math.max(0, dueLeft(p, d)), 0) * 100) / 100,
+      lateFees: Math.round(lateFees(p, t) * 100) / 100,
       left: unpaid(p).length,
       paid: paidCount(p),
       status: s.id,
@@ -278,5 +293,5 @@ const Plans = (() => {
     };
   };
 
-  return { KINDS, step, back, build, reshape, sameShape, migrate, unpaid, paidList, paidCount, nextDue, late, graceEnd, daysToGraceEnd, status, pay, offer, summary, dueAmount, duePaid, dueLeft, totalLeft, apply, recompute };
+  return { KINDS, step, back, build, reshape, sameShape, migrate, unpaid, paidList, paidCount, nextDue, late, graceEnd, daysToGraceEnd, status, pay, offer, summary, dueAmount, duePaid, dueLeft, totalLeft, apply, recompute, lateFeeOf, lateFees };
 })();
