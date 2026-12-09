@@ -1172,6 +1172,21 @@ async function saveEntry(form) {
           toast('مقدرتش أسجل الدفعة، مجاش حاجة. جرّب تاني');
           await load(); render(); return;
         }
+        /* غرامة التأخير بتتسجل مصروف لما القسط يتقفل فعلًا، مرة واحدة لكل قسط */
+        try {
+          const closed = (paidPlan.dues || []).filter((d) => d.status === 'paid' && (before.dues || []).some((o) => o.id === d.id && o.status !== 'paid'));
+          for (const d of closed) {
+            const fee = Plans.lateFeeOf(before, (before.dues || []).find((o) => o.id === d.id), U.todayISO());
+            if (!(fee > 0)) continue;
+            if ((S.entries || []).some((x) => x.feeOfPlan === plan.id && x.feeDue === d.id)) continue;
+            await DB.put('entries', {
+              id: U.uid(), title: 'غرامة تأخير · ' + plan.title, amount: fee, date: U.todayISO(),
+              folderId: plan.folderId || null, fromFolderId: null, toFolderId: null, ref: '', notes: 'غرامة القسط ' + (d.n || '') + ' اتسجلت لما اتدفع',
+              photos: [], docs: [], type: 'payment', planId: null, feeOfPlan: plan.id, feeDue: d.id,
+              createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), opId: U.uid()
+            });
+          }
+        } catch (e) { /* الغرامة مش بتوقّف الدفعة */ }
       }
     }
     /* تعديل دفعة مربوطة بقسط: القسط بيتحسب من جديد من الحركات، زي المسح بالظبط */
@@ -1747,7 +1762,8 @@ async function doMoveCopy(entryId, folderId, mode) {
 function startPayment(p, n) {
   const f = V.folderOf(S, p.folderId);
   const count = Math.max(1, Number(n) || 1);
-  const total = (Number(p.amount) || 0) * count;
+  const rem = Plans.remainderOf(p, count);
+  const total = rem > 0 ? rem : (Number(p.amount) || 0) * count;
   openEntryForm({
     planId: p.id,
     title: p.title,
@@ -1932,15 +1948,18 @@ async function savePlan(form) {
   if (amountRaw !== '' && amount <= 0) { toast('المبلغ لازم يكون أكبر من صفر'); return; }
   const ctx = sheetCtx || {};
   const base = ctx.plan || {};
-  const startIso = (fd.get('due') || '').toString() || U.todayISO();
+  let startIso = (fd.get('due') || '').toString() || U.todayISO();
   const kind = (fd.get('kind') || 'installment').toString();
+  /* دين بميعاد واحد: بيتسدد مرة واحدة في آخر ميعاد، مش أقساط شهرية لحد التاريخ ده */
+  const endIso = kind === 'installment' ? '' : ((fd.get('end') || '').toString());
+  if (kind === 'debt' && (fd.get('repeat') || '') === 'once' && endIso) startIso = endIso;
   const plan = {
     id: base.id || U.uid(),
     kind,
     title,
     amount: isNaN(amount) ? null : amount,
     start: startIso,
-    end: kind === 'installment' ? '' : ((fd.get('end') || '').toString()),
+    end: endIso,
     graceDays: kind === 'installment' ? 0 : (Number((fd.get('graceDays') || '0').toString()) || 0),
     nextDue: startIso,
     repeat: (fd.get('repeat') || 'monthly').toString(),
@@ -3873,4 +3892,14 @@ document.addEventListener('change', (ev) => {
     if (note) note.textContent = pay === 'cash' ? '(بيسجّل المبلغ دخل لو بعت، ومصروف لو اشتريت)' : '(مقفول: بيفتح لوحده في البيع النقدي)';
   }
   form.elements.storeCat.disabled = !w.checked;
+});
+
+/* دين = دفعة واحدة افتراضيًا، قسط = كل شهر. لو غيّرت التكرار بنفسك مابنلمسوش */
+document.addEventListener('change', (ev) => {
+  const t = ev.target;
+  if (!t || t.id !== 'p-kind') return;
+  const form = t.form; const rep = form && form.elements.repeat;
+  if (!rep) return;
+  if (t.value === 'debt' && rep.value === 'monthly') rep.value = 'once';
+  else if (t.value === 'installment' && rep.value === 'once') rep.value = 'monthly';
 });

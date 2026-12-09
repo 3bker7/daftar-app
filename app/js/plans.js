@@ -241,13 +241,19 @@ const Plans = (() => {
   };
 
   /* How many dues are already past their date, and what paying them all would cost. */
+  /* مجموع الفاضل من أول n مواعيد مفتوحة (مش المبلغ الكامل لكل قسط) */
+  const remainderOf = (p, n) => {
+    const open = unpaid(p).slice(0, Math.max(1, Number(n) || 1));
+    const t = open.reduce((s2, d) => s2 + Math.max(0, dueLeft(p, d)), 0);
+    return Math.round(t * 100) / 100;
+  };
   const offer = (p, today) => {
     const l = late(p, today);
-    const amount = Number(p.amount) || 0;
+    let run = 0;
     return {
       lateCount: l.length,
-      choices: l.length > 1 ? l.map((d, i) => ({ n: i + 1, total: amount * (i + 1), last: d.due })) : [],
-      total: amount
+      choices: l.length > 1 ? l.map((d, i) => { run += Math.max(0, dueLeft(p, d)); return { n: i + 1, total: Math.round(run * 100) / 100, last: d.due }; }) : [],
+      total: remainderOf(p, 1)
     };
   };
 
@@ -293,5 +299,5 @@ const Plans = (() => {
     };
   };
 
-  return { KINDS, step, back, build, reshape, sameShape, migrate, unpaid, paidList, paidCount, nextDue, late, graceEnd, daysToGraceEnd, status, pay, offer, summary, dueAmount, duePaid, dueLeft, totalLeft, apply, recompute, lateFeeOf, lateFees };
+  return { KINDS, step, back, build, reshape, sameShape, migrate, unpaid, paidList, paidCount, nextDue, late, graceEnd, daysToGraceEnd, status, pay, offer, remainderOf, summary, dueAmount, duePaid, dueLeft, totalLeft, apply, recompute, lateFeeOf, lateFees };
 })();

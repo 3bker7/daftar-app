@@ -417,7 +417,7 @@ const V = (() => {
       return `<button class="next" type="button" data-act="payPlan" data-id="${esc(p.id)}" style="margin-top:10px">
           <span class="next-top">
             <span class="next-name">${esc(p.title)}</span>
-            <span class="next-amount num" dir="ltr">${moneyNum(p.amount)} <small>ج.م</small></span>
+            <span class="next-amount num" dir="ltr">${moneyNum(Plans.remainderOf(p, 1) || p.amount)} <small>ج.م</small></span>
           </span>
           <span class="next-meta">
             <span class="pill ${late ? 'pill-red' : sum.daysToNext != null && sum.daysToNext <= (Number(p.reminderDays) || 0) ? 'pill-amber' : 'pill-teal'}">${esc(sum.statusText)}</span>
@@ -1512,7 +1512,8 @@ const V = (() => {
           ${(() => {
             const budget = Number(f.budget) > 0 ? Number(f.budget) : 0;
             const monthKey = todayISO().slice(0, 7);
-            const monthTotal = list.filter((e) => String(e.date || '').startsWith(monthKey)).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+            /* الميزانية من كل فواتير الفولدر في الشهر، مش من نتيجة البحث */
+            const monthTotal = S.entries.filter((e) => e.folderId === f.id && String(e.date || '').startsWith(monthKey)).reduce((s, e) => s + (Number(e.amount) || 0), 0);
             const line = budget
               ? `<div class="budget-line ${monthTotal > budget ? 'over' : ''}">${monthTotal > budget ? 'زيادة ' + money(monthTotal - budget) + ' عن الميزانية' : 'فاضل ' + money(budget - monthTotal) + ' من ميزانية ' + money(budget)}</div>`
               : '';
