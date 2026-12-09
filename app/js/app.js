@@ -1109,6 +1109,7 @@ async function saveEntry(form) {
       docs: draftDocs.map((d) => ({ ...d, folderId: d.folderId || folderId || null, date: d.date || date })),
       type: base.type && base.id ? base.type : (typeIn === 'income' ? 'income' : (ctx.pre && ctx.pre.planId ? 'installment' : 'payment')),
       planId: typeIn === 'expense' ? (base.planId || (ctx.pre && ctx.pre.planId) || null) : null,
+      invoiceId: base.invoiceId || (typeIn === 'income' && ctx.pre && ctx.pre.invoiceId) || null,
       createdAt: base.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       opId: base.opId || (ctx.pre && ctx.pre.opId) || U.uid()
@@ -1154,6 +1155,10 @@ async function saveEntry(form) {
     closeSheet();
     const okEntry = await DB.put('entries', entry);
     if (okEntry === false) { toast('مقدرتش أحفظ الدفعة، مجاش حاجة. جرّب تاني'); await load(); render(); return; }
+    if (!base.id && entry.invoiceId) {
+      const iv = (S.invoices || []).find((x) => x.id === entry.invoiceId);
+      if (iv) { const nv = Object.assign({}, iv, { walletEntryId: entry.id }); if (await DB.put('invoices', nv) !== false) S.invoices = S.invoices.map((x) => (x.id === nv.id ? nv : x)); }
+    }
     if (!base.id && entry.planId) {
       const plan = S.plans.find((x) => x.id === entry.planId);
       if (plan) {
@@ -1321,6 +1326,13 @@ function invoiceDocFormHTML(inv) {
     </div>
     <div id="invTotals">${invTotalsHTML()}</div>
     <div class="field">
+      <label for="id-pay">الدفع</label>
+      <select class="select" id="id-pay" name="payment">
+        <option value="cash"${!inv || inv.payment !== 'credit' ? ' selected' : ''}>نقدي</option>
+        <option value="credit"${inv && inv.payment === 'credit' ? ' selected' : ''}>آجل (لسه ماتحصّلش)</option>
+      </select>
+    </div>
+    <div class="field">
       <label for="id-note">ملاحظة <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
       <input class="input" id="id-note" name="note" value="${U.esc(inv ? inv.note || '' : '')}" placeholder="مثال: البضاعة مستردة خلال 14 يوم">
     </div>
@@ -1386,8 +1398,12 @@ async function saveInvoiceDoc(form) {
     sub: t.sub,
     total: t.total,
     note: (fd.get('note') || '').toString().trim(),
+    payment: (fd.get('payment') || '').toString() === 'credit' ? 'credit' : 'cash',
+    collectedAt: base.collectedAt || null,
+    walletEntryId: base.walletEntryId || null,
     createdAt: base.createdAt || new Date().toISOString()
   };
+  if (inv.payment === 'cash') inv.collectedAt = inv.collectedAt || null;
   if (await DB.put('invoices', inv) === false) { toast('الفاتورة ماحفظتش، جرّب تاني'); return; }
   S.invoices = (S.invoices || []).filter((x) => x.id !== inv.id).concat([inv]);
   closeSheet();
@@ -1444,11 +1460,27 @@ function invoiceSheetHTML(inv) {
       ${inv.discount ? `<div style="display:flex;justify-content:space-between" class="tiny"><span>الخصم</span><span class="num">${U.money(inv.discount)}</span></div>` : ''}
       <div style="display:flex;justify-content:space-between;margin-top:6px;font-weight:700"><span>الإجمالي</span><span class="num">${U.money(inv.total || 0)}</span></div>
     </div>
+    ${invoiceMoneyHTML(inv)}
     <div class="actiongrid" style="margin-top:12px">
       <button class="btn btn-sm btn-primary" type="button" data-act="printInvoice" data-id="${U.esc(inv.id)}">${V.icon.down || ''} طباعة أو حفظ PDF</button>
       <button class="btn btn-sm" type="button" data-act="editInvoice" data-id="${U.esc(inv.id)}">تعديل</button>
     </div>
     <p class="hint">من شاشة الطباعة تقدر تحفظها PDF أو تطبعها أو تبعتها واتساب.</p>`;
+}
+
+/* الفلوس بتاعة الفاتورة: آجل لحد ما تتحصّل، وبعدها زرار صريح للمحفظة (مش بيتسجل لوحده) */
+function invoiceMoneyHTML(inv) {
+  const walletOn = Profile.has('daily');
+  const credit = inv.payment === 'credit' && !inv.collectedAt;
+  let html = '';
+  if (credit) {
+    html += `<div class="notice notice-info" style="margin-top:12px"><div>آجل: ${U.money(inv.total || 0)} لسه ماتحصّلتش.</div></div>
+      <button class="btn btn-sm btn-block" type="button" data-act="invCollected" data-id="${U.esc(inv.id)}" style="margin-top:8px">اتحصّلت</button>`;
+  } else if (walletOn) {
+    if (inv.walletEntryId && (S.entries || []).some((e) => e.id === inv.walletEntryId)) html += `<p class="tiny" style="margin-top:12px">اتسجلت في المحفظة.</p>`;
+    else html += `<button class="btn btn-sm btn-block" type="button" data-act="invToWallet" data-id="${U.esc(inv.id)}" style="margin-top:12px">سجّل الفلوس في المحفظة</button>`;
+  }
+  return html;
 }
 
 function openInvoiceView(id) {
@@ -3211,6 +3243,22 @@ const clickAction = async (ev) => {
     }
     case 'openPlanDues': openPlanDues(id); break;
     case 'newInvoiceDoc': openInvoiceDoc(null); break;
+    case 'invCollected': {
+      const inv = (S.invoices || []).find((x) => x.id === id);
+      if (!inv) break;
+      const nx = Object.assign({}, inv, { collectedAt: U.todayISO() });
+      if (await DB.put('invoices', nx) === false) { toast('مقدرتش أحفظ، جرّب تاني'); break; }
+      S.invoices = S.invoices.map((x) => (x.id === nx.id ? nx : x));
+      render(); openInvoiceView(nx.id); toast('اتحصّلت');
+      break;
+    }
+    case 'invToWallet': {
+      const inv = (S.invoices || []).find((x) => x.id === id);
+      if (!inv || (inv.walletEntryId && (S.entries || []).some((e) => e.id === inv.walletEntryId))) break;
+      closeSheet();
+      setTimeout(() => openEntryForm({ type: 'income', amount: inv.total || 0, title: 'فاتورة رقم ' + inv.no + (inv.customer ? ' · ' + inv.customer : ''), invoiceId: inv.id, date: U.todayISO() }), 260);
+      break;
+    }
     case 'invAddItem': invDraft.items.push({ name: '', qty: 1, price: '' }); refreshInvoiceTotals(); break;
     case 'invDelItem': {
       const i = Number(id);
