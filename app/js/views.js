@@ -147,7 +147,7 @@ const V = (() => {
         <span class="eyebrow">الراتب الشهري</span>
         <span class="pill ${over || cyc.due ? 'pill-red' : 'pill-teal'}">${over ? 'زيادة ' + esc(U.moneyNum(Math.abs(run.left))) : whenPill}</span>
       </span>
-      <span class="salarycard-amount num">${U.moneyNum(run.left)}<small>ج.م فاضل</small></span>
+      <span class="salarycard-amount num">${U.moneyNum(run.left)}<small>ج.م فاضل من الراتب</small></span>
       <span class="salarybar"><i style="width:${pct}%;${over ? 'background:var(--red)' : ''}"></i></span>
       <span class="salarycard-foot">
         <span>سجلت <b class="num">${U.moneyNum(run.spent)}</b></span>
@@ -242,11 +242,11 @@ const V = (() => {
         left += n * (Number(p.amount) || 0);
         late += sum.lateCount || 0;
       });
-      cards.push({ tab: 'plans', name: 'الأقساط', icon: 'cal', big: moneyNum(left), unit: 'ج.م فاضل', line: `${open} ${open === 1 ? 'قسط' : 'أقساط'}${late ? ' · متأخر ' + late : ''}`, bad: late > 0 });
+      cards.push({ tab: 'plans', name: 'الأقساط', icon: 'cal', big: moneyNum(left), unit: 'ج.م فاضل في الأقساط', line: `${open} ${open === 1 ? 'قسط' : 'أقساط'}${late ? ' · ' + late + (late === 1 ? ' قسط متأخر' : ' أقساط متأخرة') : ''}`, bad: late > 0 });
     }
     if (has('company')) {
       const t = Company.totals();
-      cards.push({ tab: 'company', name: 'أقساط الشركة', icon: 'card', big: moneyNum(t.left), unit: 'ج.م فاضل', line: `${t.customers} عميل${t.lateCount ? ' · متأخر ' + t.lateCount : ''}`, bad: t.lateCount > 0 });
+      cards.push({ tab: 'company', name: 'أقساط الشركة', icon: 'card', big: moneyNum(t.left), unit: 'ج.م فاضل عند العملاء', line: `${clients(t.customers)}${t.lateCount ? ' · ' + t.lateCount + (t.lateCount === 1 ? ' قسط متأخر' : ' أقساط متأخرة') : ''}`, bad: t.lateCount > 0 });
     }
     if (has('store')) {
       const t = Stock.totals();
@@ -485,9 +485,12 @@ const V = (() => {
       <div style="margin-top:12px"><button class="btn btn-primary btn-sm" type="button" data-act="newCompanyCustomer">${icon.plus} عميل جديد</button></div>
     </div></div>`;
 
+  /* العدّ بالمصري للعملاء: واحد، اتنين، من ٣ لـ١٠، وأكتر */
+  const clients = (n) => (n === 1 ? 'عميل واحد' : n === 2 ? 'عميلين' : n <= 10 ? n + ' عملاء' : n + ' عميل');
+
   const companyRow = (c) => {
     const sum = Company.customerSummary(c.id);
-    const bits = [sum.left ? 'فاضل ' + U.money(sum.left) : 'خلص', sum.late ? 'متأخر ' + sum.late : ''].filter(Boolean).join(' · ');
+    const bits = [sum.left ? 'فاضل عليه ' + U.money(sum.left) : 'خلص', sum.late ? sum.late + (sum.late === 1 ? ' قسط متأخر' : ' أقساط متأخرة') : ''].filter(Boolean).join(' · ');
     return `<button class="row" type="button" data-act="openCustomer" data-id="${U.esc(c.id)}">
       <span class="row-body"><span class="row-title">${U.esc(c.name)}</span><span class="row-sub">${U.esc(c.code)}${bits ? ' · ' + bits : ''}</span></span>
       ${sum.late ? `<span class="pill pill-red">متأخر</span>` : sum.next ? `<span class="tiny">${U.fmtShort(sum.next)}</span>` : ''}
@@ -503,10 +506,11 @@ const V = (() => {
         <div class="summary-net"><b>${U.moneyNum(t.left)}</b><span>فاضل عند العملاء</span></div>
         <div class="summary-grid">
           <div class="sum-cell"><span>مستحق الشهر</span><b>${U.moneyNum(t.monthDue)}</b></div>
-          <div class="sum-cell"><span>متأخر</span><b>${U.moneyNum(t.latePenalty)}</b></div>
+          <div class="sum-cell"><span>غرامات متأخرة</span><b>${U.moneyNum(t.latePenalty)}</b></div>
         </div>
+        ${t.lateCount ? `<p class="tiny" style="margin-top:8px">${t.lateCount === 1 ? 'قسط واحد متأخر' : t.lateCount + ' أقساط متأخرة'} عند ${clients(t.customers)}</p>` : `<p class="tiny" style="margin-top:8px">مفيش أقساط متأخرة</p>`}
       </div>
-      <div class="section-head" style="margin-top:18px"><h2>العملاء</h2><span class="tiny">${list.length ? list.length + ' عميل' : ''}</span></div>
+      <div class="section-head" style="margin-top:18px"><h2>العملاء</h2><span class="tiny">${list.length ? clients(list.length) : ''}</span></div>
       ${list.length ? `<div class="card" style="padding:6px 16px"><div class="rows">${list.map(companyRow).join('')}</div></div>` : companyEmpty()}
       ${list.length ? `<div style="margin-top:12px"><button class="btn btn-primary btn-sm" type="button" data-act="newCompanyCustomer">${icon.plus} عميل جديد</button></div>` : ''}
       <p class="hint" style="margin-top:14px">فلوس الشركة هنا لوحدها، مش داخلة في مصاريفك ولا في حسابك الشخصي.</p>
@@ -523,10 +527,10 @@ const V = (() => {
     return `<div class="card" style="padding:14px 15px;margin-top:10px">
       <div class="row-body">
         <span class="row-title">${U.money(p.total)} على ${p.months || p.count || '—'} شهر${p.downPayment ? ' · مقدم ' + U.moneyNum(p.downPayment) : ''}</span>
-        <span class="row-sub">${paid ? 'دفع ' + U.moneyNum(paid) : 'لسه مدفعش'} · فاضل ${U.moneyNum(left)}${nd ? ' · الجاي ' + U.fmtShort(nd) : ''}</span>
+        <span class="row-sub">${paid ? 'دفع ' + U.moneyNum(paid) : 'لسه مدفعش'} · فاضل عليه ${U.moneyNum(left)}${nd ? ' · الجاي ' + U.fmtShort(nd) : ''}</span>
       </div>
       <div class="progress" style="margin-top:10px"><i style="width:${pct}%"></i></div>
-      ${li.count ? `<p class="tiny" style="color:#b3453c;margin-top:8px">متأخر ${li.count}${li.penalty ? ' · غرامة متسجلة ' + U.money(li.penalty) : ''}${li.suggested ? ' · غرامة لسه ماتضافتش ' + U.money(li.suggested) : ''}${p.graceDays ? ' · سماح ' + p.graceDays + ' يوم' : ''}</p>` : ''}
+      ${li.count ? `<p class="tiny" style="color:#b3453c;margin-top:8px">${li.count === 1 ? 'قسط واحد متأخر' : li.count + ' أقساط متأخرة'}${li.penalty ? ' · غرامة متسجلة ' + U.money(li.penalty) : ''}${li.suggested ? ' · غرامة لسه ماتضافتش ' + U.money(li.suggested) : ''}${p.graceDays ? ' · سماح ' + p.graceDays + ' يوم' : ''}</p>` : ''}
       ${li.inGrace ? `<p class="tiny" style="color:#8a5f1e;margin-top:6px">${icon.clock || ''} ${li.inGrace === 1 ? 'قسط واحد داخل أيام السماح' : li.inGrace + ' أقساط داخل أيام السماح'} · مش متأخر لسه ومش عليه غرامة</p>` : ''}
       ${fines.length ? `<div class="rows" style="margin-top:10px">${fines.map((f) => `<div class="row">
         <span class="row-body"><span class="row-title">قسط ${U.fmtShort(f.due)} · غرامة ${U.money(f.amount)}</span><span class="row-sub">ماتضافتش، لازم تضيفها بنفسك</span></span>
@@ -552,7 +556,7 @@ const V = (() => {
         </div>
         <p class="hint" style="margin-top:8px">الكود ده تقدر تقوله للعميل على التليفون.</p>
       </div>
-      <div class="section-head" style="margin-top:16px"><h2>الأقساط</h2><span class="tiny">${sum.left ? 'فاضل ' + U.moneyNum(sum.left) : 'خلص'}</span></div>
+      <div class="section-head" style="margin-top:16px"><h2>الأقساط</h2><span class="tiny">${sum.left ? 'فاضل عليه ' + U.moneyNum(sum.left) : 'خلص'}</span></div>
       ${plans.length ? plans.map(companyPlanCard).join('') : `<p class="hint">لسه مفيش أقساط للعميل ده.</p>`}
       <div style="margin-top:14px"><button class="btn btn-primary btn-block" type="button" data-act="newCompanyPlan" data-id="${U.esc(c.id)}">${icon.plus} قسط جديد</button></div>
     </div>`;
@@ -1073,9 +1077,9 @@ const V = (() => {
     let html = `<div class="notice notice-info"><div>اللي هنا فلوس حد تاني، مش فلوسك. مش بتتحسب في مصاريفك ولا في أقساطك.</div></div>`;
     if (!list.length) {
       return html + `<div class="section"><div class="card" style="padding:18px 17px">
-        <h2 style="font-size:16px;font-weight:600">لسه محدش بعتلك حاجة</h2>
-        <p class="tiny" style="margin-top:6px">لما حد يبعتلك مصاريفه أو ملفاته، هتلاقيها هنا في «محفظة صديق» تقدر تتفرج عليها براحتك، من غير ما تلمس فلوسك.</p>
-        <button class="btn btn-quiet btn-block" type="button" data-act="openShare" style="margin-top:12px">${icon.share} ابعت انت الأول</button>
+        <h2 style="font-size:16px;font-weight:600">محافظ الأصدقاء لسه مش شغالة</h2>
+        <p class="tiny" style="margin-top:6px">مفيش طريقة تانية توصلك بيها مصاريف حد. اللي بتبعته من هنا بيمشي بمشاركة الموبايل، فبيوصله رسالة أو ملف في التطبيق اللي تختاره.</p>
+        <button class="btn btn-quiet btn-block" type="button" data-act="openShare" style="margin-top:12px">${icon.share} ابعت مصاريفك لحد</button>
       </div></div>`;
     }
     html += `<div class="section"><div class="section-head"><h2>محافظ الأصدقاء</h2><span class="tiny">${list.length}</span></div>
@@ -1404,7 +1408,7 @@ const V = (() => {
             const first = Plans.unpaid(p)[0];
             if (!first) return '';
             const left = Plans.dueLeft(p, first);
-            return left > 0.005 && left < Number(p.amount) - 0.005 ? `<span class="tiny" style="display:block;font-weight:400">فاضل ${money(left)}</span>` : '';
+            return left > 0.005 && left < Number(p.amount) - 0.005 ? `<span class="tiny" style="display:block;font-weight:400">فاضل منه ${money(left)}</span>` : '';
           })()}</div>
       </div>
       ${prog != null ? `<div class="progress"><i style="width:${prog}%"></i></div>` : ''}

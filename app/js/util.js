@@ -59,8 +59,8 @@ const U = (() => {
     if (d === 0) return 'النهاردة';
     if (d === 1) return 'بكرة';
     if (d === 2) return 'بعد بكرة';
-    if (d > 0) return `فاضل ${dayWord(d)}`;
-    return `متأخر ${dayWord(Math.abs(d))}`;
+    if (d > 0) return `فاضل ${dayWord(d)} على الميعاد`;
+    return `متأخر ${dayWord(Math.abs(d))} عن الميعاد`;
   };
 
   const download = (blob, filename) => {

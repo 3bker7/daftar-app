@@ -2020,36 +2020,42 @@ const clickAction = async (ev) => {
       break;
     }
     case 'shareSend': {
-      const to = (($('#s-to') || {}).value || '').trim();
-      if (!Sharing.recipientOk(to)) { toast('اكتب الـID أو الإيميل صح'); break; }
       await Sharing.load();
+      const to = (($('#s-to') || {}).value || '').trim();
       const at = new Date().toISOString();
+      let payload = null;
       let batch = [];
       if (shareMode === 'files') {
         if (!shareSel.size) { toast('اختار حاجة تبعتلها'); break; }
+        payload = Sharing.filesPayload(S, Array.from(shareSel));
         const { folders, files } = Sharing.pickable(S);
         batch = folders.concat(files).filter((it) => shareSel.has(it.key))
-          .map((it) => ({ name: it.name, key: it.key, kind: it.kind, to, at, status: 'queued' }));
+          .map((it) => ({ name: it.name, key: it.key, kind: it.kind, to, at }));
       } else {
         const keys = Sharing.rangeKeys(S, shareRange);
         const rows = (S.entries || []).filter((e) => keys.indexOf(String(e.date || '').slice(0, 7)) > -1);
         if (!rows.length) { toast('مفيش مصاريف في الفترة دي'); break; }
         const rl = (Sharing.RANGES.filter((r) => r.id === shareRange)[0] || {}).label || '';
-        batch = [{ name: 'مصاريف ' + rl, kind: 'expenses', to, at, status: 'queued', months: keys, count: rows.length }];
+        payload = Sharing.expensesPayload(S, shareRange);
+        batch = [{ name: 'مصاريف ' + rl, kind: 'expenses', to, at, months: keys, count: rows.length }];
       }
-      /* «اتبعت» is only ever said when something actually went out. With no
-         service connected the batch is kept as مستني الخدمة and nothing claims it left. */
-      let sent = false;
-      if (Sharing.backend.ready) {
-        try {
-          await Sharing.backend.sendShare({ to, mode: shareMode, range: shareRange, items: batch });
-          sent = true;
-        } catch (err) { sent = false; }
+      /* الاسم اللي كتبه بيتكتب أول الرسالة، والموبايل هو اللي بيفتح شيت المشاركة */
+      if (to) payload.text = 'لـ ' + to + '\n' + payload.text;
+      /* مفيش سطر بيتسجل ومفيش كلمة «اتبعت» قبل ما الشيت يفتح فعلًا */
+      let opened = false;
+      let why = '';
+      try {
+        const r = await Sharing.send(payload);
+        opened = !!(r && r.opened);
+      } catch (err) { why = (err && err.message) || ''; }
+      if (!opened) {
+        toast(why === 'no-share' ? 'المشاركة مش شغالة هنا. افتح التطبيق على الموبايل' : 'مقدرتش أفتح المشاركة، جرّب تاني');
+        break;
       }
-      batch.forEach((b) => { b.status = sent ? 'sent' : 'queued'; });
-      toast(sent ? 'اتبعت' : 'اتسجل في «اللي بعتّه»، بس لسه ما اتبعتش');
+      batch.forEach((b) => { b.status = 'opened'; });
       Sharing.store.outbox = Sharing.store.outbox.concat(batch);
       await Sharing.save();
+      toast('فتحت مشاركة الموبايل. اختار التطبيق اللي هتبعته منه');
       shareSel = new Set();
       openSheet('حسابك', Sharing.accountSheet(S));
       break;

@@ -208,7 +208,7 @@ const Plans = (() => {
     if (!unpaid(p).length) return { id: 'done', text: 'خلص' };
     if (p.active === false) return { id: 'done', text: 'وقف' };
     const l = late(p, t);
-    if (l.length) return { id: 'late', text: 'متأخر ' + l.length + (l.length === 1 ? ' قسط' : ' أقساط') };
+    if (l.length) return { id: 'late', text: l.length + (l.length === 1 ? ' قسط متأخر' : ' أقساط متأخرة') };
     const g = daysToGraceEnd(p, t);
     if (g != null && g >= 0 && g <= 30) return { id: 'grace', text: 'فاضل ' + g + ' يوم للسماح' };
     return { id: 'ok', text: 'ماشي' };
