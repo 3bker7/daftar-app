@@ -442,9 +442,9 @@ const V = (() => {
 
     const cards = Profile.cards();
     /* the backup line comes first: it is the one thing that cannot wait a scroll */
-    let html = backupNotice(S);
-    /* بعدها على طول: مين عليه فلوس */
-    html += cards.nextDue ? owedNow(S, nextOne) : '';
+    /* أول حاجة: مين عليه فلوس. تنبيه النسخة الاحتياطية بعده، مش فوقه */
+    let html = cards.nextDue ? owedNow(S, nextOne) : '';
+    html += backupNotice(S);
     html += cards.summary ? `<section class="summary">
       <p class="eyebrow">ملخص فلوسك · ${esc(Reports.label(monthKey))}</p>
       <div class="summary-net">
@@ -969,18 +969,28 @@ const V = (() => {
         <input class="input" id="sm-party" name="party" list="stockPartyList" placeholder="${kind === 'in' ? 'المورد' : 'العميل'}">
         <datalist id="stockPartyList">${Company.state.customers.map((c) => `<option value="${U.esc(c.name)}"></option>`).join('')}</datalist>
       </div>
-      <div class="field">
-        <label for="sm-invoice">رقم الفاتورة <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
-        <input class="input" id="sm-invoice" name="invoice" placeholder="مثال: 1024">
-      </div>` : ''}
-      <div class="field">
+      <button class="details-toggle" type="button" data-act="toggleDetails" aria-expanded="false">تفاصيل إضافية (رقم الفاتورة، التاريخ، ملاحظات)</button>
+      <div class="details-body" id="detailsBody" hidden>
+        <div class="field">
+          <label for="sm-invoice">رقم الفاتورة <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+          <input class="input" id="sm-invoice" name="invoice" placeholder="مثال: 1024">
+        </div>
+        <div class="field">
+          <label for="sm-date">التاريخ</label>
+          <input class="input num" id="sm-date" name="date" type="date" value="${U.todayISO()}">
+        </div>
+        <div class="field">
+          <label for="sm-note">ملاحظات <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+          <input class="input" id="sm-note" name="note" placeholder="">
+        </div>
+      </div>` : `<div class="field">
         <label for="sm-date">التاريخ</label>
         <input class="input num" id="sm-date" name="date" type="date" value="${U.todayISO()}">
       </div>
       <div class="field">
         <label for="sm-note">ملاحظات <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
         <input class="input" id="sm-note" name="note" placeholder="">
-      </div>
+      </div>`}
       <div class="formfoot">
         <button class="btn btn-primary" type="submit">${titles[kind]}</button>
         <button class="btn btn-ghost" type="button" data-act="closeSheet">إلغاء</button>
@@ -1507,7 +1517,7 @@ const V = (() => {
 
     const notice = Native
       ? `<div class="notice notice-soft">${icon.bell}<div>التنبيه بيوصلك على الموبايل حتى والتطبيق مقفول، قبل الميعاد اللي محدد لكل قسط. لو مفيش تنبيهات بتوصل، اسمح لـ Ingobia بالتنبيهات من إعدادات الموبايل.</div></div>`
-      : `<div class="notice notice-soft">${icon.bell}<div>التنبيه جوه Ingobia بيبان لما تفتحه. عشان يوصلك والبرنامج مقفول، نزّل مواعيد الأقساط على تقويم موبايلك.</div></div>`;
+      : `<div class="notice notice-soft">${icon.bell}<div>عشان يوصلك تنبيه والبرنامج مقفول، نزّل المواعيد على التقويم.</div></div>`;
     let html = `${notice}
       <div style="display:flex;gap:8px;margin-top:12px">
         <button class="btn btn-primary btn-sm" type="button" data-act="newPlan" style="flex:1">${icon.plus} قسط جديد</button>

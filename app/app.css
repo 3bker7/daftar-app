@@ -667,7 +667,8 @@ textarea.input { min-height: 74px; resize: vertical; }
 .chip.on { border-color: var(--ink); background: var(--paper-2); }
 .catgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 /* الشيت بيفتح بسطر فئات واحد: الباقي تحت زرار «كل الفئات» */
-.catgrid.compact { max-height: 100px; overflow: hidden; }
+/* سطر واحد بس، وأي حجم خط: الباقي بيتشال من العرض مش بيتقص */
+.catgrid.compact > *:nth-child(n+5) { display: none; }
 .cats-more { align-self: flex-start; }
 .cattile {
   display: flex; flex-direction: column; align-items: center; gap: 6px;
