@@ -161,7 +161,7 @@ const V = (() => {
     const p = S.perm || {};
     let h = '';
     if (p.notif === false) h += `<div class="notice notice-warn">${icon.alert}<div><b>التنبيهات مقفولة.</b> مش هتوصلك تذكيرات الأقساط ولا الراتب.<div style="margin-top:8px"><button class="btn btn-sm btn-primary" type="button" data-act="fixNotif">افتح إعدادات التنبيهات</button></div></div></div>`;
-    if (p.exact === false) h += `<div class="notice notice-warn">${icon.alert}<div><b>المنبّه الدقيق مقفول.</b> التذكير ممكن يتأخر كام دقيقة.<div style="margin-top:8px"><button class="btn btn-sm" type="button" data-act="fixExact">اسمح بالمنبّه الدقيق</button></div></div></div>`;
+    if (p.exact === false) h += `<div class="notice notice-warn">${icon.alert}<div><b>التنبيهات بالدقيقة مش مفعّلة.</b> التذكير ممكن يتأخر كام دقيقة.<div style="margin-top:8px"><button class="btn btn-sm" type="button" data-act="fixExact">فعّلها</button></div></div></div>`;
     return h;
   };
 
@@ -173,7 +173,7 @@ const V = (() => {
       <h1 class="onboard-title">مش قادر أقرا بياناتك</h1>
       <p class="onboard-sub">حاولت أقرا اللي على الموبايل تلات مرات ومقدرتش. عشان كده مش هكتب أي حاجة دلوقتي: مفيش حاجة بتتكتب فوق بياناتك.</p>
       <div class="notice notice-warn">${icon.alert}<div><b>البيانات اللي على الموبايل زي ما هي.</b> المشكلة في القراءة مش في الحفظ. جرّب تاني، ولو فضلت زي ما هي اقفل التطبيق من خلفية الموبايل وافتحه.</div></div>
-      ${bad.length ? `<p class="hint">الملفات اللي مش متقرئية: ${esc(bad.join(' · '))}</p>` : ''}
+      ${bad.length ? `<p class="hint">الملفات اللي مقدرتش أقراها: ${esc(bad.join(' · '))}</p>` : ''}
       <div class="savebar" style="background:var(--paper)">
         <button class="btn btn-primary btn-save" type="button" data-act="retryData">جرّب تاني</button>
       </div>
@@ -212,7 +212,7 @@ const V = (() => {
     friends: { name: 'أصدقائي', note: 'فلوس حد تاني، للعرض بس من غير ما تدخل في حسابك.', icon: 'users' },
     plans: { name: 'الأقساط', note: 'مواعيد الأقساط، فاضل كام، والغرامة لو اتأخرت.', icon: 'cal' },
     company: { name: 'أقساط الشركة', note: 'أقساط العملاء اللي عليهم فلوس للشركة.', icon: 'card' },
-    store: { name: 'المخزن', note: 'اللي دخل واللي خرج، والجرد، وقوالب Excel.', icon: 'folder' },
+    store: { name: 'المخزن', note: 'اللي دخل واللي خرج، والجرد، وقوالب إكسل.', icon: 'folder' },
     settings: { name: 'الإعدادات', note: 'النسخة الاحتياطية، الخط، والتنبيهات.', icon: 'wrench' }
   };
 
@@ -287,7 +287,7 @@ const V = (() => {
     if (!Number(sal.amount)) return '';
     const cyc = Salary.cycle(sal);
     if (!cyc.due) return '';
-    return `<div class="notice notice-warn">${icon.alert}<div><b>ميعاد التصفير جان.</b> تحب تصفّر مصاريف الراتب وتبدأ دورة جديدة؟<div style="margin-top:8px"><button class="btn btn-sm btn-primary" type="button" data-act="resetSalary">صفّر وابدأ دورة جديدة</button></div></div></div>`;
+    return `<div class="notice notice-warn">${icon.alert}<div><b>ميعاد التصفير جاي.</b> تحب تصفّر مصاريف الراتب وتبدأ دورة جديدة؟<div style="margin-top:8px"><button class="btn btn-sm btn-primary" type="button" data-act="resetSalary">صفّر وابدأ دورة جديدة</button></div></div></div>`;
   };
 
   const salarySheet = (S) => {
@@ -322,7 +322,7 @@ const V = (() => {
         </div>
       </div>
 
-      ${cyc.due ? `<div class="notice notice-warn">${icon.alert}<div><b>ميعاد التصفير جان.</b> صفّر لما تكون جاهز، ومش هيتصفّر لوحده.</div></div>` : ''}
+      ${cyc.due ? `<div class="notice notice-warn">${icon.alert}<div><b>ميعاد التصفير جاي.</b> صفّر لما تكون جاهز، ومش هيتصفّر لوحده.</div></div>` : ''}
 
       <div class="section" style="margin-top:20px">
         <div class="section-head"><h2>راح فين</h2><span class="tiny">اللي سجلته · ${run.rows.length} ${run.rows.length === 1 ? 'جهة' : 'جهات'}</span></div>
@@ -1029,7 +1029,7 @@ const V = (() => {
 
   /* what came back from an import: either it all went in, or the lines that stopped it */
   const stockImportResult = (res) => {
-    if (!res) return `<p class="hint">مفيش حاجة اتقريت.</p>`;
+    if (!res) return `<p class="hint">مفيش حاجة اتقرت.</p>`;
     if (res.ok) {
       return `<div class="section">
         <div class="card" style="padding:16px">
@@ -1532,7 +1532,7 @@ const V = (() => {
           التطبيق المثبّت والمتصفح مكانين منفصلين ومش بيشوفوا بعض، فلو سجلت في واحد التاني هيفضل فاضي.</p>
         <p class="hint">اللي على الموبايل في المكان ده دلوقتي: ${S.entries.length} سجل · ${S.plans.length} قسط · ${Stock.state.items.length} صنف · ${Company.state.customers.length} عميل</p>
         ${(S.restored || []).length ? `<p class="hint">رجعت نسخة سابقة من: ${esc(S.restored.join(' · '))}</p>` : ''}
-        ${S.dataBroken ? `<p class="hint" style="color:var(--red)">فيه ملف مش متقرئ، ومفيش حاجة بتتكتب لحد ما يتحل.</p>` : ''}
+        ${S.dataBroken ? `<p class="hint" style="color:var(--red)">فيه ملف مقدرتش أقراه، ومفيش حاجة بتتكتب لحد ما يتحل.</p>` : ''}
       </div>
 
       <div class="setting">
@@ -1548,7 +1548,7 @@ const V = (() => {
         <h3>التنبيهات</h3>
         ${Native
           ? `<p>Ingobia بينبهك قبل ميعاد كل قسط، حتى والتطبيق مقفول. عشان التنبيه يجي في وقته، لازم يكون مسموح للتطبيق يبعت إشعارات، ولازم أندرويد يسمح بالمنبهات بالوقت بالظبط. لو المنبهات بالظبط مقفولة، التنبيه لسه بيوصل بس ممكن يتأخر دقايق.</p>
-             <p class="hint">الإشعارات: <b>${(S.perm || {}).notif === false ? 'مقفولة' : 'مفتوحة'}</b> · المنبهات بالوقت بالظبط: <b>${(S.perm || {}).exact === false ? 'مقفولة' : 'مفتوحة'}</b></p>
+             <p class="hint">الإشعارات: <b>${(S.perm || {}).notif === false ? 'مقفولة' : 'مفتوحة'}</b> · التنبيهات بالدقيقة: <b>${(S.perm || {}).exact === false ? 'مقفولة' : 'مفتوحة'}</b></p>
              <div class="setting-row">
                <button class="btn btn-sm${(S.perm || {}).notif === false ? ' btn-primary' : ' btn-quiet'}" type="button" data-act="fixNotif">${icon.bell} إعدادات الإشعارات</button>
                <button class="btn btn-sm${(S.perm || {}).exact === false ? ' btn-primary' : ' btn-quiet'}" type="button" data-act="fixExact">${icon.alert} إعدادات المنبهات بالظبط</button>

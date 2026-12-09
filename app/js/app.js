@@ -1258,11 +1258,11 @@ async function stockExport() {
   try {
     const bytes = Xlsx.write(Stock.exportRows(), 'المخزن');
     const ok = saveStockBytes(`مخزني-${U.todayISO()}.xlsx`, bytes);
-    toast(ok ? 'الملف نزل في التنزيلات (Downloads/Ingobia)' : 'مقدرتش أنزّل الملف');
+    toast(ok ? 'الملف نزل في مجلد التنزيلات، جوه فولدر Ingobia' : 'مقدرتش أنزّل الملف');
   } catch (e) {
     const m = String((e && e.message) || '');
     if (m.indexOf('heads:') === 0) { toast(m.replace('heads: ', '')); return; }
-    toast('مقدرتش أجهز ملف Excel');
+    toast('مقدرتش أجهز ملف إكسل');
   }
 }
 
@@ -1271,7 +1271,7 @@ async function stockTemplate(kind) {
   try {
     const bytes = Xlsx.write(Stock.templateRows(kind), label);
     const ok = saveStockBytes(`قالب-${label}-${U.todayISO()}.xlsx`, bytes);
-    toast(ok ? 'القالب نزل في التنزيلات (Downloads/Ingobia)' : 'مقدرتش أنزّل القالب');
+    toast(ok ? 'القالب نزل في مجلد التنزيلات، جوه فولدر Ingobia' : 'مقدرتش أنزّل القالب');
   } catch (e) {
     const m = String((e && e.message) || '');
     if (m.indexOf('heads:') === 0) { toast(m.replace('heads: ', '')); return; }
@@ -1663,7 +1663,7 @@ async function exportCsv() {
   const name = `ingobia-${U.todayISO()}.csv`;
   if (Native && typeof Native.saveText === 'function') {
     const ok = Native.saveText(name, 'text/csv', text);
-    toast(ok ? 'اتنزل في التنزيلات (Downloads/Ingobia)' : 'مقدرتش أنزّل الملف');
+    toast(ok ? 'اتنزل في مجلد التنزيلات، جوه فولدر Ingobia' : 'مقدرتش أنزّل الملف');
     return;
   }
   try {
@@ -1980,7 +1980,7 @@ const clickAction = async (ev) => {
       break;
     }
     case 'openDoc': if (!hasNative('openDoc')) { needApp(); break; } Native.openDoc(id, t.dataset.ext); break;
-    case 'saveDoc': if (Native) { const ok = Native.saveDoc(id, t.dataset.ext, t.dataset.name || ''); toast(ok ? 'اتحفظ في التنزيلات (Downloads/Ingobia)' : 'مقدرتش أحفظ الملف'); } break;
+    case 'saveDoc': if (Native) { const ok = Native.saveDoc(id, t.dataset.ext, t.dataset.name || ''); toast(ok ? 'اتحفظ في مجلد التنزيلات، جوه فولدر Ingobia' : 'مقدرتش أحفظ الملف'); } break;
     case 'setStorage': await setStorageMode(t.dataset.mode); break;
     case 'savePhoto': if (!hasNative('savePhoto')) { needApp(); break; } { const ok = Native.savePhoto(id); toast(ok ? 'اتحفظت في معرض الصور (Pictures/Ingobia)' : NEED_APP); } break;
     case 'printPhoto': if (!hasNative('printPhoto')) { needApp(); break; } try { Native.printPhoto(id); } catch (e) { needApp(); } break;
@@ -2021,7 +2021,7 @@ const clickAction = async (ev) => {
     }
     case 'shareSend': {
       const to = (($('#s-to') || {}).value || '').trim();
-      if (!Sharing.recipientOk(to)) { toast('اكتب ID أو إيميل صحيح'); break; }
+      if (!Sharing.recipientOk(to)) { toast('اكتب الـID أو الإيميل صح'); break; }
       await Sharing.load();
       const at = new Date().toISOString();
       let batch = [];
@@ -2047,7 +2047,7 @@ const clickAction = async (ev) => {
         } catch (err) { sent = false; }
       }
       batch.forEach((b) => { b.status = sent ? 'sent' : 'queued'; });
-      toast(sent ? 'اتبعت' : 'مستني الخدمة: اتسجل في «اللي بعتّه»، ومش اتبعت لحد دلوقتي');
+      toast(sent ? 'اتبعت' : 'اتسجل في «اللي بعتّه»، بس لسه ما اتبعتش');
       Sharing.store.outbox = Sharing.store.outbox.concat(batch);
       await Sharing.save();
       shareSel = new Set();

@@ -120,15 +120,15 @@ const Sharing = (() => {
         </div>
       </div>
       <button class="btn btn-sm btn-block" type="button" data-act="copyId">انسخ الـID</button>
-      <p class="hint">ده اللي تبعتله لحد يقدر يبعتلك ملف. أي حد يكتبه أو يكتب إيميلك، يوصلك هنا.</p>
+      <p class="hint">ده الـID اللي بتديه لأي حد عشان يبعتلك ملف. اللي يكتبه، أو يكتب إيميلك، بيوصلك هنا.</p>
     </div>
     <div class="section-head" style="margin-top:16px"><h2>وصلني</h2><span class="tiny">${inbox.length ? inbox.length + ' ملف' : ''}</span></div>
     ${inbox.length ? `<div class="card" style="padding:6px 16px"><div class="rows">${inbox.map((it) => `<div class="row"><span class="row-main"><span class="row-title">${esc(it.name)}</span><span class="row-sub">${esc(it.from || '')} · ${esc(when(it.at))}</span></span></div>`).join('')}</div></div>`
       : `<div class="card" style="padding:16px 17px"><p class="tiny">لسه مفيش حاجة وصلت. أول ما حد يبعتلك ملف، هتلاقيه هنا.</p></div>`}
     <div class="section-head" style="margin-top:16px"><h2>اللي بعتّه</h2><span class="tiny">${outbox.length ? outbox.length + ' ملف' : ''}</span></div>
-    ${outbox.length ? `<div class="card" style="padding:6px 16px"><div class="rows">${outbox.map((it) => `<div class="row"><span class="row-main"><span class="row-title">${esc(it.name)}</span><span class="row-sub">لـ ${esc(it.to)} · ${it.status === 'sent' ? 'اتبعت' : 'مستني الخدمة'}</span></span></div>`).join('')}</div></div>`
+    ${outbox.length ? `<div class="card" style="padding:6px 16px"><div class="rows">${outbox.map((it) => `<div class="row"><span class="row-main"><span class="row-title">${esc(it.name)}</span><span class="row-sub">لـ ${esc(it.to)} · ${it.status === 'sent' ? 'اتبعت' : 'لسه ما اتبعتش'}</span></span></div>`).join('')}</div></div>`
       : `<div class="card" style="padding:16px 17px"><p class="tiny">لسه مبعتّش حاجة.</p></div>`}
-    <p class="hint" style="margin-top:14px">${backend.ready ? 'الخدمة متوصلة.' : 'الخدمة لسه مش متوصلة، فالملفات بتتسجل هنا وتتبعت أول ما تتوصل. مش بتوصل لحد دلوقتي.'}</p>`;
+    <p class="hint" style="margin-top:14px">${backend.ready ? 'المشاركة شغالة.' : 'المشاركة لسه مش شغالة: الملفات بتتسجل هنا، وبتتبعت أول ما تشتغل، ومش بتوصل لحد دلوقتي.'}</p>`;
   };
 
   const RANGES = [
@@ -172,7 +172,7 @@ const Sharing = (() => {
         <span class="acct-id num" dir="ltr" id="myIdShare">${esc(myId || '—')}</span>
         ${myId ? `<button class="btn btn-sm" type="button" data-act="copyId">انسخه</button>` : ''}
       </div>
-      <p class="hint">اكتب ID زي ing-ABC12345 أو إيميل زي someone@gmail.com.</p>
+      <p class="hint">اكتب الـID اللي وصلك منه (زي ing-…) أو إيميله.</p>
     </div>
     <div class="field"><label>تبعت إيه؟</label>
       <div class="segmented">
@@ -188,8 +188,8 @@ const Sharing = (() => {
       ${files.length ? `<div class="sharegroup"><span class="tiny">ملفات</span>${files.map(item).join('')}</div>` : ''}
       ${!folders.length && !files.length ? `<p class="hint">لسه مفيش ملفات ولا فولدرات. سجّل فاتورة وصوّرها الأول.</p>` : ''}
     </div>`}
-    <div class="savebar"><button class="btn btn-primary btn-save" type="button" data-act="shareSend" ${(count && backend.ready) ? '' : 'disabled'}>${backend.ready ? label : 'مستني الخدمة'}</button></div>
-    <p class="hint">${backend.ready ? '' : 'الخدمة لسه مش متوصلة: البعثة بتتسجل ومش بتوصل لحد ما تتوصل.'}</p>`;
+    <div class="savebar"><button class="btn btn-primary btn-save" type="button" data-act="shareSend" ${(count && backend.ready) ? '' : 'disabled'}>${backend.ready ? label : 'المشاركة مش شغالة لسه'}</button></div>
+    <p class="hint">${backend.ready ? '' : 'المشاركة لسه مش شغالة، فالبعثة بتتسجل عندك ومش بتوصل لحد.'}</p>`;
   };
 
   return { store, backend, load, save, reset, copyText, pickable, recipientOk, makeId, accountSheet, shareSheet, rangeKeys, RANGES };
