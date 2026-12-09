@@ -1490,7 +1490,9 @@ const V = (() => {
   /* البحث بيشمل الفواتير ببنود: رقم، عميل، اسم بند، أو مبلغ */
   const invList = (S) => {
     const q = String(S.q || '').trim();
-    const all = (S.invoices || []).slice();
+    let all = (S.invoices || []).slice();
+    /* فولدر مفتوح = فواتيره بس، زي الملفات */
+    if (S.folder) all = all.filter((inv) => inv.folderId === S.folder);
     if (!q) return all;
     const n = U.digits(q).replace(',', '.');
     return all.filter((inv) => String(inv.no).indexOf(n) > -1 || String(inv.customer || '').indexOf(q) > -1
@@ -1538,10 +1540,16 @@ const V = (() => {
     })()}
     ${(S.invoices || []).length ? `<div class="section" style="margin-top:6px">
       <div class="section-head"><h2>فواتير ببنود</h2><span class="tiny">${invList(S).length}${invList(S).length !== S.invoices.length ? ' من ' + S.invoices.length : ''}</span></div>
-      <div class="card" style="padding:4px 16px"><div class="rows">${invList(S).sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).map((inv) => `<button class="row" type="button" data-act="openInvoiceView" data-id="${esc(inv.id)}">
-        <span class="row-main"><span class="row-title">فاتورة ${esc(inv.no)}${inv.customer ? ' · ' + esc(inv.customer) : ''}</span><span class="row-sub">${esc(fmtDate(inv.date))} · ${(inv.items || []).length} ${(inv.items || []).length === 1 ? 'بند' : 'بنود'}</span></span>
-        <span class="row-end"><span class="row-amount num">${money(inv.total || 0)}</span>${inv.payment === 'credit' && !inv.collectedAt ? '<span class="pill pill-amber">آجل</span>' : ''}</span>
-      </button>`).join('')}</div></div>
+      <div class="card" style="padding:4px 16px"><div class="rows">${invList(S).sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).map((inv) => {
+        const fname = (S.folders.filter((x) => x.id === inv.folderId)[0] || {}).name || '';
+        const counted = !!(inv.walletEntryId && (S.entries || []).some((e) => e.id === inv.walletEntryId));
+        const bits = [fmtDate(inv.date), (inv.items || []).length + ' ' + ((inv.items || []).length === 1 ? 'بند' : 'بنود')];
+        if (fname) bits.push(fname);
+        return `<button class="row" type="button" data-act="openInvoiceView" data-id="${esc(inv.id)}">
+        <span class="row-main"><span class="row-title">فاتورة ${esc(inv.no)}${inv.customer ? ' · ' + esc(inv.customer) : ''}</span><span class="row-sub">${esc(bits.join(' · '))}</span></span>
+        <span class="row-end"><span class="row-amount num">${money(inv.total || 0)}</span>${!counted ? '<span class="pill">مش محسوبة</span>' : ''}${inv.payment === 'credit' && !inv.collectedAt ? '<span class="pill pill-amber">آجل</span>' : ''}</span>
+      </button>`;
+      }).join('')}</div></div>
     </div>` : ''}`;
 
     if (f) {

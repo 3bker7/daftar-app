@@ -78,7 +78,8 @@ const HINT_TEXT = {
   planAudit: 'الفحص بيعيد حساب كل قسط من الدفعات اللي سجلتها، ويوريك الفرق قبل ما تغيّر أي حاجة.',
   friendFile: 'الملف اللي صاحبك بعته من Ingobia بينزل على تليفونك (لو جالك على واتساب، نزّله الأول)، وبعدين افتحه من هنا. هيتضاف للعرض بس — مابيدخلش في حساباتك.',
   folderBudget: 'ميزانية الفولدر للفولدر نفسه في الشهر: لو صرفت منه أكتر بتبقى حمرا. مفيش ميزانية واحدة للشهر كله، الشهر هو مجموع اللي صرفته.',
-  invPick: 'تقدر تختار العميل من عملاء الشركة، والصنف من أصناف المخزن، وتكتب بنفسك زي الأول عادي.'
+  invPick: 'تقدر تختار العميل من عملاء الشركة، والصنف من أصناف المخزن، وتكتب بنفسك زي الأول عادي.',
+  invWallet: 'الفاتورة ليها مكان في فواتيري زي أي ملف. لو اخترت «داخلة» أو «خارجة» بيتسجل معاها حركة في المحفظة بنفس المبلغ والتاريخ والفولدر، وأي تعديل في الفاتورة بيتعدل في الحركة. ولو خليتها «فاتورة بس» مش بتتحسب في أي إجمالي.'
 };
 function hintSeen(k) { return !!(S.hints && S.hints[k]); }
 async function hintDone(k) {
@@ -1512,6 +1513,21 @@ function invoiceDocFormHTML(inv) {
       </select>
     </div>
     <div class="field">
+      <label for="id-folder">الفولدر <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+      <input class="input" id="id-folder" name="folder" list="invFolderList" value="${U.esc(inv && inv.folderId ? ((S.folders.filter((f) => f.id === inv.folderId)[0] || {}).name || '') : '')}" placeholder="اسم فولدر موجود أو فولدر جديد">
+      <datalist id="invFolderList">${(S.folders || []).map((f) => `<option value="${U.esc(f.name)}"></option>`).join('')}</datalist>
+    </div>
+    <div class="field">
+      <label for="id-wallet">الفلوس</label>
+      <select class="select" id="id-wallet" name="wallet">
+        <option value=""${invWalletDir(inv) === '' ? ' selected' : ''}>فاتورة بس — مش محسوبة</option>
+        <option value="in"${invWalletDir(inv) === 'in' ? ' selected' : ''}>داخلة للمحفظة</option>
+        <option value="out"${invWalletDir(inv) === 'out' ? ' selected' : ''}>خارجة من المحفظة</option>
+      </select>
+      ${inv && inv.payment === 'credit' ? '<p class="hint" style="margin-top:6px">الآجلة مش بتتحسب دلوقتي. لما تدوس «اتحصّلت» بيتسجل المبلغ في المحفظة على الاتجاه اللي اخترته هنا.</p>' : ''}
+      ${hintBox('invWallet')}
+    </div>
+    <div class="field">
       <label for="id-note">ملاحظة <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
       <input class="input" id="id-note" name="note" value="${U.esc(inv ? inv.note || '' : '')}" placeholder="مثال: البضاعة مستردة خلال 14 يوم">
     </div>
@@ -1566,6 +1582,12 @@ async function saveInvoiceDoc(form) {
   await DB.put('meta', { k: 'shop', v: shop });
   const ctx = sheetCtx || {};
   const base = ctx.inv || {};
+  const prev = base.id ? (S.invoices || []).filter((x) => x.id === base.id)[0] : null;
+  /* الفولدر بيتعمل لو مش موجود، والفاتورة بتبقى جواه زي أي ملف */
+  const folderName = (fd.get('folder') || '').toString().trim();
+  const folderId = folderName ? await resolveFolder(folderName) : null;
+  const walletRaw = (fd.get('wallet') || '').toString();
+  const dir = walletRaw === 'in' || walletRaw === 'out' ? walletRaw : '';
   const inv = {
     id: base.id || U.uid(),
     no: base.id ? base.no : nextInvoiceNo(),
@@ -1578,16 +1600,109 @@ async function saveInvoiceDoc(form) {
     total: t.total,
     note: (fd.get('note') || '').toString().trim(),
     payment: (fd.get('payment') || '').toString() === 'credit' ? 'credit' : 'cash',
+    folderId,
+    walletDir: dir || null,
     collectedAt: base.collectedAt || null,
     walletEntryId: base.walletEntryId || null,
     createdAt: base.createdAt || new Date().toISOString()
   };
-  if (inv.payment === 'cash') inv.collectedAt = inv.collectedAt || null;
   if (await DB.put('invoices', inv) === false) { toast('الفاتورة ماحفظتش، جرّب تاني'); return; }
   S.invoices = (S.invoices || []).filter((x) => x.id !== inv.id).concat([inv]);
+
+  /* الفلوس: النقدية بتتسجل مع الفاتورة على طول، والآجلة بتستنى «اتحصّلت» */
+  const linked = invoiceEntryOf(inv);
+  const cash = inv.payment === 'cash';
+  if (dir && !linked && cash) {
+    if (!(await invoiceEntryWrite(inv, dir))) {
+      /* الحركة ماتكتبتش: الفاتورة ترجع زي ما كانت، مفيش نص حاجة */
+      if (prev) { await DB.put('invoices', prev); S.invoices = S.invoices.map((x) => (x.id === prev.id ? prev : x)); }
+      else { await DB.del('invoices', inv.id); S.invoices = S.invoices.filter((x) => x.id !== inv.id); }
+      toast('الفاتورة ماحفظتش مع الحركة، فمفيش حاجة اتسجلت. جرّب تاني');
+      return;
+    }
+  } else if (dir && linked && cash) {
+    if (!(await invoiceEntrySync(inv, linked, dir))) { toast('الفاتورة اتحفظت، والحركة ماتعدلتش. جرّب تاني'); closeSheet(); render(); return; }
+  } else if (!dir && linked) {
+    if (!(await invoiceEntryDrop(inv, linked))) { toast('الفاتورة اتحفظت، والحركة ماتشالتش. جرّب تاني'); closeSheet(); render(); return; }
+  }
   closeSheet();
   render();
-  toast(base.id ? 'اتحفظت' : 'الفاتورة اتحفظت');
+  toast(base.id ? 'اتحفظت' : (dir && cash ? 'الفاتورة اتحفظت واتسجلت في المحفظة' : 'الفاتورة اتحفظت'));
+}
+
+/* ---------- الفلوس اللي جوه الفاتورة ----------
+   الفاتورة ليها حركة واحدة بس في المحفظة، ومربوطة بيها بمعرّفها. أي تعديل في
+   الفاتورة (المبلغ، التاريخ، الاسم، الفولدر) بيبان في الحركة، وأي اتجاه
+   (داخلة/خارجة) بيتخزن على الفاتورة نفسها. */
+function invWalletDir(inv) {
+  if (!inv) return '';
+  if (inv.walletDir === 'in' || inv.walletDir === 'out') return inv.walletDir;
+  if (inv.walletEntryId) {
+    const e = (S.entries || []).filter((x) => x.id === inv.walletEntryId)[0];
+    if (e) return e.type === 'income' ? 'in' : 'out';
+  }
+  return '';
+}
+
+function invoiceEntryOf(inv) {
+  if (!inv || !inv.walletEntryId) return null;
+  return (S.entries || []).filter((e) => e.id === inv.walletEntryId)[0] || null;
+}
+
+function invoiceEntryFields(inv, dir, prev) {
+  const base = prev || {};
+  return {
+    id: base.id || U.uid(),
+    title: 'فاتورة رقم ' + inv.no + (inv.customer ? ' · ' + inv.customer : ''),
+    amount: invNet(inv) || Number(inv.total) || 0,
+    date: inv.date || U.todayISO(),
+    folderId: inv.folderId || base.folderId || null,
+    fromFolderId: null,
+    toFolderId: null,
+    ref: '',
+    notes: '',
+    photos: [],
+    docs: [],
+    type: dir === 'in' ? 'income' : 'payment',
+    planId: null,
+    invoiceId: inv.id,
+    createdAt: base.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    opId: base.opId || U.uid()
+  };
+}
+
+async function invoiceEntryWrite(inv, dir) {
+  const ent = invoiceEntryFields(inv, dir, null);
+  if (await DB.put('entries', ent) === false) return false;
+  S.entries = (S.entries || []).filter((e) => e.id !== ent.id).concat([ent]);
+  const nx = Object.assign({}, inv, { walletEntryId: ent.id, walletDir: dir });
+  if (await DB.put('invoices', nx) === false) {
+    await DB.del('entries', ent.id);
+    S.entries = S.entries.filter((e) => e.id !== ent.id);
+    return false;
+  }
+  S.invoices = (S.invoices || []).map((x) => (x.id === nx.id ? nx : x));
+  return true;
+}
+
+async function invoiceEntrySync(inv, ent, dir) {
+  const nx = invoiceEntryFields(inv, dir, ent);
+  if (await DB.put('entries', nx) === false) return false;
+  S.entries = (S.entries || []).map((e) => (e.id === nx.id ? nx : e));
+  const iv = Object.assign({}, inv, { walletDir: dir });
+  await DB.put('invoices', iv);
+  S.invoices = (S.invoices || []).map((x) => (x.id === iv.id ? iv : x));
+  return true;
+}
+
+async function invoiceEntryDrop(inv, ent) {
+  if (await DB.del('entries', ent.id) === false) return false;
+  S.entries = (S.entries || []).filter((e) => e.id !== ent.id);
+  const iv = Object.assign({}, inv, { walletEntryId: null, walletDir: null });
+  await DB.put('invoices', iv);
+  S.invoices = (S.invoices || []).map((x) => (x.id === iv.id ? iv : x));
+  return true;
 }
 
 function invoicePrintable(inv) {
@@ -1633,7 +1748,7 @@ function invoiceSheetHTML(inv) {
       <span class="row-amount num">${U.money(Math.round((Number(it.qty) || 0) * (Number(it.price) || 0) * 100) / 100)}</span>
     </div>`).join('');
   return `<div class="card" style="padding:14px 16px">
-      <div class="tiny">فاتورة رقم ${U.esc(inv.no)} · ${U.esc(U.fmtDate(inv.date))}</div>
+      <div class="tiny">فاتورة رقم ${U.esc(inv.no)} · ${U.esc(U.fmtDate(inv.date))}${inv.folderId ? ' · ' + U.esc((S.folders.filter((f) => f.id === inv.folderId)[0] || {}).name || '') : ''}</div>
       ${inv.customer ? `<div style="margin-top:6px">العميل: <b>${U.esc(inv.customer)}</b>${inv.phone ? ' · ' + U.esc(inv.phone) : ''}</div>` : ''}
       <div class="rows" style="margin-top:10px">${rows}</div>
       <div style="display:flex;justify-content:space-between;margin-top:10px" class="tiny"><span>المجموع</span><span class="num">${U.money(inv.sub || 0)}</span></div>
@@ -1691,11 +1806,13 @@ function invoiceMoneyHTML(inv) {
   if (credit) {
     html += `<div class="notice notice-info" style="margin-top:12px"><div>آجل: ${U.money(inv.total || 0)} لسه ماتحصّلتش.</div></div>
       <button class="btn btn-sm btn-block" type="button" data-act="invCollected" data-id="${U.esc(inv.id)}" style="margin-top:8px">اتحصّلت</button>`;
-  } else if (walletOn) {
-    if (inv.walletEntryId && (S.entries || []).some((e) => e.id === inv.walletEntryId)) html += `<p class="tiny" style="margin-top:12px">اتسجلت في المحفظة.</p>`;
-    else {
-      /* آجلة اتحصّلت وفلوسها لسه مش في المحفظة: تنبيه صريح مش زرار ساكت */
-      if (inv.collectedAt) html += `<div class="notice notice-warn" style="margin-top:12px">${V.icon.alert || ''}<div>الفاتورة اتحصّلت ولسه ماتسجلتش في المحفظة.</div></div>`;
+  } else if (inv.walletEntryId && (S.entries || []).some((e) => e.id === inv.walletEntryId)) {
+    if (walletOn) html += `<p class="tiny" style="margin-top:12px">اتسجلت في المحفظة.</p>`;
+  } else {
+    /* فاتورة بس: مكتوب عليها بالنص إنها مش محسوبة، عشان محدش يفتكر إنه صرفها ونسي */
+    html += `<div class="notice notice-info" style="margin-top:12px"><div>فاتورة بس — مش محسوبة في المحفظة ولا في مصاريف الشهر.</div></div>`;
+    if (walletOn) {
+      if (inv.collectedAt) html += `<div class="notice notice-warn" style="margin-top:8px">${V.icon.alert || ''}<div>الفاتورة اتحصّلت ولسه ماتسجلتش في المحفظة.</div></div>`;
       html += `<button class="btn btn-sm btn-block" type="button" data-act="invToWallet" data-id="${U.esc(inv.id)}" style="margin-top:${inv.collectedAt ? '8px' : '12px'}">سجّل الفلوس في المحفظة</button>`;
     }
   }
@@ -3596,6 +3713,13 @@ const clickAction = async (ev) => {
       const nx = Object.assign({}, inv, { collectedAt: U.todayISO() });
       if (await DB.put('invoices', nx) === false) { toast('مقدرتش أحفظ، جرّب تاني'); break; }
       S.invoices = S.invoices.map((x) => (x.id === nx.id ? nx : x));
+      /* اختار اتجاه الفلوس وقت الإنشاء؟ يبقى التحصيل بيسجلها على طول */
+      const dir = invWalletDir(nx);
+      if (dir && !invoiceEntryOf(nx)) {
+        if (!(await invoiceEntryWrite(nx, dir))) { toast('اتحصّلت، والفلوس ماتسجلتش في المحفظة. جرّب من جوه الفاتورة'); render(); openInvoiceView(nx.id); break; }
+        render(); openInvoiceView(nx.id); toast('اتحصّلت واتسجلت في المحفظة');
+        break;
+      }
       render(); openInvoiceView(nx.id); toast('اتحصّلت');
       break;
     }
