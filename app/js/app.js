@@ -1439,7 +1439,8 @@ function invoicePrintable(inv) {
     <table><tr><th>#</th><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr>${rows}</table>
     <div class="tot">المجموع: ${U.moneyNum(inv.sub || 0)} ج.م<br>
       ${inv.discount ? 'الخصم: ' + U.moneyNum(inv.discount) + ' ج.م<br>' : ''}
-      <b>الإجمالي: ${U.moneyNum(inv.total || 0)} ج.م</b></div>
+      <b>الإجمالي: ${U.moneyNum(inv.total || 0)} ج.م</b>
+      ${invReturned(inv) ? '<br>مرتجع: ' + U.moneyNum(invReturned(inv)) + ' ج.م<br><b>الصافي: ' + U.moneyNum(invNet(inv)) + ' ج.م</b>' : ''}</div>
     ${inv.note ? `<p class="muted">${U.esc(inv.note)}</p>` : ''}
     </body></html>`;
 }
@@ -1460,15 +1461,50 @@ function invoiceSheetHTML(inv) {
       ${inv.discount ? `<div style="display:flex;justify-content:space-between" class="tiny"><span>الخصم</span><span class="num">${U.money(inv.discount)}</span></div>` : ''}
       <div style="display:flex;justify-content:space-between;margin-top:6px;font-weight:700"><span>الإجمالي</span><span class="num">${U.money(inv.total || 0)}</span></div>
     </div>
+    ${invReturnsHTML(inv)}
     ${invoiceMoneyHTML(inv)}
     <div class="actiongrid" style="margin-top:12px">
       <button class="btn btn-sm btn-primary" type="button" data-act="printInvoice" data-id="${U.esc(inv.id)}">${V.icon.down || ''} طباعة أو حفظ PDF</button>
       <button class="btn btn-sm" type="button" data-act="editInvoice" data-id="${U.esc(inv.id)}">تعديل</button>
+      <button class="btn btn-sm" type="button" data-act="invReturn" data-id="${U.esc(inv.id)}">مرتجع</button>
     </div>
     <p class="hint">من شاشة الطباعة تقدر تحفظها PDF أو تطبعها أو تبعتها واتساب.</p>`;
 }
 
 /* الفلوس بتاعة الفاتورة: آجل لحد ما تتحصّل، وبعدها زرار صريح للمحفظة (مش بيتسجل لوحده) */
+/* مرتجع فاتورة (إشعار دائن): بيتحسب من البنود، ومابيلمسش المحفظة غير بزرار صريح */
+function invReturned(inv) { return Math.round((inv.returns || []).reduce((n, r) => n + (Number(r.total) || 0), 0) * 100) / 100; }
+function invNet(inv) { return Math.round(((Number(inv.total) || 0) - invReturned(inv)) * 100) / 100; }
+function invRetQty(inv, idx) { return (inv.returns || []).reduce((n, r) => n + ((r.items || []).filter((x) => x.idx === idx)[0] || { qty: 0 }).qty, 0); }
+function invReturnsHTML(inv) {
+  const rs = inv.returns || [];
+  if (!rs.length) return '';
+  const walletOn = Profile.has('daily');
+  return `<div class="card" style="padding:12px 16px;margin-top:10px">
+    <div style="font-weight:600">مرتجع</div>
+    ${rs.map((r) => `<div class="row" style="display:flex;gap:8px;align-items:center;padding:8px 0">
+      <span class="row-main" style="flex:1;min-width:0"><span class="row-title">${U.esc(U.fmtDate(r.date))}</span>
+        <span class="row-sub">${(r.items || []).map((x) => U.esc(x.name) + ' × ' + U.esc(x.qty)).join('، ')}</span></span>
+      <span class="row-amount num">−${U.money(r.total)}</span></div>
+      ${walletOn && inv.walletEntryId && !r.walletEntryId ? `<button class="btn btn-sm btn-block" type="button" data-act="invReturnWallet" data-id="${U.esc(inv.id)}" data-rid="${U.esc(r.id)}">سجّل المرتجع كمصروف في المحفظة</button>` : ''}
+      ${r.walletEntryId ? '<p class="tiny">اتسجل في المحفظة.</p>' : ''}`).join('')}
+    <div style="display:flex;justify-content:space-between;margin-top:8px;font-weight:700"><span>الصافي بعد المرتجع</span><span class="num">${U.money(invNet(inv))}</span></div>
+  </div>`;
+}
+function invReturnFormHTML(inv) {
+  const rows = (inv.items || []).map((it, i) => {
+    const left = Math.max(0, (Number(it.qty) || 0) - invRetQty(inv, i));
+    return `<div class="field-row" style="align-items:center">
+      <div style="flex:1"><div class="row-title">${U.esc(it.name)}</div><div class="tiny">اتباع ${U.esc(it.qty)} · متاح يرجع ${left}</div></div>
+      <input class="input num ret-qty" data-idx="${i}" type="number" inputmode="decimal" min="0" max="${left}" step="any" placeholder="0" ${left ? '' : 'disabled'} style="width:90px">
+    </div>`;
+  }).join('');
+  return `<p class="hint" style="margin-top:0">اكتب الكمية اللي رجعت من كل بند. المبلغ بيتحسب بسعر الفاتورة${inv.discount ? ' والخصم متوزع' : ''}.</p>
+    <div id="invReturnBox" data-id="${U.esc(inv.id)}">${rows}</div>
+    <div class="formfoot"><button class="btn btn-primary" type="button" data-act="invReturnGo" data-id="${U.esc(inv.id)}">سجّل المرتجع</button>
+    <button class="btn btn-ghost" type="button" data-act="closeSheet">إلغاء</button></div>`;
+}
+
 function invoiceMoneyHTML(inv) {
   const walletOn = Profile.has('daily');
   const credit = inv.payment === 'credit' && !inv.collectedAt;
@@ -3243,6 +3279,44 @@ const clickAction = async (ev) => {
     }
     case 'openPlanDues': openPlanDues(id); break;
     case 'newInvoiceDoc': openInvoiceDoc(null); break;
+    case 'invReturn': {
+      const inv = (S.invoices || []).find((x) => x.id === id);
+      if (inv) openSheet('مرتجع فاتورة ' + inv.no, invReturnFormHTML(inv), 'فواتيري');
+      break;
+    }
+    case 'invReturnGo': {
+      const inv = (S.invoices || []).find((x) => x.id === id);
+      if (!inv) break;
+      const items = []; let sub = 0;
+      document.querySelectorAll('#invReturnBox .ret-qty').forEach((el) => {
+        const i = Number(el.dataset.idx); const it = inv.items[i];
+        const q = Number(U.digits(String(el.value || '')).replace(',', '.')) || 0;
+        const left = Math.max(0, (Number(it.qty) || 0) - invRetQty(inv, i));
+        if (q > 0) { items.push({ idx: i, name: it.name, qty: Math.min(q, left), price: Number(it.price) || 0, over: q > left + 1e-9 }); }
+      });
+      if (!items.length) { toast('اكتب كمية على بند واحد على الأقل'); break; }
+      if (items.some((x) => x.over)) { toast('الكمية أكبر من اللي اتباع'); break; }
+      items.forEach((x) => { sub += x.qty * x.price; delete x.over; });
+      const ratio = Number(inv.sub) > 0 ? (Number(inv.total) || 0) / Number(inv.sub) : 1;
+      const total = Math.round(sub * ratio * 100) / 100;
+      const nx = Object.assign({}, inv, { returns: (inv.returns || []).concat([{ id: U.uid(), date: U.todayISO(), items, total, walletEntryId: null }]) });
+      if (await DB.put('invoices', nx) === false) { toast('المرتجع ماتسجلش، جرّب تاني'); break; }
+      S.invoices = S.invoices.map((x) => (x.id === nx.id ? nx : x));
+      render(); openInvoiceView(nx.id); toast('اتسجل المرتجع');
+      break;
+    }
+    case 'invReturnWallet': {
+      const inv = (S.invoices || []).find((x) => x.id === id);
+      const r = inv && (inv.returns || []).find((x) => x.id === t.dataset.rid);
+      if (!inv || !r || r.walletEntryId) break;
+      const nid = U.uid();
+      const ent = { id: nid, title: 'مرتجع فاتورة رقم ' + inv.no + (inv.customer ? ' · ' + inv.customer : ''), amount: r.total, date: U.todayISO(), folderId: null, fromFolderId: null, toFolderId: null, ref: '', notes: '', photos: [], docs: [], type: 'payment', planId: null, invoiceId: inv.id, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), opId: U.uid() };
+      if (await DB.put('entries', ent) === false) { toast('ماتسجلش، جرّب تاني'); break; }
+      const nx = Object.assign({}, inv, { returns: inv.returns.map((x) => (x.id === r.id ? Object.assign({}, x, { walletEntryId: nid }) : x)) });
+      await DB.put('invoices', nx);
+      await load(); render(); openInvoiceView(nx.id); toast('اتسجل في المحفظة');
+      break;
+    }
     case 'invCollected': {
       const inv = (S.invoices || []).find((x) => x.id === id);
       if (!inv) break;
@@ -3256,7 +3330,7 @@ const clickAction = async (ev) => {
       const inv = (S.invoices || []).find((x) => x.id === id);
       if (!inv || (inv.walletEntryId && (S.entries || []).some((e) => e.id === inv.walletEntryId))) break;
       closeSheet();
-      setTimeout(() => openEntryForm({ type: 'income', amount: inv.total || 0, title: 'فاتورة رقم ' + inv.no + (inv.customer ? ' · ' + inv.customer : ''), invoiceId: inv.id, catId: 'sales', lockCat: true, date: (inv.payment === 'credit' ? inv.collectedAt : inv.date) || U.todayISO() }), 260);
+      setTimeout(() => openEntryForm({ type: 'income', amount: invNet(inv) || 0, title: 'فاتورة رقم ' + inv.no + (inv.customer ? ' · ' + inv.customer : ''), invoiceId: inv.id, catId: 'sales', lockCat: true, date: (inv.payment === 'credit' ? inv.collectedAt : inv.date) || U.todayISO() }), 260);
       break;
     }
     case 'invAddItem': invDraft.items.push({ name: '', qty: 1, price: '' }); refreshInvoiceTotals(); break;

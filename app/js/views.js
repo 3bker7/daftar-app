@@ -1456,6 +1456,17 @@ const V = (() => {
     return out.sort((a, b) => String((b.doc && b.doc.date) || '').localeCompare(String((a.doc && a.doc.date) || '')));
   };
 
+  /* البحث بيشمل الفواتير ببنود: رقم، عميل، اسم بند، أو مبلغ */
+  const invList = (S) => {
+    const q = String(S.q || '').trim();
+    const all = (S.invoices || []).slice();
+    if (!q) return all;
+    const n = U.digits(q).replace(',', '.');
+    return all.filter((inv) => String(inv.no).indexOf(n) > -1 || String(inv.customer || '').indexOf(q) > -1
+      || (inv.items || []).some((it) => String(it.name || '').indexOf(q) > -1)
+      || String(Number(inv.total) || 0).indexOf(n) > -1 || String(inv.note || '').indexOf(q) > -1);
+  };
+
   const archive = (S) => {
     const list = visibleEntries(S);
     const limit = Math.max(PAGE_SIZE, Number(S.limit) || PAGE_SIZE);
@@ -1489,8 +1500,8 @@ const V = (() => {
       <button class="btn btn-quiet btn-block" type="button" data-act="openShare">${icon.share} شارك ملف أو فولدر</button>
     </div>
     ${(S.invoices || []).length ? `<div class="section" style="margin-top:6px">
-      <div class="section-head"><h2>فواتير ببنود</h2><span class="tiny">${S.invoices.length}</span></div>
-      <div class="card" style="padding:4px 16px"><div class="rows">${S.invoices.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).map((inv) => `<button class="row" type="button" data-act="openInvoiceView" data-id="${esc(inv.id)}">
+      <div class="section-head"><h2>فواتير ببنود</h2><span class="tiny">${invList(S).length}${invList(S).length !== S.invoices.length ? ' من ' + S.invoices.length : ''}</span></div>
+      <div class="card" style="padding:4px 16px"><div class="rows">${invList(S).sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).map((inv) => `<button class="row" type="button" data-act="openInvoiceView" data-id="${esc(inv.id)}">
         <span class="row-main"><span class="row-title">فاتورة ${esc(inv.no)}${inv.customer ? ' · ' + esc(inv.customer) : ''}</span><span class="row-sub">${esc(fmtDate(inv.date))} · ${(inv.items || []).length} ${(inv.items || []).length === 1 ? 'بند' : 'بنود'}</span></span>
         <span class="row-amount num">${money(inv.total || 0)}</span>
       </button>`).join('')}</div></div>
@@ -1728,7 +1739,6 @@ const V = (() => {
           <button class="btn btn-sm" type="button" data-act="import">${icon.up} رجّع نسخة</button>
           <button class="btn btn-sm" type="button" data-act="exportCsv">${icon.down} نزّل جدول</button>
         </div>
-        ${hintBox('backup')}
         <p class="hint">${S.entries.length} سجل · ${photos} صورة · ${size} · ${esc(bst.text)}</p>
         ${Native ? `<p class="hint">النسخة الأوتوماتيك: كل سبت التطبيق بيعمل نسخة لوحده في مجلد التنزيلات/Ingobia، وبيحتفظ بآخر ٤ نسخ.${S.auto && S.auto.count ? ' عندك ' + S.auto.count + ' نسخة أوتوماتيك.' : ''}${S.auto && S.auto.fail ? ' آخر محاولة فشلت، جرّب تصدّر بإيدك.' : ''}</p>` : ''}
         ${bst.stale && S.entries.length ? `<div class="notice notice-warn">${icon.alert}<div><b>${bst.never ? 'مفيش نسخة احتياطية لسه.' : 'عدّت ' + U.dayWord(bst.days) + ' من غير نسخة.'}</b> لو الموبايل ضاع، مفيش حاجة ترجع.<div style="margin-top:8px"><button class="btn btn-sm btn-primary" type="button" data-act="export">${icon.down} صدّر نسخة دلوقتي</button></div></div></div>` : ''}
@@ -1778,5 +1788,5 @@ const V = (() => {
       <p class="tiny" style="text-align:center">Ingobia — بياناتك على جهازك، بإثبات كل دفعة.</p>`;
   };
 
-  return { catIcon, sectionPreview, SECTIONS, dataBroken, drawerList, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, STORE_CATS, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
+  return { invList, catIcon, sectionPreview, SECTIONS, dataBroken, drawerList, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, STORE_CATS, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
 })();
