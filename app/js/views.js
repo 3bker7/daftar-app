@@ -80,8 +80,29 @@ const V = (() => {
     return false;
   };
 
+  /* المحفظة مقفولة = عالمها مقفول: فواتيري مابيعرضش حركاتها ولا فولدرات فئاتها.
+     إخفاء بس، مفيش سجل بيتمسح، وأول ما المحفظة ترجع كل حاجة تبان تاني */
+  const CAT_NAMES = (Categories.LIST || []).map((c) => String(c.name || '').trim());
+  const walletOff = () => !Profile.has('daily');
+  const isWalletMove = (e) => {
+    if (!e) return false;
+    if (e.src === 'wallet') return true;
+    if (e.planId || e.invoiceId) return false;
+    if ((e.docs || []).length || (e.photos || []).length) return false;
+    const f = e.folderId ? S.folders.filter((x) => x.id === e.folderId)[0] : null;
+    if (!f) return true;
+    return CAT_NAMES.indexOf(String(f.name || '').trim()) > -1;
+  };
+  const shownEntries = (list) => (walletOff() ? (list || []).filter((e) => !isWalletMove(e)) : (list || []));
+  const shownFolders = (S) => (S.folders || []).filter((f) => {
+    if (!walletOff()) return true;
+    if (CAT_NAMES.indexOf(String(f.name || '').trim()) < 0) return true;
+    const inside = (S.entries || []).filter((e) => e.folderId === f.id);
+    return inside.some((e) => !isWalletMove(e));
+  });
+
   const visibleEntries = (S) => {
-    let list = S.entries;
+    let list = shownEntries(S.entries);
     if (S.folder) list = list.filter((e) => e.folderId === S.folder);
     if (S.monthFilter) list = list.filter((e) => String(e.date || '').slice(0, 7) === S.monthFilter);
     if (S.q) list = list.filter((e) => matchQ(e, S.q, S));
@@ -194,7 +215,7 @@ const V = (() => {
       plans: S.plans.length,
       company: Company.state.customers.length,
       store: Stock.state.items.length,
-      archive: S.entries.length,
+      archive: shownEntries(S.entries).length,
       friends: (Friends.list || []).length
     };
     const current = S.tab;
@@ -262,7 +283,7 @@ const V = (() => {
     if (has('archive')) {
       const photos = S.entries.reduce((n, e) => n + ((e.photos || []).length), 0);
       const docs = S.entries.reduce((n, e) => n + ((e.docs || []).length), 0);
-      cards.push({ tab: 'archive', name: 'فواتيري وملفاتي', icon: 'receipt', big: `${S.entries.length}`, unit: S.entries.length === 1 ? 'سجل' : 'سجل', line: `${photos} صورة · ${docs} ملف`, bad: false });
+      cards.push({ tab: 'archive', name: 'فواتيري وملفاتي', icon: 'receipt', big: `${shownEntries(S.entries).length}`, unit: S.entries.length === 1 ? 'سجل' : 'سجل', line: `${photos} صورة · ${docs} ملف`, bad: false });
     }
     if (has('friends')) {
       const list = Friends.list || [];
@@ -441,7 +462,7 @@ const V = (() => {
       .map((p) => { const d = Plans.unpaid(p).find((x) => x.due >= todayD); return d ? { p, sum: Plans.summary(p), due: d.due, left: Plans.dueLeft(p, d) } : null; })
       .filter(Boolean)
       .sort((a, b) => String(a.due).localeCompare(String(b.due)))[0];
-    const recent = sortedEntries(S.entries).slice(0, 2);
+    const recent = shownEntries(sortedEntries(S.entries)).slice(0, 2);
     const cats = rep.rows.slice(0, 4);
 
     const cards = Profile.cards();
@@ -1479,7 +1500,7 @@ const V = (() => {
       sortedEntries(S.entries).forEach((e) => { const m = String(e.date || '').slice(0, 7); if (m && seen.indexOf(m) < 0) seen.push(m); });
       return seen.slice(0, 6);
     })();
-    const folderChips = S.folders.slice(0, 6).map((fo) => `<button class="chip${S.folder === fo.id ? ' on' : ''}" type="button" data-act="openFolder" data-id="${esc(fo.id)}">${esc(fo.name)}</button>`).join('');
+    const folderChips = shownFolders(S).slice(0, 6).map((fo) => `<button class="chip${S.folder === fo.id ? ' on' : ''}" type="button" data-act="openFolder" data-id="${esc(fo.id)}">${esc(fo.name)}</button>`).join('');
     let html = `<div class="searchwrap">
       ${icon.search}
       <input class="search" id="q" type="search" placeholder="دوّر بالاسم أو بالمبلغ" value="${esc(S.q)}" autocomplete="off">
@@ -1503,7 +1524,7 @@ const V = (() => {
       <div class="section-head"><h2>فواتير ببنود</h2><span class="tiny">${invList(S).length}${invList(S).length !== S.invoices.length ? ' من ' + S.invoices.length : ''}</span></div>
       <div class="card" style="padding:4px 16px"><div class="rows">${invList(S).sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).map((inv) => `<button class="row" type="button" data-act="openInvoiceView" data-id="${esc(inv.id)}">
         <span class="row-main"><span class="row-title">فاتورة ${esc(inv.no)}${inv.customer ? ' · ' + esc(inv.customer) : ''}</span><span class="row-sub">${esc(fmtDate(inv.date))} · ${(inv.items || []).length} ${(inv.items || []).length === 1 ? 'بند' : 'بنود'}</span></span>
-        <span class="row-amount num">${money(inv.total || 0)}</span>
+        <span class="row-end"><span class="row-amount num">${money(inv.total || 0)}</span>${inv.payment === 'credit' && !inv.collectedAt ? '<span class="pill pill-amber">آجل</span>' : ''}</span>
       </button>`).join('')}</div></div>
     </div>` : ''}`;
 

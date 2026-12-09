@@ -1114,6 +1114,12 @@ async function saveEntry(form) {
       updatedAt: new Date().toISOString(),
       opId: base.opId || (ctx.pre && ctx.pre.opId) || U.uid()
     };
+    /* من فين اتسجل: حركة محفظة ولا فاتورة/قسط. فواتيري بيستخدم العلامة دي
+       عشان مايعرضش حركات المحفظة لما عالم المحفظة يبقى مقفول */
+    if (!entry.src) {
+      const bare = !entry.docs.length && !entry.photos.length && !entry.planId && !entry.invoiceId;
+      entry.src = (ctx.pre && ctx.pre.src) || (bare ? 'wallet' : null);
+    }
     if (!base.id && S.entries.some((x) => x.opId && x.opId === entry.opId)) return;
     /* الدفع على قسط: الفلوس بتتحسب على أقدم قسط مفتوح، والجزء الباقي بيفضل مفتوح ومتأخر.
        بنرفض بس لو المبلغ أكبر من اللي عليه، أو لو العدد اللي اختاره المبلغ مش مغطيه. */
@@ -1464,7 +1470,7 @@ function invoiceSheetHTML(inv) {
     ${invReturnsHTML(inv)}
     ${invoiceMoneyHTML(inv)}
     <div class="actiongrid" style="margin-top:12px">
-      <button class="btn btn-sm btn-primary" type="button" data-act="printInvoice" data-id="${U.esc(inv.id)}">${V.icon.down || ''} طباعة أو حفظ PDF</button>
+      <button class="btn btn-sm btn-primary" style="grid-column:1/-1" type="button" data-act="printInvoice" data-id="${U.esc(inv.id)}">${V.icon.down || ''} طباعة أو حفظ PDF</button>
       <button class="btn btn-sm" type="button" data-act="editInvoice" data-id="${U.esc(inv.id)}">تعديل</button>
       <button class="btn btn-sm" type="button" data-act="invReturn" data-id="${U.esc(inv.id)}">مرتجع</button>
     </div>
