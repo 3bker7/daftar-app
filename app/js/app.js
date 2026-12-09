@@ -1093,13 +1093,21 @@ function openSayConfirm(res) {
 }
 
 function openSayUnknown(res) {
-  const it = res.items.filter((x) => !x.catId)[0];
-  const word = it ? (it.unknownWord || '') : '';
-  const rest = res.items.length - 1;
+  const word = (res.unknown || [])[0] || '';
+  const missCount = res.items.filter((x) => !x.catId).length;
+  const rows = res.items.map((it) => sayRow(it, res.dateLabel)).join('');
+  if (!word) {
+    openSheet('فئة غير مضافة', `<p class="hint" style="margin-top:0">مش لاقي فئة في الجملة. تحب تكمّل من غير فئة، ولا تكتبها تاني؟</p>
+      <div class="rows">${rows}</div>
+      <button class="btn btn-primary btn-block" type="button" data-act="saySkipCat" style="margin-top:12px">كمّل من غير فئة</button>
+      <button class="btn btn-ghost btn-block" type="button" data-act="sayBack" style="margin-top:8px">رجّع اكتب تاني</button>`, 'محفظتي');
+    return;
+  }
   openSheet('فئة غير مضافة', `<p class="hint" style="margin-top:0">فئة غير مضافة، تحب أنشئ فئة «${U.esc(word)}»؟</p>
-    <div class="rows">${sayRow(it, res.dateLabel)}</div>
-    ${rest ? `<p class="hint">وفي ${rest === 1 ? 'حركة تانية' : rest + ' حركات تانية'} في نفس الجملة، هتتسجل معاها.</p>` : ''}
+    <div class="rows">${rows}</div>
+    ${missCount > 1 ? `<p class="hint">الحركات اللي من غير فئة هتاخد الفئة دي كلها.</p>` : ''}
     <button class="btn btn-primary btn-block" type="button" data-act="sayCreateCat" style="margin-top:12px">أنشئ فئة «${U.esc(word)}» وكمّل</button>
+    <button class="btn btn-quiet btn-block" type="button" data-act="saySkipCat" style="margin-top:8px">كمّل من غير فئة</button>
     <button class="btn btn-ghost btn-block" type="button" data-act="sayBack" style="margin-top:8px">سيبها، هكتبها بنفسي</button>`, 'محفظتي');
 }
 
@@ -1116,16 +1124,25 @@ async function sayParse() {
 async function sayCreateCat() {
   const res = sayCtx;
   if (!res) return;
-  const it = res.items.filter((x) => !x.catId)[0];
-  if (!it) return;
-  const word = it.unknownWord;
+  const word = (res.unknown || [])[0] || '';
   if (!word) { toast('مش عارف اسم الفئة من الجملة. اكتبها بنفسك'); return; }
+  /* سؤال واحد للجملة كلها: الفئة الجديدة بتتحط على كل حركة من غير فئة */
   const folderId = await resolveFolder(word);
-  it.catId = 'folder:' + folderId;
-  it.catName = word;
-  it.folderId = folderId;
+  res.items.forEach((it) => {
+    if (it.catId) return;
+    it.catId = 'folder:' + folderId;
+    it.catName = word;
+    it.folderId = folderId;
+  });
   if (res.items.length > 1) { openSayConfirm(res); return; }
-  await openParsedOne(it, res);
+  await openParsedOne(res.items[0], res);
+}
+
+async function saySkipCat() {
+  const res = sayCtx;
+  if (!res) return;
+  if (res.items.length > 1) { openSayConfirm(res); return; }
+  await openParsedOne(res.items[0], res);
 }
 
 async function saySaveAll() {
@@ -3183,6 +3200,7 @@ const clickAction = async (ev) => {
     case 'sayParse': await sayParse(); break;
     case 'sayCreateCat': await sayCreateCat(); break;
     case 'saySaveAll': await saySaveAll(); break;
+    case 'saySkipCat': await saySkipCat(); break;
     case 'sayBack': sayCtx = null; openEntryForm(); break;
     case 'newEntry':
       /* من جوه المخزن، «سجل حركة» بتاعة المحفظة مالهاش معنى: الشيت بيبقى شيت المخزن */

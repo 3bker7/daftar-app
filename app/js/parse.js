@@ -164,21 +164,33 @@ const Parse = (() => {
     'اول': 1, 'الشهر': 1, 'جنيه': 1, 'جنية': 1, 'ج': 1, 'م': 1, 'و': 1, 'ده': 1, 'دي': 1, 'كان': 1
   });
 
-  const findCat = (words) => {
-    /* الأطول الأول: «شغل حر» قبل «شغل»، و«فاتورة الكهربا» قبل «فاتورة» */
-    let best = null;
-    Object.keys(SYNONYMS).forEach((catId) => {
-      SYNONYMS[catId].forEach((word) => {
-        const w = norm(word);
-        if (!w) return;
-        const parts = w.split(' ');
-        const joined = ' ' + words.join(' ') + ' ';
-        if (joined.indexOf(' ' + w + ' ') > -1) {
-          if (!best || w.length > best.word.length) best = { catId, word: w };
-        }
+  /* كل الفئات اللي في الجملة بترتيب مكانها، والأطول بيكسب:
+     «فاتورة الكهربا» قبل «فاتورة»، و«شغل حر» قبل «شغل». */
+  const findCats = (words) => {
+    const hits = [];
+    let i = 0;
+    while (i < words.length) {
+      let best = null;
+      Object.keys(SYNONYMS).forEach((catId) => {
+        SYNONYMS[catId].forEach((word) => {
+          const w = norm(word);
+          if (!w) return;
+          const parts = w.split(' ');
+          let ok = true;
+          for (let k = 0; k < parts.length; k += 1) {
+            if (words[i + k] !== parts[k]) { ok = false; break; }
+          }
+          if (ok && (!best || parts.length > best.len)) best = { catId, at: i, len: parts.length };
+        });
       });
-    });
-    return best;
+      if (best) { hits.push(best); i += best.len; } else { i += 1; }
+    }
+    return hits;
+  };
+
+  const findCat = (words) => {
+    const hits = findCats(words);
+    return hits.length ? { catId: hits[0].catId, word: '' } : null;
   };
 
   const catName = (catId) => {
@@ -203,46 +215,74 @@ const Parse = (() => {
       return 'expense';
     })();
 
-    /* بنجمع الأرقام المتتابعة في مجموعات، وكل مجموعة = مبلغ */
+    /* بنجمع الأرقام المتتابعة في مجموعات، وكل مجموعة = مبلغ = حركة لوحدها */
     const runs = [];
     let cur = [];
+    const flush = (i) => {
+      if (!cur.length) return;
+      runs.push({ at: i - cur.length, words: cur.slice() });
+      cur = [];
+    };
     t.forEach((w0, i) => {
       const w = bare(w0);
+      /* «و200» بعد رقم = مبلغ تاني، مش تكملة للرقم اللي قبله.
+         «وتلاتين» بعد «خمسة» = تكملة (خمسة وتلاتين = 35). */
+      if (w0 !== w && isDigit(w)) { flush(i); cur.push(w); return; }
       if (isNumberWord(w)) { cur.push(w); return; }
-      if (cur.length) { runs.push({ at: i - cur.length, words: cur.slice() }); cur = []; }
+      flush(i);
     });
-    if (cur.length) runs.push({ at: t.length - cur.length, words: cur.slice() });
+    flush(t.length);
 
     if (!runs.length) {
       return { ok: false, reason: 'مش لاقي مبلغ في الجملة. اكتب مثلاً: دفعت 100 جنيه أكل' };
     }
 
-    const items = [];
-    const unknown = [];
-    runs.forEach((run, k) => {
-      const amount = sumRun(run.words);
-      if (!(amount > 0)) return;
-      /* كلمات القطعة: من آخر مبلغ قبله لحد المبلغ اللي بعده */
-      const startPrev = k === 0 ? 0 : runs[k - 1].at + runs[k - 1].words.length;
-      const startNext = k === runs.length - 1 ? t.length : runs[k + 1].at;
-      const window = [];
-      for (let i = startPrev; i < startNext; i += 1) {
-        if (i >= run.at && i < run.at + run.words.length) continue;
-        window.push(bare(t[i]));
-      }
-      const hit = findCat(window);
-      const words = window.filter((w) => !STOP[w] && !MONEY[w] && numOf(w) == null && w.length > 1);
-      const catId = hit ? hit.catId : '';
-      if (!catId && words.length) unknown.push(words[0]);
-      items.push({
-        amount,
+    const amounts = runs.map((r) => ({ amount: sumRun(r.words), at: r.at, len: r.words.length })).filter((x) => x.amount > 0);
+    if (!amounts.length) {
+      return { ok: false, reason: 'مش لاقي مبلغ صالح في الجملة. اكتب مثلاً: دفعت 100 جنيه أكل' };
+    }
+
+    /* القاعدة اللي هو طلبها: كل مبلغ حركة، والفئات بتتقري بالترتيب.
+       فئة واحدة مع كذا مبلغ = كلهم بنفس الفئة. */
+    const cats = findCats(t);
+    const catFor = (idx) => {
+      if (!cats.length) return null;
+      if (cats.length === 1) return cats[0];
+      if (idx < cats.length) return cats[idx];
+      return cats[cats.length - 1];
+    };
+
+    const items = amounts.map((a, idx) => {
+      const c = catFor(idx);
+      const catId = c ? c.catId : '';
+      const cat = catId ? Categories.byId(catId) : null;
+      return {
+        amount: a.amount,
         catId,
-        catName: catId ? catName(catId) : '',
-        unknownWord: catId ? '' : (words[0] || ''),
-        kind: catId && Categories.byId(catId) && Categories.byId(catId).kind === 'income' ? 'income' : kind
-      });
+        catName: cat ? cat.name : '',
+        unknownWord: '',
+        kind: cat && cat.kind === 'income' ? 'income' : kind
+      };
     });
 
+    /* اللي مالوش فئة: بنقترح أول كلمة في الجملة مش مفهومة، ونسأله مرة واحدة بس */
+    const missing = items.filter((it) => !it.catId);
+    let word = '';
+    if (missing.length) {
+      const used = new Set();
+      runs.forEach((r) => { for (let i = r.at; i < r.at + r.words.length; i += 1) used.add(i); });
+      cats.forEach((c) => { for (let i = c.at; i < c.at + c.len; i += 1) used.add(i); });
+      for (let i = 0; i < t.length; i += 1) {
+        if (used.has(i)) continue;
+        const w = bare(t[i]);
+        if (STOP[w] || MONEY[w] || numOf(w) != null || w.length < 2) continue;
+        word = w;
+        break;
+      }
+      missing.forEach((it) => { it.unknownWord = word; });
+    }
+
+    const unknown = word ? [word] : [];
     if (!items.length) return { ok: false, reason: 'مش لاقي مبلغ صالح في الجملة. اكتب مثلاً: دفعت 100 جنيه أكل' };
 
     return {
@@ -252,6 +292,7 @@ const Parse = (() => {
       dateLabel: d.label,
       kind,
       unknown: unknown.slice(0, 3),
+      missing: missing.length > 0,
       text: raw.trim()
     };
   };
@@ -259,5 +300,5 @@ const Parse = (() => {
   /* سطر واحد بيتقال له قبل أي حفظ */
   const line = (item, dateLabel) => `${U.money(item.amount)} · ${item.catName || (item.unknownWord ? '«' + item.unknownWord + '»' : 'بدون فئة')} · ${dateLabel || 'النهاردة'}`;
 
-  return { norm, parse, line, SYNONYMS, sumRun, numOf };
+  return { norm, parse, line, findCats, SYNONYMS, sumRun, numOf };
 })();
