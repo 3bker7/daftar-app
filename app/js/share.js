@@ -163,9 +163,15 @@ const Sharing = (() => {
     const label = mode === 'files'
       ? (count ? 'ابعت ' + count + (count === 1 ? ' حاجة' : ' حاجات') : 'اختار حاجة')
       : (count ? 'ابعت مصاريف ' + count + (count === 1 ? ' سجل' : ' سجلات') : 'مفيش مصاريف في الفترة دي');
+    const myId = store.id || '';
     return `<div class="field" style="margin-top:0">
       <label for="s-to">تبعت لمين؟</label>
       <input class="input" id="s-to" name="to" placeholder="الـID بتاعه، أو إيميله" autocomplete="off" dir="ltr">
+      <div class="idline">
+        <span class="tiny">الـID بتاعك:</span>
+        <span class="acct-id num" dir="ltr" id="myIdShare">${esc(myId || '—')}</span>
+        ${myId ? `<button class="btn btn-sm" type="button" data-act="copyId">انسخه</button>` : ''}
+      </div>
       <p class="hint">اكتب ID زي ing-ABC12345 أو إيميل زي someone@gmail.com.</p>
     </div>
     <div class="field"><label>تبعت إيه؟</label>

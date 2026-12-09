@@ -140,7 +140,7 @@ function applyFont() {
 /* ---------- render ---------- */
 const HEAD = {
   home: ['Ingobia', 'Follow where my money'],
-  archive: ['الأرشيف', 'كل دفعة بصورتها وتاريخها.'],
+  archive: ['فواتيري وملفاتي', 'كل دفعة بصورتها وتاريخها.'],
   friends: ['أصدقائي', 'فلوس حد تاني، للعرض بس'],
   plans: ['الأقساط', 'مواعيدها قدامك على طول.'],
   settings: ['الإعدادات', 'نسخة احتياطية وتثبيت وتنبيهات.'],
@@ -266,18 +266,20 @@ const drawerOpen = () => {
 /* ---------- sheet ---------- */
 let sheetCloseTimer = 0;
 
-function openShareSheet() {
+async function openShareSheet() {
+  /* الـID بيتحمّل قبل الشاشة، وإلا السطر بتاعه يطلع «—» وهو موجود أصلًا */
+  await Sharing.load();
   openSheet('شارك', Sharing.shareSheet(S, shareSel, { mode: shareMode, range: shareRange }), 'أصدقائي');
 }
 
 /* The + button belongs to the section he is standing in. Inside المخزن it never
    opens the money sheet: stock and money are two different worlds, and mixing them
    on one screen is how «مخزن بايظ» happens. */
-function openAddFor(tab) {
+async function openAddFor(tab) {
   if (tab === 'store') { openSheet('حركة مخزن', V.stockMoveStart(S), 'المخزن'); return; }
   if (tab === 'company') { openSheet('شركة', V.companyAdd(S), 'شركة'); return; }
   if (tab === 'plans') { openPlanForm(); return; }
-  if (tab === 'friends') { shareSel = new Set(); shareMode = 'expenses'; shareRange = 'month'; openShareSheet(); return; }
+  if (tab === 'friends') { shareSel = new Set(); shareMode = 'expenses'; shareRange = 'month'; await openShareSheet(); return; }
   openEntryForm();
 }
 
@@ -1753,7 +1755,7 @@ const clickAction = async (ev) => {
   const kind = t.dataset.kind;
 
   switch (act) {
-    case 'addHere': openAddFor(S.tab); break;
+    case 'addHere': await openAddFor(S.tab); break;
     case 'newEntry': openEntryForm(); break;
     case 'newEntryInFolder': openEntryForm({ folderName: (V.folderOf(S, id) || {}).name || '' }); break;
     case 'openEntry': openEntryDetail(id); break;
@@ -2009,9 +2011,9 @@ const clickAction = async (ev) => {
     case 'openFriend': S.friend = id; S.friendMonth = 'all'; S.tab = 'friends'; render(); break;
     case 'backFriends': S.friend = null; S.friendMonth = 'all'; render(); break;
     case 'friendMonth': S.friendMonth = id || 'all'; render(); break;
-    case 'openShare': shareSel = new Set(); shareMode = 'expenses'; shareRange = 'month'; openShareSheet(); break;
-    case 'shareMode': shareMode = id === 'files' ? 'files' : 'expenses'; openShareSheet(); break;
-    case 'shareRange': shareRange = id || 'month'; openShareSheet(); break;
+    case 'openShare': shareSel = new Set(); shareMode = 'expenses'; shareRange = 'month'; await openShareSheet(); break;
+    case 'shareMode': shareMode = id === 'files' ? 'files' : 'expenses'; await openShareSheet(); break;
+    case 'shareRange': shareRange = id || 'month'; await openShareSheet(); break;
     case 'sharePick': {
       if (shareSel.has(id)) shareSel.delete(id); else shareSel.add(id);
       openShareSheet();
@@ -2286,7 +2288,7 @@ const clickAction = async (ev) => {
         toast('بدأت دورة جديدة');
       } else {
         openSheet('تصفير المصاريف', `
-          <p class="hint" style="margin-top:0">هتبدأ دورة جديدة من دلوقتي، والراتب يرجع كامل. الدفعات القديمة بتفضل في الأرشيف زي ما هي.</p>
+          <p class="hint" style="margin-top:0">هتبدأ دورة جديدة من دلوقتي، والراتب يرجع كامل. الدفعات القديمة بتفضل في فواتيري وملفاتي زي ما هي.</p>
           <div class="formfoot">
             <button class="btn btn-primary" type="button" data-act="resetSalary" data-armed="1">أيوه، ابدأ دورة جديدة</button>
             <button class="btn btn-ghost" type="button" data-act="closeSheet">لأ، سيبها</button>

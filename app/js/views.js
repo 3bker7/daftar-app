@@ -208,7 +208,7 @@ const V = (() => {
   /* what each section is called and does, in one line, for the preview */
   const SECTIONS = {
     home: { name: 'الرئيسية', note: 'ملخص الشهر، الراتب، وأقرب قسط.', icon: 'home' },
-    archive: { name: 'الأرشيف', note: 'كل دفعة بصورة إثباتها، وتقدر تدوّر فيها.', icon: 'receipt' },
+    archive: { name: 'فواتيري وملفاتي', note: 'كل دفعة بصورة إثباتها، وتقدر تدوّر فيها.', icon: 'receipt' },
     friends: { name: 'أصدقائي', note: 'فلوس حد تاني، للعرض بس من غير ما تدخل في حسابك.', icon: 'users' },
     plans: { name: 'الأقساط', note: 'مواعيد الأقساط، فاضل كام، والغرامة لو اتأخرت.', icon: 'cal' },
     company: { name: 'أقساط الشركة', note: 'أقساط العملاء اللي عليهم فلوس للشركة.', icon: 'card' },
@@ -255,7 +255,7 @@ const V = (() => {
     if (has('archive')) {
       const photos = S.entries.reduce((n, e) => n + ((e.photos || []).length), 0);
       const docs = S.entries.reduce((n, e) => n + ((e.docs || []).length), 0);
-      cards.push({ tab: 'archive', name: 'الأرشيف والفواتير', icon: 'receipt', big: `${S.entries.length}`, unit: S.entries.length === 1 ? 'سجل' : 'سجل', line: `${photos} صورة · ${docs} ملف`, bad: false });
+      cards.push({ tab: 'archive', name: 'فواتيري وملفاتي', icon: 'receipt', big: `${S.entries.length}`, unit: S.entries.length === 1 ? 'سجل' : 'سجل', line: `${photos} صورة · ${docs} ملف`, bad: false });
     }
     if (has('friends')) {
       const list = Friends.list || [];
@@ -333,7 +333,7 @@ const V = (() => {
         <button class="btn btn-sm" type="button" data-act="editSalary">${icon.edit} تعديل الراتب</button>
         <button class="btn btn-sm btn-danger" type="button" data-act="resetSalary">${icon.trash} تصفير المصاريف</button>
       </div>
-      <p class="hint">التصفير بيبدأ دورة جديدة من دلوقتي. الدفعات القديمة بتفضل في الأرشيف زي ما هي.</p>`;
+      <p class="hint">التصفير بيبدأ دورة جديدة من دلوقتي. الدفعات القديمة بتفضل في فواتيري وملفاتي زي ما هي.</p>`;
   };
 
   const salaryForm = (S) => {
@@ -434,7 +434,7 @@ const V = (() => {
     }
 
     if (cards.recent) html += `<div class="section">
-      <div class="section-head"><h2>آخر حاجة سجلتها</h2>${S.entries.length > 2 ? '<button class="linkbtn" type="button" data-act="gotoArchive">الأرشيف</button>' : ''}</div>
+      <div class="section-head"><h2>آخر حاجة سجلتها</h2>${S.entries.length > 2 ? '<button class="linkbtn" type="button" data-act="gotoArchive">فواتيري وملفاتي</button>' : ''}</div>
       ${recent.length
         ? `<div class="card" style="padding:4px 16px"><div class="rows">${recent.map((e) => entryRow(e, S)).join('')}</div></div>`
         : `<div class="card" style="padding:16px 17px"><p class="tiny">لسه مفيش حاجة متسجلة. أول حركة تسجلها هتلاقيها هنا.</p></div>`}
@@ -1055,13 +1055,13 @@ const V = (() => {
   };
 
   /* the sections that do not fit in the bottom bar */
-  const TAB_LABEL = { home: 'الرئيسية', archive: 'الأرشيف', friends: 'أصدقائي', plans: 'الأقساط', company: 'شركة', store: 'مخزن', settings: 'الإعدادات' };
+  const TAB_LABEL = { home: 'الرئيسية', archive: 'فواتيري', friends: 'أصدقائي', plans: 'الأقساط', company: 'شركة', store: 'مخزن', settings: 'الإعدادات' };
   const moreSheet = (S) => {
     const rest = Profile.bar(S.tab).more;
     return `<div class="section">
       <p class="hint" style="margin-top:0">هنا الأقسام اللي مش على الشريط تحت. اضغط على أي قسم يفتح، وهتلاقيه بعد كده على الشريط طول ما انت جواه.</p>
       <div class="card" style="padding:6px 16px;margin-top:12px"><div class="rows">${rest.map((t) => `<button class="row" type="button" data-tab="${t}">
-        <span class="row-body"><span class="row-title">${U.esc(TAB_LABEL[t] || t)}</span><span class="row-sub">افتح القسم</span></span>
+        <span class="row-body"><span class="row-title">${U.esc((SECTIONS[t] || {}).name || TAB_LABEL[t] || t)}</span><span class="row-sub">افتح القسم</span></span>
       </button>`).join('')}</div></div>
     </div>`;
   };
@@ -1366,7 +1366,7 @@ const V = (() => {
         ? `<div class="card" style="padding:4px 16px"><div class="rows">${grouped(shown, S)}</div></div>`
           + (more > 0 ? `<button class="btn btn-quiet btn-block" type="button" data-act="loadMore" style="margin-top:10px">حمّل أكتر · باقي ${moneyNum(more)}</button>` : '')
         : S.q ? emptyBlock('مفيش نتايج', 'جرّب كلمة تانية أو امسح البحث.')
-        : emptyBlock(f ? 'الفولدر فاضي' : 'الأرشيف فاضي', f ? 'ضيف أول فاتورة جوه الفولدر ده.' : 'كل دفعة تسجلها بتتحفظ هنا بصورتها وتاريخها.', `<button class="btn btn-primary" type="button" data-act="${f ? 'newEntryInFolder" data-id="' + esc(f.id) : 'newEntry'}">سجّل دفعة</button>`)}
+        : emptyBlock(f ? 'الفولدر فاضي' : 'فواتيري وملفاتي فاضية', f ? 'ضيف أول فاتورة جوه الفولدر ده.' : 'كل دفعة تسجلها بتتحفظ هنا بصورتها وتاريخها.', `<button class="btn btn-primary" type="button" data-act="${f ? 'newEntryInFolder" data-id="' + esc(f.id) : 'newEntry'}">سجّل دفعة</button>`)}
     </div>`;
 
     if (!S.folders.length && !S.q) {

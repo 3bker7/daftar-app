@@ -724,6 +724,10 @@ textarea.input { min-height: 74px; resize: vertical; }
 .acct-avatar { width: 52px; height: 52px; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; font-size: calc(22px * var(--fs)); font-weight: 700; }
 .acct-name { font-size: calc(17px * var(--fs)); font-weight: 700; }
 .acct-id { font-size: calc(15px * var(--fs)); color: var(--ink-2); margin-top: 2px; letter-spacing: .02em; }
+/* الـID بتاعه جنب خانة «تبعت لمين؟»: يقراه ويبعته لأي حد */
+.idline { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.idline .acct-id { margin-top: 0; font-weight: 600; color: var(--ink); }
+.idline .btn { margin-inline-start: auto; }
 .sharegroup { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .shareitem {
   display: flex; align-items: center; gap: 10px; text-align: start;
