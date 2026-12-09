@@ -188,6 +188,7 @@ function render(opts = {}) {
     moreBtn.classList.toggle('on', slots.more.indexOf(S.tab) > -1);
   }
   Photos.hydrate();
+  dateHints(view);
   syncNavHeight();
   /* الخط ممكن يخلص تحميله بعد الرسم، فبنعيد القياس مرتين بعد الرسم */
   clearTimeout(navTimer1); clearTimeout(navTimer2);
@@ -283,6 +284,29 @@ async function openAddFor(tab) {
   openEntryForm();
 }
 
+/* التواريخ: خانة التاريخ بيرسمها المتصفح بترتيب الجهاز، فاللي بيقرا 12/09 بيفهمها
+   سبتمبر. فبنكتب تحت كل خانة تاريخ التاريخ بالعربي (9 ديسمبر 2026)، وبنحدّثها مع
+   أي تغيير. التخزين زي ما هو (سنة-شهر-يوم)، فالتواريخ القديمة مبتتأثرش. */
+function dateHints(root) {
+  const scope = root || document;
+  const list = scope.querySelectorAll ? scope.querySelectorAll('input[type="date"]') : [];
+  for (let i = 0; i < list.length; i += 1) {
+    const inp = list[i];
+    if (inp.dataset.hinted === '1') continue;
+    inp.dataset.hinted = '1';
+    const p = document.createElement('p');
+    p.className = 'hint date-hint';
+    const sync = () => {
+      const v = String(inp.value || '').slice(0, 10);
+      p.textContent = v ? U.fmtDate(v) : 'اختار التاريخ';
+    };
+    sync();
+    inp.addEventListener('input', sync);
+    inp.addEventListener('change', sync);
+    if (inp.parentNode) inp.parentNode.insertBefore(p, inp.nextSibling);
+  }
+}
+
 function openSheet(title, html, world) {
   if (sheetCloseTimer) { clearTimeout(sheetCloseTimer); sheetCloseTimer = 0; }
   sheetTitle.textContent = title;
@@ -296,6 +320,7 @@ function openSheet(title, html, world) {
     sheet.classList.add('open');
   });
   Photos.hydrate();
+  dateHints(sheetBody);
 }
 
 function closeSheet() {
@@ -1815,7 +1840,7 @@ const clickAction = async (ev) => {
       if (pick) pick.hidden = !pick.hidden;
       break;
     }
-    case 'dateQuick': { const d = $('#f-date'); if (d) d.value = U.addDays(U.todayISO(), Number(id)); break; }
+    case 'dateQuick': { const d = $('#f-date'); if (d) { d.value = U.addDays(U.todayISO(), Number(id)); d.dispatchEvent(new Event('input', { bubbles: true })); } break; }
     case 'gotoPlans': S.tab = 'plans'; render(); break;
     case 'gotoArchive': S.tab = 'archive'; render(); break;
     case 'openFolder': S.tab = 'archive'; S.folder = id; S.q = ''; render(); break;

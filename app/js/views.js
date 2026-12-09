@@ -365,6 +365,63 @@ const V = (() => {
   };
 
   /* ---------------- home ---------------- */
+  /* الرئيسية بتبدأ بالسؤال اللي بيفتح عشانه: مين عليه فلوس. الملخص بعده. */
+  const owedNow = (S, nextOne) => {
+    const lateMine = S.plans.filter((p) => p.active !== false)
+      .map((p) => ({ p, sum: Plans.summary(p) }))
+      .filter((x) => x.sum.lateCount > 0);
+    const lateCountMine = lateMine.reduce((n, x) => n + x.sum.lateCount, 0);
+    const lateMoneyMine = Math.round(lateMine.reduce((n, x) => n + x.sum.lateTotal, 0) * 100) / 100;
+    let lateCountCo = 0;
+    let lateFineCo = 0;
+    let lateLeftCo = 0;
+    let customersCo = 0;
+    try {
+      const t = Company.totals();
+      lateCountCo = t.lateCount;
+      lateFineCo = t.latePenalty;
+      customersCo = t.customers;
+      Company.state.plans.forEach((p) => { lateLeftCo += Company.lateInfo(p).left || 0; });
+      lateLeftCo = Math.round(lateLeftCo * 100) / 100;
+    } catch (e) { lateCountCo = 0; }
+    const rows = [];
+    if (lateCountMine) {
+      rows.push(`<button class="row" type="button" data-act="gotoPlans">
+        <span class="row-body"><span class="row-title">أقساطك اللي فاتت مواعيدها</span>
+        <span class="row-sub">${lateCountMine === 1 ? 'قسط واحد' : lateCountMine + ' أقساط'} · إجمالي المتأخر ${U.money(lateMoneyMine)}</span></span>
+        <span class="row-end"><span class="pill pill-red">متأخر</span></span>
+      </button>`);
+    }
+    if (lateCountCo) {
+      rows.push(`<button class="row" type="button" data-act="gotoCompany">
+        <span class="row-body"><span class="row-title">عملاء الشركة اللي عليهم متأخر</span>
+        <span class="row-sub">${lateCountCo === 1 ? 'قسط واحد' : lateCountCo + ' أقساط'} عند ${clients(customersCo)} · فاضل ${U.money(lateLeftCo)}${lateFineCo ? ' · غرامات ' + U.money(lateFineCo) : ''}</span></span>
+        <span class="row-end"><span class="pill pill-red">متأخر</span></span>
+      </button>`);
+    }
+    const head = `<div class="section-head"><h2>اللي عليه فلوس</h2>${rows.length ? `<span class="tiny">${rows.length === 1 ? 'حاجة واحدة' : rows.length + ' حاجات'}</span>` : ''}</div>`;
+    let body = '';
+    if (rows.length) body = `<div class="card" style="padding:6px 16px"><div class="rows">${rows.join('')}</div></div>`;
+    else body = `<div class="card" style="padding:16px 17px"><p class="tiny">مفيش حاجة متأخرة عليك، ومفيش عميل متأخر.</p></div>`;
+    const nextLabel = nextOne ? '<p class="tiny" style="margin:14px 2px 6px">أقرب قسط جاي</p>' : '';
+    const nextCard = nextOne ? (() => {
+      const { p, sum } = nextOne;
+      const late = sum.status === 'late';
+      return `<button class="next" type="button" data-act="payPlan" data-id="${esc(p.id)}" style="margin-top:10px">
+          <span class="next-top">
+            <span class="next-name">${esc(p.title)}</span>
+            <span class="next-amount num" dir="ltr">${moneyNum(p.amount)} <small>ج.م</small></span>
+          </span>
+          <span class="next-meta">
+            <span class="pill ${late ? 'pill-red' : sum.daysToNext != null && sum.daysToNext <= (Number(p.reminderDays) || 0) ? 'pill-amber' : 'pill-teal'}">${esc(sum.statusText)}</span>
+            <span class="tiny">${esc(fmtWeek(sum.nextDue))}</span>
+          </span>
+        </button>`;
+    })() : '';
+    if (!rows.length && !nextCard) return '';
+    return `<div class="section" style="margin-top:12px">${head}${body}${nextLabel}${nextCard}</div>`;
+  };
+
   const home = (S) => {
     const monthKey = todayISO().slice(0, 7);
     const mv = Reports.moves(S.entries, S.folders, { key: monthKey });
@@ -379,6 +436,8 @@ const V = (() => {
     const cards = Profile.cards();
     /* the backup line comes first: it is the one thing that cannot wait a scroll */
     let html = backupNotice(S);
+    /* بعدها على طول: مين عليه فلوس */
+    html += cards.nextDue ? owedNow(S, nextOne) : '';
     html += cards.summary ? `<section class="summary">
       <p class="eyebrow">ملخص فلوسك · ${esc(Reports.label(monthKey))}</p>
       <div class="summary-net">
@@ -409,23 +468,7 @@ const V = (() => {
       </div>
     </div>`;
 
-    if (nextOne && cards.nextDue) {
-      const { p, sum } = nextOne;
-      const late = sum.status === 'late';
-      html += `<div class="section">
-        <div class="section-head"><h2>أقرب قسط</h2><button class="linkbtn" type="button" data-act="gotoPlans">كل الأقساط</button></div>
-        <button class="next" type="button" data-act="payPlan" data-id="${esc(p.id)}">
-          <span class="next-top">
-            <span class="next-name">${esc(p.title)}</span>
-            <span class="next-amount num" dir="ltr">${moneyNum(p.amount)} <small>ج.م</small></span>
-          </span>
-          <span class="next-meta">
-            <span class="pill ${late ? 'pill-red' : sum.daysToNext != null && sum.daysToNext <= (Number(p.reminderDays) || 0) ? 'pill-amber' : 'pill-teal'}">${esc(sum.statusText)}</span>
-            <span class="tiny">${esc(fmtWeek(sum.nextDue))}</span>
-          </span>
-        </button>
-      </div>`;
-    } else if (!S.plans.length && cards.nextDue) {
+    if (!nextOne && !S.plans.length && cards.nextDue) {
       html += `<div class="section"><div class="card" style="padding:16px 17px">
         <h2 style="font-size:16px;font-weight:600">عندك قسط أو دين؟</h2>
         <p class="tiny" style="margin-top:6px">سجّله مرة واحدة، وIngobia يفضل يوريك فاضل كام يوم، وينبهك قبل الميعاد وقبل ما الغرامة تبدأ.</p>
