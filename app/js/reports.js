@@ -91,6 +91,8 @@ const Reports = (() => {
     const kind = o.kind || 'all';
     const list = (entries || []).filter((e) => {
       if (o.key && o.key !== 'all' && (!e.date || keyOf(e.date) !== o.key)) return false;
+      if (o.from && (!e.date || e.date < o.from)) return false;
+      if (o.to && (!e.date || e.date > o.to)) return false;
       if (kind !== 'all' && kindOf(e) !== kind) return false;
       if (o.folderId && String(e.folderId || '') !== String(o.folderId)) return false;
       if (o.query) {

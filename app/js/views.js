@@ -246,7 +246,7 @@ const V = (() => {
         const sum = Plans.summary(p);
         const n = Plans.unpaid(p).length;
         open += n;
-        left += n * (Number(p.amount) || 0);
+        left += Plans.totalLeft(p);
         late += sum.lateCount || 0;
       });
       cards.push({ tab: 'plans', name: 'الأقساط', icon: 'cal', tag: 'عليه', big: moneyNum(left), unit: 'ج.م فاضل في الأقساط', line: `${open} ${open === 1 ? 'قسط' : 'أقساط'}${late ? ' · ' + late + (late === 1 ? ' قسط متأخر' : ' أقساط متأخرة') : ''}`, bad: late > 0 });
@@ -413,15 +413,17 @@ const V = (() => {
     const nextLabel = nextOne ? '<p class="tiny" style="margin:14px 2px 6px">أقرب قسط جاي</p>' : '';
     const nextCard = nextOne ? (() => {
       const { p, sum } = nextOne;
-      const late = sum.status === 'late';
+      const late = false;
+      const days = Math.round((U.parseISO(nextOne.due) - U.parseISO(todayISO())) / 86400000);
+      const dayText = days === 0 ? 'النهاردة' : days === 1 ? 'بكرة' : 'كمان ' + days + ' يوم';
       return `<button class="next" type="button" data-act="payPlan" data-id="${esc(p.id)}" style="margin-top:10px">
           <span class="next-top">
             <span class="next-name">${esc(p.title)}</span>
-            <span class="next-amount num" dir="ltr">${moneyNum(Plans.remainderOf(p, 1) || p.amount)} <small>ج.م</small></span>
+            <span class="next-amount num" dir="ltr">${moneyNum(nextOne.left || p.amount)} <small>ج.م</small></span>
           </span>
           <span class="next-meta">
-            <span class="pill ${late ? 'pill-red' : sum.daysToNext != null && sum.daysToNext <= (Number(p.reminderDays) || 0) ? 'pill-amber' : 'pill-teal'}">${esc(sum.statusText)}</span>
-            <span class="tiny">${esc(fmtWeek(sum.nextDue))}</span>
+            <span class="pill ${late ? 'pill-red' : sum.daysToNext != null && sum.daysToNext <= (Number(p.reminderDays) || 0) ? 'pill-amber' : 'pill-teal'}">${esc(dayText)}</span>
+            <span class="tiny">${esc(fmtWeek(nextOne.due))}</span>
           </span>
         </button>`;
     })() : '';
@@ -433,10 +435,12 @@ const V = (() => {
     const monthKey = todayISO().slice(0, 7);
     const mv = Reports.moves(S.entries, S.folders, { key: monthKey });
     const rep = Reports.byFolder(S.entries, S.folders, monthKey);
-    const nextOne = S.plans.filter((p) => p.active !== false)
-      .map((p) => ({ p, sum: Plans.summary(p) }))
-      .filter((x) => x.sum.nextDue)
-      .sort((a, b) => String(a.sum.nextDue).localeCompare(String(b.sum.nextDue)))[0];
+    /* «أقرب قسط جاي» = أقرب ميعاد لسه ماجاش. المتأخر ليه كارته فوق، فمايتكررش هنا */
+    const todayD = todayISO();
+    const nextOne = S.plans.filter((p) => p.active !== false && !Plans.late(p, todayD).length)
+      .map((p) => { const d = Plans.unpaid(p).find((x) => x.due >= todayD); return d ? { p, sum: Plans.summary(p), due: d.due, left: Plans.dueLeft(p, d) } : null; })
+      .filter(Boolean)
+      .sort((a, b) => String(a.due).localeCompare(String(b.due)))[0];
     const recent = sortedEntries(S.entries).slice(0, 2);
     const cats = rep.rows.slice(0, 4);
 
@@ -448,8 +452,8 @@ const V = (() => {
     html += cards.summary ? `<section class="summary">
       <p class="eyebrow">ملخص فلوسك · ${esc(Reports.label(monthKey))}</p>
       <div class="summary-net">
-        <span>الفرق</span>
-        <b class="num" dir="ltr">${moneyNum(Math.round(mv.income) - Math.round(mv.out))} <small>ج.م</small></b>
+        <span>الفرق · ${esc(Reports.label(monthKey))}</span>
+        <b class="num" dir="ltr">${moneyNum(mv.net)} <small>ج.م</small></b>
       </div>
       <div class="summary-grid">
         <div class="sum-cell"><span>المصاريف</span><b class="num mv-out" dir="ltr">${moneyNum(mv.out)}</b></div>
@@ -1204,8 +1208,8 @@ const V = (() => {
     let html = `<div class="notice notice-info"><div>اللي هنا فلوس حد تاني، مش فلوسك. مش بتتحسب في مصاريفك ولا في أقساطك.</div></div>`;
     if (!list.length) {
       return html + `<div class="section"><div class="card" style="padding:18px 17px">
-        <h2 style="font-size:16px;font-weight:600">محافظ الأصدقاء لسه مش شغالة</h2>
-        <p class="tiny" style="margin-top:6px">مفيش طريقة تانية توصلك بيها مصاريف حد. اللي بتبعته من هنا بيمشي بمشاركة الموبايل، فبيوصله رسالة أو ملف في التطبيق اللي تختاره.</p>
+        <h2 style="font-size:16px;font-weight:600">لسه مفيش حد بعتلك مصاريفه</h2>
+        <p class="tiny" style="margin-top:6px">لما حد يبعتلك ملف مصاريفه من Ingobia وتفتحه، بيظهر هنا للعرض بس. مفيش حاجة بتوصلك لوحدها.</p>
         <button class="btn btn-quiet btn-block" type="button" data-act="openShare" style="margin-top:12px">${icon.share} ابعت مصاريفك لحد</button>
         ${hintBox('share')}
       </div></div>`;
@@ -1244,7 +1248,7 @@ const V = (() => {
       </div>
       <section class="summary friend">
         <p class="eyebrow">${esc(Friends.walletName(f))}</p>
-        <div class="summary-net"><span>الفرق</span><b class="num" dir="ltr">${moneyNum(income - out)} <small>ج.م</small></b></div>
+        <div class="summary-net"><span>الفرق · ${key === 'all' ? 'كل الشهور' : esc(Reports.label(key))}</span><b class="num" dir="ltr">${moneyNum(income - out)} <small>ج.م</small></b></div>
         <div class="summary-grid">
           <div class="sum-cell"><span>المصاريف</span><b class="num mv-out" dir="ltr">${moneyNum(out)}</b></div>
           <div class="sum-cell"><span>الدخل</span><b class="num mv-in" dir="ltr">${moneyNum(income)}</b></div>
@@ -1374,7 +1378,7 @@ const V = (() => {
       <div class="mv-totals">
         <div class="mv-cell"><span>خرج من محفظتك</span><b class="num mv-out" dir="ltr">${moneyNum(mv.out)} <small>ج.م</small></b></div>
         <div class="mv-cell"><span>دخل محفظتك</span><b class="num mv-in" dir="ltr">${moneyNum(mv.income)} <small>ج.م</small></b></div>
-        <div class="mv-cell"><span>الفرق</span><b class="num" dir="ltr">${moneyNum(mv.net)} <small>ج.م</small></b></div>
+        <div class="mv-cell"><span>الفرق · ${key === 'all' ? 'كل الشهور' : esc(Reports.label(key))}</span><b class="num" dir="ltr">${moneyNum(mv.net)} <small>ج.م</small></b></div>
         ${mv.moved > 0 ? `<div class="mv-cell"><span>التحويلات</span><b class="num" dir="ltr">${moneyNum(mv.moved)} <small>ج.م</small></b></div>` : ''}
       </div>
       <p class="hint">${countWord(mv.count)}${key === 'all' ? ' في كل الشهور' : ' في ' + esc(Reports.label(key))}${folderId ? ' في فولدر واحد' : ''}.</p>
@@ -1410,8 +1414,9 @@ const V = (() => {
     const current = c.id === 'current';
     const start = c.start;
     const end = current ? U.todayISO() : c.end;
-    const list = (S.entries || []).filter((e) => e.date && e.date >= start && e.date <= end);
-    const total = list.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const mvc = Reports.moves(S.entries, S.folders, { from: start, to: end });
+    const list = mvc.list.filter((e) => Reports.kindOf(e) === 'expense');
+    const total = mvc.out;
     const map = new Map();
     list.forEach((e) => {
       const k = e.folderId || '';
@@ -1422,7 +1427,7 @@ const V = (() => {
     });
     const rows = Array.from(map.values()).sort((a, b) => b.total - a.total).map((r) => `<div class="fact"><span class="k">${esc(Reports.folderName(S.folders, r.folderId))}</span><span class="v num">${money(r.total)}</span></div>`).join('');
     return `<div class="rep-total num">${moneyNum(total)}<small>ج.م</small></div>
-      <p class="rep-line">من ${esc(fmtDate(start))}${current ? ' لحد النهاردة' : ' لحد ' + esc(fmtDate(end))}، على ${list.length} ${list.length === 1 ? 'دفعة' : 'دفعات'}.</p>
+      <p class="rep-line">من ${esc(fmtDate(start))}${current ? ' لحد النهاردة' : ' لحد ' + esc(fmtDate(end))}، على ${list.length} ${list.length === 1 ? 'دفعة' : 'دفعات'}. الدخل في نفس الفترة ${moneyNum(mvc.income)} ج.م، فالفرق ${moneyNum(mvc.net)} ج.م.</p>
       <div class="factlist">${rows || '<p class="hint">مفيش دفعات في الدورة دي.</p>'}</div>
       <div class="formfoot"><button class="btn btn-ghost" type="button" data-act="openCycles">رجوع</button></div>`;
   };
@@ -1702,7 +1707,7 @@ const V = (() => {
         <h3>مكان حفظ البيانات</h3>
         <p>فين تتحفظ فلوسك: على الموبايل بس، أو في السحابة كمان.</p>
         <div class="chips" style="flex-wrap:wrap">
-          ${[['local', 'على الموبايل'], ['cloud', 'سحابي'], ['both', 'الاتنين']].map(([m, label]) => `<button class="chip${DB.state.wanted === m ? ' on' : ''}" type="button" data-act="setStorage" data-mode="${m}">${label}</button>`).join('')}
+          ${[['local', 'على الموبايل'], ['cloud', 'سحابي · قريبًا'], ['both', 'الاتنين · قريبًا']].map(([m, label]) => `<button class="chip${DB.state.wanted === m ? ' on' : ''}" type="button"${m === 'local' ? ` data-act="setStorage" data-mode="${m}"` : ' disabled aria-disabled="true" style="opacity:.55"'}>${label}</button>`).join('')}
         </div>
         <p class="hint">${CloudStore.ready ? 'السحابة متوصلة.' : (DB.state.wanted === 'local' ? 'دلوقتي كل حاجة محفوظة على الموبايل بس.' : 'اخترت السحابة بس لسه مش متوصلة، فكل حاجة بتتحفظ على الموبايل لحد ما تتوصل.')}</p>
       </div>
@@ -1725,7 +1730,7 @@ const V = (() => {
         </div>
         ${hintBox('backup')}
         <p class="hint">${S.entries.length} سجل · ${photos} صورة · ${size} · ${esc(bst.text)}</p>
-        <p class="hint">النسخة الأوتوماتيك: كل سبت التطبيق بيعمل نسخة لوحده في مجلد التنزيلات/Ingobia، وبيحتفظ بآخر ٤ نسخ.${S.auto && S.auto.count ? ' عندك ' + S.auto.count + ' نسخة أوتوماتيك.' : ''}${S.auto && S.auto.fail ? ' آخر محاولة فشلت، جرّب تصدّر بإيدك.' : ''}</p>
+        ${Native ? `<p class="hint">النسخة الأوتوماتيك: كل سبت التطبيق بيعمل نسخة لوحده في مجلد التنزيلات/Ingobia، وبيحتفظ بآخر ٤ نسخ.${S.auto && S.auto.count ? ' عندك ' + S.auto.count + ' نسخة أوتوماتيك.' : ''}${S.auto && S.auto.fail ? ' آخر محاولة فشلت، جرّب تصدّر بإيدك.' : ''}</p>` : ''}
         ${bst.stale && S.entries.length ? `<div class="notice notice-warn">${icon.alert}<div><b>${bst.never ? 'مفيش نسخة احتياطية لسه.' : 'عدّت ' + U.dayWord(bst.days) + ' من غير نسخة.'}</b> لو الموبايل ضاع، مفيش حاجة ترجع.<div style="margin-top:8px"><button class="btn btn-sm btn-primary" type="button" data-act="export">${icon.down} صدّر نسخة دلوقتي</button></div></div></div>` : ''}
       </div>
 
