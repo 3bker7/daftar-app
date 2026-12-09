@@ -1349,7 +1349,7 @@ const V = (() => {
       <div class="rep-total num">${moneyNum(rep.total)}<small>ج.م</small></div>
       <p class="rep-line">${esc(Reports.sentence(rep))}</p>
       <p class="hint">اللي تحت ده مجموع الشهر كله. الميزانية اللي جنب أي فولدر ميزانية الفولدر نفسه، مش ميزانية الشهر.</p>
-      ${rows || `<p class="hint">مفيش حاجة متسجلة في الشهر ده.</p>`}
+      ${rows}
       <div class="formfoot">
         <button class="btn btn-sm" type="button" data-act="openMoves">كل الحركات</button>
         <button class="btn btn-sm" type="button" data-act="exportCsv">${icon.down} CSV</button>
