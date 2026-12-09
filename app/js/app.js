@@ -76,6 +76,7 @@ const HINT_TEXT = {
   proof: 'صورة الفاتورة أو الإيصال بتتحفظ مع الحركة، وتفتحها من السجل في أي وقت.',
   recurring: 'الإيجار والنت والاشتراك الشهري: سجّلها مرة واحدة، وهي هتتسجل لوحدها في نفس اليوم كل شهر. وتقدر توقفها في أي وقت.',
   planAudit: 'الفحص بيعيد حساب كل قسط من الدفعات اللي سجلتها، ويوريك الفرق قبل ما تغيّر أي حاجة.',
+  folderBudget: 'ميزانية الفولدر للفولدر نفسه في الشهر: لو صرفت منه أكتر بتبقى حمرا. مفيش ميزانية واحدة للشهر كله، الشهر هو مجموع اللي صرفته.',
   invPick: 'تقدر تختار العميل من عملاء الشركة، والصنف من أصناف المخزن، وتكتب بنفسك زي الأول عادي.'
 };
 function hintSeen(k) { return !!(S.hints && S.hints[k]); }
@@ -969,7 +970,8 @@ function entryFormHTML(pre, entry) {
         return `<span class="cattile on"><span class="cat-ico">${V.catIcon(ic)}</span><span class="cat-name">${U.esc(nm)}</span></span>`;
       })()}</div>
       <p class="hint">${pre.catId === 'sales' ? 'الفئة «مبيعات» محسوبة من الفاتورة، مش محتاج تختار.' : 'الفئة والمحفظة محسوبين على القسط ده، مش محتاج تختارهم تاني.'}</p>`
-      : `<div class="catgrid compact" id="catAll">
+      : `${cats.length + extraFolders.length > 8 ? `<input class="search" id="catQ" type="search" placeholder="دوّر على فئة" autocomplete="off" style="margin-bottom:8px">` : ''}
+      <div class="catgrid compact" id="catAll">
         ${cats.map((c) => catTile(c.id, c.name, c.icon)).join('')}
         ${extraFolders.map((f) => catTile('folder:' + f.id, f.name, 'folder')).join('')}
         ${type === 'income' ? '' : catTile('', 'بدون فئة', 'dots')}
@@ -2090,16 +2092,19 @@ function planAuditRows() {
   });
 }
 
-async function planAuditApply() {
-  const rows = planAuditRows().filter((r) => r.changed);
+async function planAuditApply(onlyId) {
+  const rows = planAuditRows().filter((r) => r.changed && (!onlyId || r.plan.id === onlyId));
   if (!rows.length) { closeSheet(); return; }
   let n = 0;
   for (const r of rows) {
     if (await DB.put('plans', r.fixed) !== false) n++;
   }
   await load();
-  closeSheet();
   render();
+  const rest = planAuditRows().filter((r) => r.changed);
+  /* واحد واحد: الشاشة بتفضل مفتوحة باللي فاضل، والكل: بتتقفل */
+  if (onlyId && rest.length) openSheet('افحص أقساطي', V.planAuditSheet(rest), 'الأقساط');
+  else closeSheet();
   toast(n ? 'اتصلح ' + (n === 1 ? 'قسط واحد' : n + ' أقساط') : 'مقدرتش أصلح، جرّب تاني');
 }
 
@@ -3414,7 +3419,8 @@ const clickAction = async (ev) => {
     }
     case 'companyPlanDues': openCompanyPlanDues(id); break;
     case 'openPlanAudit': openSheet('افحص أقساطي', V.planAuditSheet(planAuditRows()), 'الأقساط'); break;
-    case 'planAuditApply': await planAuditApply(); break;
+    case 'planAuditApply': await planAuditApply(null); break;
+    case 'planAuditOne': await planAuditApply(id); break;
     case 'ics': doIcs(); break;
     case 'viewPhoto': viewPhoto(id); break;
     case 'pickDocs': pendingUpload = null; if (!hasNative('pickDocuments')) { needApp(); break; } Native.pickDocuments(); break;
@@ -3959,6 +3965,16 @@ document.addEventListener('input', (ev) => {
       const t = document.getElementById('invTotals');
       if (t) t.innerHTML = invTotalsHTML();
     }
+    return;
+  }
+  if (ev.target.id === 'catQ') {
+    const q = String(ev.target.value || '').trim();
+    const grid = document.getElementById('catAll');
+    if (!grid) return;
+    if (q) grid.classList.remove('compact');
+    grid.querySelectorAll('.cattile').forEach((el) => {
+      el.style.display = !q || (el.textContent || '').indexOf(q) > -1 ? '' : 'none';
+    });
     return;
   }
   if (ev.target.id === 'id-disc' && invDraft) {

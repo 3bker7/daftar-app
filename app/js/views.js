@@ -117,7 +117,10 @@ const V = (() => {
 
   const entryRow = (e, S) => {
     const f = folderOf(S, e.folderId);
-    const sub = [f ? f.name : 'بدون فولدر', e.type === 'installment' ? 'قسط' : null].filter(Boolean).join(' · ');
+    /* مفيش «قسط · قسط»: لو الفولدر اسمه قسط، الكلمة مابتتكررش */
+    const parts = [f ? f.name : 'بدون فولدر'];
+    if (e.type === 'installment' && String(parts[0]).trim() !== 'قسط') parts.push('قسط');
+    const sub = parts.join(' · ');
     return `<button class="row" type="button" data-act="openEntry" data-id="${esc(e.id)}">
       ${thumb(e)}
       <span class="row-body">
@@ -592,7 +595,7 @@ const V = (() => {
       .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
     return `<div class="section">
       <div class="summary">
-        <div class="eyebrow">أقساط الشركة · ${U.fmtMonth(U.todayISO())}</div>
+        <div class="eyebrow">${U.fmtMonth(U.todayISO())}</div>
         <div class="summary-net"><b>${U.moneyNum(t.left)}</b><span>فاضل عند العملاء</span></div>
         <div class="summary-grid">
           <div class="sum-cell"><span>مستحق الشهر</span><b>${U.moneyNum(t.monthDue)}</b></div>
@@ -806,7 +809,7 @@ const V = (() => {
     const open = Stock.openReturns();
     return `<div class="section">
       <div class="summary">
-        <div class="eyebrow">المخزن · ${U.fmtMonth(U.todayISO())}</div>
+        <div class="eyebrow">${U.fmtMonth(U.todayISO())}</div>
         <div class="summary-net"><b>${U.moneyNum(t.value)}</b><span>قيمة اللي في المخزن</span></div>
         <div class="summary-grid">
           <div class="sum-cell"><span>مبيعات الشهر</span><b>${U.moneyNum(t.sales)}</b></div>
@@ -1345,6 +1348,7 @@ const V = (() => {
       </div>
       <div class="rep-total num">${moneyNum(rep.total)}<small>ج.م</small></div>
       <p class="rep-line">${esc(Reports.sentence(rep))}</p>
+      <p class="hint">اللي تحت ده مجموع الشهر كله. الميزانية اللي جنب أي فولدر ميزانية الفولدر نفسه، مش ميزانية الشهر.</p>
       ${rows || `<p class="hint">مفيش حاجة متسجلة في الشهر ده.</p>`}
       <div class="formfoot">
         <button class="btn btn-sm" type="button" data-act="openMoves">كل الحركات</button>
@@ -1456,7 +1460,8 @@ const V = (() => {
   const budgetForm = (S, f) => `<p class="hint" style="margin-top:0">حدّد مبلغ شهري للفولدر. Ingobia هيوريك صرفت منه كام وفاضل كام، ويحذرك لو زوّدت.</p>
     <form id="budgetForm">
       <div class="field"><label for="f-budget">ميزانية «${esc(f.name)}» في الشهر (ج.م)</label>
-        <input class="input num" id="f-budget" name="budget" inputmode="decimal" value="${Number(f.budget) > 0 ? Number(f.budget) : ''}" placeholder="مثال: 800"></div>
+        <input class="input num" id="f-budget" name="budget" inputmode="decimal" value="${Number(f.budget) > 0 ? Number(f.budget) : ''}" placeholder="مثال: 800">
+        ${hintBox('folderBudget')}</div>
       <div class="formfoot">
         <button class="btn btn-primary" type="submit">احفظ الميزانية</button>
         ${Number(f.budget) > 0 ? '<button class="btn btn-ghost" type="button" data-act="clearBudget">شيل الميزانية</button>' : ''}
@@ -1679,6 +1684,7 @@ const V = (() => {
         ${line('مدفوع', r.before.paid, r.after.paid, (x) => money(x))}
         ${line('أقساط مدفوعة', r.before.paidCount, r.after.paidCount, (x) => x + '')}
         ${line('أقرب ميعاد', r.before.next, r.after.next, (x) => (x ? fmtDate(x) : 'خلص'))}
+        ${changed.length > 1 ? `<button class="btn btn-sm btn-block" type="button" data-act="planAuditOne" data-id="${esc(r.plan.id)}" style="margin-top:8px">صلّح ده لوحده</button>` : ''}
       </div>` : '<p class="tiny" style="margin-top:4px">مطابق للمدفوعات المسجلة.</p>'}
     </div>`;
     return `<div class="section">
@@ -1686,7 +1692,7 @@ const V = (() => {
       ${rows.length ? rows.map(card).join('') : '<p class="hint">مفيش أقساط تفحصها.</p>'}
       ${same ? `<p class="tiny">${same === 1 ? 'قسط واحد مطابق' : same + ' أقساط مطابقة'} مفيش فيهم حاجة تتصلح.</p>` : ''}
       <div class="formfoot" style="margin-top:12px">
-        ${changed.length ? '<button class="btn btn-primary" type="button" data-act="planAuditApply">طبّق التصحيح على ' + (changed.length === 1 ? 'قسط واحد' : changed.length + ' أقساط') + '</button>' : ''}
+        ${changed.length ? '<button class="btn btn-primary" type="button" data-act="planAuditApply">' + (changed.length === 1 ? 'طبّق التصحيح على قسط واحد' : 'طبّق التصحيح على الكل (' + changed.length + ' أقساط)') + '</button>' : ''}
         <button class="btn btn-ghost" type="button" data-act="closeSheet">${changed.length ? 'سيبها زي ما هي' : 'تمام'}</button>
       </div>
     </div>`;
