@@ -747,6 +747,8 @@ function openSheet(title, html, world) {
   sheetOpen = true;
   const tourNow = document.getElementById('tour');
   if (tourNow) tourNow.remove();
+  /* ولا رسالة عايمة تعدّي فوق الشيت */
+  if (toastEl) { clearTimeout(toastTimer); toastEl.classList.remove('show'); toastEl.hidden = true; }
 }
 
 function closeSheet() {
