@@ -744,11 +744,21 @@ function openSheet(title, html, world) {
   });
   Photos.hydrate();
   dateHints(sheetBody);
+  fitSheetBottom();
   sheetOpen = true;
   const tourNow = document.getElementById('tour');
   if (tourNow) tourNow.remove();
   /* ولا رسالة عايمة تعدّي فوق الشيت */
   if (toastEl) { clearTimeout(toastTimer); toastEl.classList.remove('show'); toastEl.hidden = true; }
+}
+
+/* الزرار الثابت تحت الشيت بيغطي آخر عنصر لو مفيش مساحة بقدّه:
+   بنقيس طوله ونحط نفس المساحة تحت المحتوى، في أي مقاس شاشة وحجم خط */
+function fitSheetBottom() {
+  if (!sheetBody) return;
+  const bar = sheetBody.querySelector('.savebar');
+  const h = bar ? Math.round(bar.getBoundingClientRect().height) : 0;
+  sheetBody.style.paddingBottom = (h ? h + 18 : 34) + 'px';
 }
 
 function closeSheet() {
