@@ -497,7 +497,8 @@ const Company = (() => {
   const removePlan = async (planId) => {
     const p = plan(planId);
     if (!p) throw new Error('plan');
-    if (await DB.del('companyPlans', planId) === false) throw new Error('save');
+    if (!(await Trash.put('companyPlans', p))) throw new Error('trash');
+    if (await DB.del('companyPlans', planId) === false) { await Trash.forget('companyPlans', planId); throw new Error('save'); }
     state.plans = state.plans.filter((x) => x.id !== planId);
     return p;
   };

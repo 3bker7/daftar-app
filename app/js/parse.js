@@ -307,8 +307,137 @@ const Parse = (() => {
     };
   };
 
+  /* ---------- المهام: «اشتري خبز بكرة 9 الصبح» ---------- */
+  const pad2 = (n) => (n < 10 ? '0' + n : '' + n);
+  const PERIOD = keyed({
+    'الصبح': 'am', 'الصباح': 'am', 'صباحا': 'am', 'بدرى': 'am', 'الفجر': 'am', 'فجرا': 'am',
+    'الظهر': 'noon', 'الضهر': 'noon', 'ظهرا': 'noon',
+    'العصر': 'pm', 'المغرب': 'pm', 'المسا': 'pm', 'مساء': 'pm', 'مساءا': 'pm',
+    'بالليل': 'pm', 'الليل': 'pm', 'العشا': 'pm', 'ليلا': 'pm'
+  });
+  const WEEK = keyed({
+    'الاحد': 0, 'الحد': 0, 'الاتنين': 1, 'الاثنين': 1, 'الثلاث': 2, 'الثلاثاء': 2,
+    'الاربع': 3, 'الاربعاء': 3, 'الخميس': 4, 'الجمعة': 5, 'الجمعه': 5, 'السبت': 6
+  });
+  const CLOCK = keyed({ 'الساعة': 1, 'الساعه': 1 });
+  const HALF = keyed({ 'ونص': 1, 'والنص': 1, 'ونصف': 1 });
+  const TASK_STOP = keyed({
+    'في': 1, 'على': 1, 'من': 1, 'الساعة': 1, 'الساعه': 1, 'بكرة': 1, 'بكره': 1, 'غدا': 1,
+    'النهاردة': 1, 'النهارده': 1, 'اليوم': 1, 'بعد': 1, 'امبارح': 1
+  });
+
+  /* التاريخ والوقت من جملة واحدة. الوقت اللي مش واضح بيبقى زي ما هو مكتوب
+     (5 لوحدها = 5:00)، والسطر اللي بيتقال له قبل الحفظ بيوريه النتيجة عشان يصلّحها. */
+  const when = (text, today0) => {
+    const today = today0 || U.todayISO();
+    const raw = String(text || '');
+    const ws = words(raw);
+    const t = ws.map((w) => Categories.norm(w));
+    if (!t.length) return { ok: false, reason: 'اكتب المهمة الأول. مثال: اشتري خبز بكرة 9 الصبح' };
+    const used = new Set();
+    const joined = ' ' + t.join(' ') + ' ';
+    const has = (w) => joined.indexOf(' ' + Categories.norm(w) + ' ') > -1;
+    const use = (w) => { const n = Categories.norm(w); t.forEach((x, i) => { if (x === n) used.add(i); }); };
+    let date = today;
+    let dateLabel = 'النهاردة';
+    if (has('بعد بكرة') || has('بعد بكره')) { date = U.addDays(today, 2); dateLabel = 'بعد بكرة'; use('بعد'); use('بكرة'); use('بكره'); }
+    else if (has('بكرة') || has('بكره') || has('غدا')) { date = U.addDays(today, 1); dateLabel = 'بكرة'; use('بكرة'); use('بكره'); use('غدا'); }
+    else if (has('النهاردة') || has('النهارده') || has('اليوم')) { dateLabel = 'النهاردة'; use('النهاردة'); use('النهارده'); use('اليوم'); }
+    else {
+      let hit = '';
+      Object.keys(WEEK).forEach((w) => { if (has(w)) hit = w; });
+      if (hit) {
+        const dow = new Date(today + 'T12:00:00').getDay();
+        const delta = (WEEK[hit] - dow + 7) % 7;
+        date = U.addDays(today, delta);
+        dateLabel = delta === 0 ? 'النهاردة' : 'يوم ' + hit.replace(/^ال/, '');
+        use(hit);
+      }
+    }
+    let time = '';
+    let found = false;
+    for (let i = 0; i < t.length && !found; i += 1) {
+      const v = numOf(bare(t[i]));
+      if (v == null || v > 24) continue;
+      const near = t.slice(Math.max(0, i - 2), Math.min(t.length, i + 3));
+      const period = near.map((w) => PERIOD[w]).filter(Boolean)[0] || '';
+      const clock = near.some((w) => CLOCK[w]);
+      const others = t.filter((w, k) => k !== i && numOf(bare(w)) != null && !(k === i + 1 && /^[0-5][0-9]$/.test(w))).length;
+      if (!period && !clock && others > 0) continue;
+      let mm = 0;
+      let span = 1;
+      if (i + 1 < t.length && /^[0-5][0-9]$/.test(t[i + 1]) && (period || clock)) { mm = Number(t[i + 1]); span = 2; }
+      if (i + span < t.length && HALF[t[i + span]]) { mm = 30; span += 1; }
+      let hh = v;
+      if (period === 'am') hh = v === 12 ? 0 : v;
+      else if (period === 'noon') hh = v === 12 ? 12 : (v + 12);
+      else if (period === 'pm') hh = v < 12 ? v + 12 : v;
+      if (hh > 23) continue;
+      time = pad2(hh) + ':' + pad2(mm);
+      found = true;
+      for (let k = i; k < i + span; k += 1) used.add(k);
+    }
+    const title = ws.filter((w, i) => !used.has(i) && !TASK_STOP[t[i]] && !PERIOD[t[i]] && !CLOCK[t[i]] && !HALF[t[i]] && !WEEK[t[i]]).join(' ').trim();
+    const label = found ? dateLabel + ' · ' + time : dateLabel + ' · من غير وقت';
+    return { ok: true, title, date, time, hasTime: found, label };
+  };
+
+  /* ---------- المخزن: «دخل 500 قمح» و«طلع 200 سكر» ---------- */
+  const STOCK_IN = keyed({ 'دخل': 1, 'دخلت': 1, 'وارد': 1, 'جبت': 1, 'اشتريت': 1, 'شريت': 1, 'شراء': 1, 'وصلني': 1, 'استلمت': 1, 'ضفت': 1, 'اضفت': 1 });
+  const STOCK_OUT = keyed({ 'طلع': 1, 'طلعت': 1, 'خرج': 1, 'خرجت': 1, 'بعت': 1, 'بيعة': 1, 'صرفت': 1, 'سلمت': 1 });
+  const UNIT_W = keyed({
+    'كرتونة': 1, 'كرتونه': 1, 'كراتين': 1, 'شيكارة': 1, 'شيكاره': 1, 'شوال': 1, 'جوال': 1, 'اجولة': 1,
+    'كيس': 1, 'اكياس': 1, 'علبة': 1, 'علبه': 1, 'كيلو': 1, 'لتر': 1, 'متر': 1, 'عبوة': 1,
+    'باكيت': 1, 'دستة': 1, 'قطعة': 1, 'قطعه': 1, 'حبة': 1, 'حبه': 1
+  });
+  const STOCK_STOP = keyed({ 'من': 1, 'في': 1, 'على': 1, 'المخزن': 1, 'مخزن': 1, 'النهاردة': 1, 'النهارده': 1, 'امبارح': 1, 'ب': 1, 'بمبلغ': 1 });
+
+  /* حركة مخزن من جملة: اتجاه + صنف + كمية أو مبلغ. مش بيسجل حاجة بنفسه،
+     بيملا شيت المخزن وبيسيبه هو يدوس «داخل» أو «خارج». */
+  const stockLine = (text) => {
+    const raw = String(text || '');
+    const ws = words(raw);
+    const t = ws.map((w) => Categories.norm(w));
+    if (!t.length) return { ok: false, reason: 'اكتب الحركة الأول. مثال: دخل 500 قمح' };
+    const anyIn = t.some((w) => STOCK_IN[w] || STOCK_IN[bare(w)]);
+    const anyOut = t.some((w) => STOCK_OUT[w] || STOCK_OUT[bare(w)]);
+    if (!anyIn && !anyOut) return { ok: false, reason: 'قول «دخل» ولا «طلع» الأول. مثال: دخل 500 قمح' };
+    const kind = anyOut ? 'out' : 'in';
+    const runs = [];
+    let cur = [];
+    t.forEach((w0, i) => {
+      const w = bare(w0);
+      if (isNumberWord(w)) { cur.push({ w, i }); return; }
+      if (cur.length) { runs.push(cur); cur = []; }
+    });
+    if (cur.length) runs.push(cur);
+    if (!runs.length) return { ok: false, reason: 'مش لاقي رقم في الجملة. مثال: دخل 500 قمح' };
+    const val = (r) => sumRun(r.map((x) => x.w));
+    const first = val(runs[0]);
+    const before = runs[0][0].i > 0 ? t[runs[0][0].i - 1] : '';
+    const money = t.some((w) => MONEY[w]) || before === 'ب' || before === 'بمبلغ';
+    const second = runs[1] ? val(runs[1]) : null;
+    const usedIdx = new Set();
+    runs.forEach((r) => r.forEach((x) => usedIdx.add(x.i)));
+    const name = ws.filter((w, i) => !usedIdx.has(i) && !STOCK_IN[t[i]] && !STOCK_OUT[t[i]] && !MONEY[t[i]]
+      && !UNIT_W[t[i]] && !STOCK_STOP[t[i]] && numOf(t[i]) == null).join(' ').trim();
+    if (!name) return { ok: false, reason: 'مش لاقي اسم الصنف. مثال: دخل 500 قمح' };
+    let qty = null;
+    let amount = null;
+    let unitPrice = null;
+    if (second != null) { qty = first; unitPrice = second; amount = Math.round(qty * unitPrice * 100) / 100; }
+    else if (money) amount = first;
+    else qty = first;
+    const dir = kind === 'out' ? 'خارج من المخزن' : 'داخل المخزن';
+    const bits = [dir, name];
+    if (qty != null) bits.push(U.moneyNum(qty));
+    if (unitPrice != null) bits.push('× ' + U.moneyNum(unitPrice));
+    if (amount != null) bits.push('= ' + U.money(amount));
+    return { ok: true, kind, name, qty, amount, unitPrice, text: raw.trim(), label: bits.join(' · ') };
+  };
+
   /* سطر واحد بيتقال له قبل أي حفظ */
   const line = (item, dateLabel) => `${U.money(item.amount)} · ${item.catName || (item.unknownWord ? '«' + item.unknownWord + '»' : 'بدون فئة')} · ${dateLabel || 'النهاردة'}`;
 
-  return { norm, parse, line, findCats, words, SYNONYMS, sumRun, numOf };
+  return { norm, parse, line, when, stockLine, findCats, words, SYNONYMS, sumRun, numOf };
 })();

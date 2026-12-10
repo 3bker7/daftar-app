@@ -35,6 +35,8 @@ async function purgeDeleted() {
   lastDeleted = null;
   if (!d) return;
   const e = d.entry;
+  /* لو الحركة في السلة، صورها وملفاتها بتفضل معاها لحد ما الـ3 أيام تخلص */
+  if (Trash.has('entries', e.id)) return;
   for (const pid of e.photos || []) await Photos.remove(pid);
   if (Native) {
     for (const doc of e.docs || []) {
@@ -49,9 +51,115 @@ async function undoDelete() {
   lastDeleted = null;
   clearTimeout(undoPurgeTimer);
   if (await DB.put('entries', d.entry) === false) { toast('مقدرتش أرجّع الحركة'); return; }
+  await Trash.forget('entries', d.entry.id);
   await load();
   render();
   toast('رجعت زي ما كانت');
+}
+
+/* ---------- سلة المهملات: التنضيف والملفات ---------- */
+/* اللي عدّى عليه 3 أيام بيتشل من السلة، وملفاته وصوره بتتشال معاه من على التليفون */
+async function purgeTrashFiles() {
+  let gone = [];
+  try { gone = (await Trash.purge()) || []; } catch (e) { gone = []; }
+  for (const row of gone) {
+    if (!row || row.store !== 'entries' || !row.item) continue;
+    for (const pid of row.item.photos || []) { try { await Photos.remove(pid); } catch (e) { /* الصورة مش موجودة */ } }
+    if (Native) {
+      for (const doc of row.item.docs || []) { try { Native.docDelete(doc.id, doc.ext); } catch (e) { /* الملف مش موجود */ } }
+    }
+  }
+  return gone.length;
+}
+
+/* ---------- «اكتبها بكلامك» في المخزن ---------- */
+function findStockByName(name) {
+  const n = Categories.norm(name);
+  if (!n) return null;
+  const items = Stock.state.items || [];
+  return items.filter((x) => Categories.norm(x.name) === n)[0]
+    || items.filter((x) => { const xn = Categories.norm(x.name); return xn && (xn.indexOf(n) > -1 || n.indexOf(xn) > -1); })[0]
+    || null;
+}
+
+async function stockSayParse() {
+  const inp = document.getElementById('stockSay');
+  const res = Parse.stockLine(inp ? inp.value : '');
+  if (!res.ok) { toast(res.reason); return; }
+  const form = document.getElementById('stockAddForm');
+  if (!form) return;
+  const it = findStockByName(res.name);
+  if (!it) {
+    openSheet('الصنف مش موجود', `<p class="hint" style="margin-top:0">مفيش صنف اسمه «${U.esc(res.name)}» في المخزن. تحب تضيفه الأول؟</p>
+      <div class="rows"><div class="row" style="cursor:default"><span class="row-body"><span class="row-title">${U.esc(res.name)}</span><span class="row-sub">${U.esc(res.label)}</span></span></div></div>
+      <button class="btn btn-primary btn-block" type="button" data-act="stockSayAddItem" data-name="${U.esc(res.name)}" style="margin-top:12px">ضيف «${U.esc(res.name)}» للمخزن</button>
+      <button class="btn btn-ghost btn-block" type="button" data-act="closeSheet" style="margin-top:8px">سيبها</button>`, 'المخزن');
+    return;
+  }
+  const kind = res.kind === 'out' ? 'out' : 'in';
+  const unit = Number(kind === 'in' ? it.cost : it.price) || 0;
+  let qty = res.qty;
+  let price = res.unitPrice != null ? res.unitPrice : (unit || '');
+  if (res.amount != null) {
+    if (unit > 0) qty = Math.round((res.amount / unit) * 100) / 100;
+    else { qty = res.amount; price = ''; }
+  }
+  form.elements.itemId.value = it.id;
+  form.elements.kind.value = kind;
+  if (qty != null) form.elements.qty.value = String(qty);
+  form.elements.unitPrice.value = price === '' ? '' : String(price);
+  document.querySelectorAll('[data-act="stockAddGo"]').forEach((b) => {
+    const on = b.dataset.kind === kind;
+    b.classList.toggle('btn-primary', on);
+    b.classList.toggle('btn', !on);
+  });
+  const total = (Number(qty) || 0) * (Number(price) || 0);
+  const line = document.getElementById('stockSayLine');
+  if (line) {
+    line.hidden = false;
+    line.textContent = 'فهمتها كده: ' + res.label + (total > 0 ? ' = ' + U.money(total) : '') + '. راجع الخانات، وبعدين دوس «' + (kind === 'out' ? 'خارج من المخزن' : 'داخل المخزن') + '».';
+  }
+}
+
+/* ---------- «اكتبها بكلامك» في المهام ---------- */
+async function taskSayParse() {
+  const inp = document.getElementById('taskSay');
+  const res = Parse.when(inp ? inp.value : '');
+  if (!res.ok) { toast(res.reason); return; }
+  const ti = document.getElementById('t-title');
+  const da = document.getElementById('t-date');
+  const tm = document.getElementById('t-time');
+  if (ti && res.title) ti.value = res.title;
+  if (da && res.date) da.value = res.date;
+  if (tm && res.time) tm.value = res.time;
+  const line = document.getElementById('taskSayLine');
+  if (line) {
+    line.hidden = false;
+    line.textContent = 'فهمتها كده: ' + res.label + (res.title ? ' · ' + res.title : '') + '. عدّل أي حاجة، وبعدين احفظ.';
+  }
+}
+
+async function saveTaskForm(form) {
+  const fd = new FormData(form);
+  const id = String(fd.get('id') || '');
+  const payload = {
+    title: String(fd.get('title') || '').trim(),
+    at: Tasks.stamp(String(fd.get('date') || ''), String(fd.get('time') || '') || '09:00'),
+    notes: String(fd.get('notes') || ''),
+    sound: String(fd.get('sound') || ''),
+    soundName: String(fd.get('soundName') || '')
+  };
+  try {
+    if (id) await Tasks.save(id, payload); else await Tasks.add(payload);
+  } catch (e) {
+    toast(String((e && e.message) || 'مقدرتش أحفظ المهمة'));
+    return;
+  }
+  closeSheet();
+  await load();
+  render();
+  syncReminders();
+  toast(id ? 'اتحفظت' : 'اتضافت المهمة');
 }
 
 function toast(msg) {
@@ -129,8 +237,25 @@ async function load() {
   S.plans = plans.map((p) => Plans.migrate(p));
   await Company.load();
   await Stock.load();
+  await Tasks.load();
+  await Trash.load();
+  await purgeTrashFiles();
   await Profile.load();
   S.onboard = Profile.state.firstRun || !Profile.any();
+  /* 1.90: قسم المهام جديد. اللي كان مستخدم التطبيق قبل 10 ديسمبر بيتفتح له مرة
+     واحدة لوحده (هو اللي طلبه)، وبعدها لو قفله بنفسه مابيتفتحش تاني. الاختيار
+     اللي بيتعمل النهاردة أو بعده مش بيتلمس. */
+  try {
+    const TASKS_SINCE = '2026-12-10';
+    const seen = await DB.get('meta', 'tasksOnboarded');
+    const row = await DB.get('meta', 'purposes');
+    const madeAt = String((row && row.v && row.v.at) || '').slice(0, 10);
+    if (!seen && !S.onboard && Profile.state.chosen.indexOf('tasks') < 0 && madeAt && madeAt < TASKS_SINCE) {
+      const added = await Profile.save(Profile.state.chosen.concat(['tasks']));
+      if (added) Profile.state.chosen = added;
+    }
+    if (!seen && !S.onboard) await DB.put('meta', { k: 'tasksOnboarded', v: true });
+  } catch (e) { /* القسم بيفضل زي ما هو */ }
   /* first run starts from a suggestion he can change with one tap */
   S.purposeDraft = Profile.state.chosen.length ? Profile.state.chosen.slice() : (S.onboard ? Profile.SUGGESTED.slice() : []);
   try {
@@ -205,7 +330,7 @@ function syncReminders() {
     }
     const today = U.todayISO();
     const daily = { on: S.daily.on !== false, time: S.daily.time || '21:00', loggedDate: S.entries.some((e) => e.date === today) ? today : '' };
-    Native.scheduleReminders(JSON.stringify({ plans, salary, daily }));
+    Native.scheduleReminders(JSON.stringify({ plans, salary, daily, tasks: Tasks.reminders() }));
   } catch (e) { /* the app still works without alarms */ }
 }
 
@@ -237,7 +362,8 @@ const HEAD = {
   plans: ['الأقساط', 'مواعيدها قدامك على طول.'],
   settings: ['الإعدادات', 'نسخة احتياطية وتثبيت وتنبيهات.'],
   company: ['أقساط الشركة', 'أقساط العملاء اللي عليهم فلوس.'],
-  store: ['المخزن', 'اللي داخل واللي خارج.']
+  store: ['المخزن', 'اللي داخل واللي خارج.'],
+  tasks: ['مهامي', 'كل مهمة ووقتها، والتليفون ينبهك.']
 };
 
 function render(opts = {}) {
@@ -270,7 +396,7 @@ function render(opts = {}) {
   view.innerHTML = V[S.tab](S);
   view.dataset.section = S.tab;
   {
-    const AD = { wallet: ['حركة', '#241f21'], archive: ['فاتورة', '#3f5f8a'], plans: ['قسط', '#8a5f1e'], company: ['عميل', '#1f6f66'], store: ['مخزن', '#6a4c93'], friends: ['مشاركة', '#241f21'] };
+    const AD = { wallet: ['حركة', '#241f21'], archive: ['فاتورة', '#3f5f8a'], plans: ['قسط', '#8a5f1e'], company: ['عميل', '#1f6f66'], store: ['مخزن', '#6a4c93'], tasks: ['مهمة', '#4f8e7e'], friends: ['مشاركة', '#241f21'] };
     const a = AD[Profile.addFor(S.tab)] || AD[S.tab] || AD.wallet;
     const btn = document.querySelector('.tab-add');
     if (btn) {
@@ -393,6 +519,7 @@ async function openAddFor(tab0) {
   const tab0b = (tab0 && tab0 !== 'home') ? tab0 : (shown || tab0);
   const tab = Profile.addFor(tab0b);
   if (tab === 'store') { openSheet('حركة مخزن', V.stockMoveStart(S), 'المخزن'); return; }
+  if (tab === 'tasks') { openSheet('مهمة جديدة', V.taskForm(S), 'مهامي'); return; }
   if (tab === 'company') { openSheet('شركة', V.companyAdd(S), 'شركة'); return; }
   if (tab === 'plans') { openPlanForm(); return; }
   if (tab === 'archive') { openInvoiceForm(); return; }
@@ -3354,6 +3481,79 @@ const clickAction = async (ev) => {
     case 'saySaveAll': await saySaveAll(); break;
     case 'saySkipCat': await saySkipCat(); break;
     case 'sayBack': sayCtx = null; openEntryForm(); break;
+    case 'newTask': openSheet('مهمة جديدة', V.taskForm(S), 'مهامي'); break;
+    case 'openTask': {
+      const tk = Tasks.get(id);
+      if (tk) openSheet(tk.title, V.taskForm(S, tk), 'مهامي');
+      break;
+    }
+    case 'taskDone': {
+      const tk = Tasks.get(id);
+      if (!tk) break;
+      if (await Tasks.setDone(id, !tk.done)) {
+        await load();
+        render();
+        syncReminders();
+        toast(tk.done ? 'رجعت للمهام' : 'خلصت');
+      } else toast('مقدرتش أحفظ، جرّب تاني');
+      break;
+    }
+    case 'delTask': {
+      if (t.dataset.armed !== '1') { t.dataset.armed = '1'; t.innerHTML = `${V.icon.trash} متأكد؟ اضغط تاني`; break; }
+      const tk = Tasks.get(id);
+      if (!tk) break;
+      if (!(await Trash.put('tasks', tk))) { toast('مقدرتش أمسحها، جرّب تاني'); break; }
+      if (!(await Tasks.del(id))) { await Trash.forget('tasks', id); toast('مقدرتش أمسحها، جرّب تاني'); break; }
+      closeSheet();
+      await load();
+      render();
+      syncReminders();
+      toast('اتمسحت · في السلة 3 أيام');
+      break;
+    }
+    case 'taskSayParse': await taskSayParse(); break;
+    case 'stockSayParse': await stockSayParse(); break;
+    case 'stockSayAddItem': openSheet('صنف جديد', V.stockItemForm({ name: t.dataset.name || '' }), 'المخزن'); break;
+    case 'taskSound': {
+      const u = document.getElementById('t-sound');
+      const n = document.getElementById('t-soundname');
+      if (u) u.value = '';
+      if (n) n.value = '';
+      document.querySelectorAll('[data-act="taskSound"]').forEach((c) => c.classList.add('on'));
+      document.querySelectorAll('[data-act="taskSoundPick"]').forEach((c) => { c.classList.remove('on'); c.textContent = 'اختار نغمة من جهازك'; });
+      break;
+    }
+    case 'taskSoundPick':
+      if (!hasNative('pickTaskSound')) { needApp(); break; }
+      Native.pickTaskSound();
+      break;
+    case 'taskSoundTest': {
+      if (!hasNative('testTaskSound')) { needApp(); break; }
+      const u = document.getElementById('t-sound');
+      Native.testTaskSound(u ? u.value : '');
+      toast('بعتلك تنبيه تجربة بالنغمة دي');
+      break;
+    }
+    case 'openTrash': openSheet('سلة المهملات', V.trashSheet(), 'السلة'); break;
+    case 'trashRestore': {
+      const res = await Trash.restore(id);
+      if (!res.ok) { toast(res.reason || 'مقدرتش أرجّعها'); break; }
+      await load();
+      render();
+      syncReminders();
+      openSheet('سلة المهملات', V.trashSheet(), 'السلة');
+      toast('رجعت زي ما كانت');
+      break;
+    }
+    case 'trashEmpty': {
+      if (t.dataset.armed !== '1') { t.dataset.armed = '1'; t.innerHTML = `${V.icon.trash} متأكد؟ ده مسح نهائي`; break; }
+      const n = await Trash.clearAll();
+      await load();
+      render();
+      openSheet('سلة المهملات', V.trashSheet(), 'السلة');
+      toast('اتمسح ' + n + ' من السلة خلاص');
+      break;
+    }
     case 'newEntry':
       /* من جوه المخزن، «سجل حركة» بتاعة المحفظة مالهاش معنى: الشيت بيبقى شيت المخزن */
       if (S.tab === 'store') { openSheet('حركة مخزن', V.stockMoveStart(S), 'المخزن'); break; }
@@ -3379,7 +3579,8 @@ const clickAction = async (ev) => {
     case 'recurDel': {
       const r = (S.recurring || []).filter((x) => x.id === id)[0];
       if (!r) break;
-      if (await DB.del('recurring', id) === false) { toast('مامسحتش، جرّب تاني'); break; }
+      if (!(await Trash.put('recurring', r))) { toast('مقدرتش أحطها في السلة، فمفيش حاجة اتمسحت'); break; }
+      if (await DB.del('recurring', id) === false) { await Trash.forget('recurring', id); toast('مامسحتش، جرّب تاني'); break; }
       S.recurring = S.recurring.filter((x) => x.id !== id);
       openRecurring();
       render();
@@ -3504,7 +3705,13 @@ const clickAction = async (ev) => {
             if (!gone) blocked = true;
           }
           if (blocked) { toast('مقدرتش أمسح ملف من الموبايل، فسجلت الحركة زي ما هي'); t.dataset.armed = '0'; break; }
-          if (await DB.del('entries', id) === false) { toast('مقدرتش أمسح الحركة، جرّب تاني'); break; }
+          if (!(await Trash.put('entries', e))) { toast('مقدرتش أحط الحركة في السلة، فمفيش حاجة اتمسحت'); t.dataset.armed = '0'; break; }
+          if (await DB.del('entries', id) === false) {
+            await Trash.forget('entries', id);
+            toast('مقدرتش أمسح الحركة، جرّب تاني');
+            t.dataset.armed = '0';
+            break;
+          }
           /* الصور والملفات بتفضل 7 ثواني: لو ضغط «تراجع» الحركة بترجع كاملة.
              لو ماضغطش، بننضفها بعد كده. */
           if (lastDeleted) await purgeDeleted();
@@ -3616,7 +3823,14 @@ const clickAction = async (ev) => {
         toast(`مقدرتش أنقل ${stuck} حاجة، فالفولدر زي ما هو ومفيش حاجة اتمسحت`);
         break;
       }
+      if (!(await Trash.put('folders', f))) {
+        await load();
+        render();
+        toast('مقدرتش أحط الفولدر في السلة، فمفيش حاجة اتمسحت');
+        break;
+      }
       if (await DB.del('folders', f.id) === false) {
+        await Trash.forget('folders', f.id);
         await load();
         render();
         toast('مقدرتش أمسح الفولدر، جرّب تاني');
@@ -3657,6 +3871,8 @@ const clickAction = async (ev) => {
     }
     case 'delPlan': {
       if (t.dataset.armed === '1') {
+        const plDel = S.plans.filter((x) => x.id === id)[0];
+        if (plDel && !(await Trash.put('plans', plDel))) { toast('مقدرتش أحطه في السلة، فمفيش حاجة اتمسحت'); break; }
         await DB.del('plans', id);
         closeSheet();
         await load();
@@ -3754,7 +3970,13 @@ const clickAction = async (ev) => {
     }
     case 'delInvoice': {
       if (t.dataset.armed === '1') {
-        if (await DB.del('invoices', id) === false) { toast('مقدرتش أمسح الفاتورة'); break; }
+        const invDel = (S.invoices || []).filter((x) => x.id === id)[0];
+        if (invDel && !(await Trash.put('invoices', invDel))) { toast('مقدرتش أحطها في السلة، فمفيش حاجة اتمسحت'); break; }
+        if (await DB.del('invoices', id) === false) {
+          await Trash.forget('invoices', id);
+          toast('مقدرتش أمسح الفاتورة');
+          break;
+        }
         S.invoices = (S.invoices || []).filter((x) => x.id !== id);
         closeSheet();
         render();
@@ -4256,6 +4478,7 @@ document.addEventListener('submit', async (ev) => {
   else if (form.id === 'stockMoveForm') { ev.preventDefault(); await saveStockMove(form); }
   else if (form.id === 'stockReturnForm') { ev.preventDefault(); await saveStockReturn(form); }
   else if (form.id === 'budgetForm') { ev.preventDefault(); await saveBudget(form); }
+  else if (form.id === 'taskForm') { ev.preventDefault(); await saveTaskForm(form); }
 });
 
 document.addEventListener('focusin', (ev) => {
@@ -4410,6 +4633,20 @@ window.addEventListener('scroll', () => {
 window.closeSheet = closeSheet;
 window.daftarImport = (text) => { doImportText(text); };
 window.daftarSheet = (b64) => { runStockImport(b64); };
+/* نغمة اختارها من جهازه: بترجع من منتقي النغمات بتاع أندرويد */
+window.daftarTaskSound = (uri, name) => {
+  const u = document.getElementById('t-sound');
+  const n = document.getElementById('t-soundname');
+  if (!u) return;
+  u.value = String(uri || '');
+  if (n) n.value = String(name || '');
+  document.querySelectorAll('[data-act="taskSoundPick"]').forEach((c) => {
+    c.textContent = uri ? (name || 'نغمة مختارة') : 'اختار نغمة من جهازك';
+    c.classList.toggle('on', !!uri);
+  });
+  document.querySelectorAll('[data-act="taskSound"]').forEach((c) => c.classList.toggle('on', !uri));
+  toast(uri ? 'النغمة اتاختارت' : 'رجعت لنغمة التليفون');
+};
 /* hooks for the test page: pick which template the import is for, then hand it bytes.
    الاسم هنا مختلف عن daftarImport عن قصد: دا اسم المسار الحقيقي اللي أندرويد بينده عليه
    لما «رجّع نسخة». التاني كان بياخده منه، فرجوع النسخة على موبايل جديد كان بيروح لمستورد المخزن. */

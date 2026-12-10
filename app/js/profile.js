@@ -9,6 +9,7 @@ const Profile = (() => {
     { id: 'invoices', label: 'حفظ الفواتير وتاريخها', icon: 'receipt', note: 'صوّر الفاتورة وتلاقيها بعدين باسمها وتاريخها وإثباتها.', example: 'مثال: صورة فاتورة المياه لشهر نوفمبر' },
     { id: 'company', label: 'إدارة أقساط شركة', icon: 'card', note: 'تتابع أقساط العملاء اللي عليهم فلوس للشركة.', example: 'مثال: عميل ٦ شهور، دفع شهرين، فاضل ٤' },
     { id: 'store', label: 'إدارة مخزن', icon: 'folder', note: 'تعرف اللي دخل المخزن واللي طلع منه، وفاضل إيه فيه.', example: 'مثال: ٢٠ كرتونة دخلوا المخزن النهاردة' },
+    { id: 'tasks', label: 'إدارة المهام', icon: 'bell', note: 'تكتب المهمة ووقتها، والتليفون ينبهك بنغمة تختارها حتى والتطبيق مقفول.', example: 'مثال: اشتري خبز بكرة ٩ الصبح' },
     { id: 'all', label: 'كل ما سبق', icon: 'star', note: 'يفتح كل الأقسام مرة واحدة، وتقدر تقفل اللي مش محتاجه بعدين.', example: 'كل الأقسام الستة مرة واحدة' }
   ];
 
@@ -69,6 +70,7 @@ const Profile = (() => {
     if (on('installments')) out.push('plans');
     if (on('company')) out.push('company');
     if (on('store')) out.push('store');
+    if (on('tasks')) out.push('tasks');
     out.push('settings');
     return out;
   };
@@ -76,7 +78,7 @@ const Profile = (() => {
 
   /* The bottom bar holds at most four sections next to the add button. The rest
      sit under «المزيد» so the bar stays usable whichever options he picks. */
-  const BAR_ORDER = ['home', 'archive', 'plans', 'friends', 'settings', 'company', 'store'];
+  const BAR_ORDER = ['home', 'tasks', 'archive', 'plans', 'friends', 'settings', 'company', 'store'];
   /* He must never lose his place: the section he is standing in stays in the bar,
      even when it lives under «المزيد», so the bar always shows where he is. */
   const bar = (current) => {
@@ -107,12 +109,13 @@ const Profile = (() => {
     if (tab && tab !== 'home' && tab !== 'settings') return tab;
     if (has('daily')) return 'wallet';
     if (has('store')) return 'store';
+    if (has('tasks')) return 'tasks';
     if (has('installments')) return 'plans';
     if (has('company')) return 'company';
     if (has('invoices')) return 'archive';
     return 'wallet';
   };
-  const ADD_LABEL = { wallet: 'حركة محفظتي جديدة', store: 'حركة مخزن جديدة', plans: 'قسط أو دين جديد', company: 'عميل جديد', archive: 'فاتورة جديدة' };
+  const ADD_LABEL = { wallet: 'حركة محفظتي جديدة', store: 'حركة مخزن جديدة', plans: 'قسط أو دين جديد', company: 'عميل جديد', archive: 'فاتورة جديدة', tasks: 'مهمة جديدة' };
 
   return { addFor, ADD_LABEL, PURPOSES, SUGGESTED, state, load, save, has, any, tabs, tabsFor, bar, cards };
 })();

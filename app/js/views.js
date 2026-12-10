@@ -1125,6 +1125,15 @@ const V = (() => {
     const cur = pickId && list.some((x) => x.id === pickId) ? pickId : list[0].id;
     return `<form id="stockAddForm" autocomplete="off">
       <input type="hidden" name="kind" value="in">
+      <div class="saybox">
+        <label class="say-label" for="stockSay">اكتبها بكلامك</label>
+        <div class="say-line">
+          <input class="input" id="stockSay" type="text" placeholder="دخل 500 قمح" autocomplete="off">
+          <button class="btn btn-primary btn-sm" type="button" data-act="stockSayParse">افهمها</button>
+        </div>
+        <p class="hint">«دخل 500 قمح» حركة داخلة، و«طلع 200 سكر» حركة خارجة. بتتملا الخانات بس، ومفيش حاجة بتتسجل غير لما تدوس داخل أو خارج.</p>
+      </div>
+      <p class="sayline" id="stockSayLine" hidden></p>
       <div class="field">
         <label for="sa-item">الصنف</label>
         <select class="input" id="sa-item" name="itemId">${list.map((x) => `<option value="${U.esc(x.id)}" data-cost="${U.plainNum(x.cost)}" data-price="${U.plainNum(x.price)}"${x.id === cur ? ' selected' : ''}>${U.esc(x.name)} · متاح ${U.moneyNum(x.available)}</option>`).join('')}</select>
@@ -1302,6 +1311,117 @@ const V = (() => {
       ${(f.files || []).length ? `<div class="section"><div class="section-head"><h2>ملفات بعتها</h2><span class="tiny">${f.files.length}</span></div>
         <div class="card" style="padding:6px 16px"><div class="rows">${f.files.map((x) => `<div class="row"><span class="row-main"><span class="row-title">${esc(x.name)}</span><span class="row-sub">${esc(x.kind === 'folder' ? 'فولدر' : 'ملف')}</span></span></div>`).join('')}</div></div></div>` : ''}
       <p class="hint" style="text-align:center;margin-top:14px">محفظة صديق: للعرض بس. مفيش تعديل ولا مسح، ومش داخلة في حساباتك.</p>`;
+  };
+
+  /* ---------------- المهام ---------------- */
+  const taskRow = (t) => {
+    const late = Tasks.late(t);
+    const sub = Tasks.whenLabel(t) + (t.notes ? ' · ' + t.notes : '');
+    return `<div class="row" style="cursor:default">
+      <button class="taskcheck${t.done ? ' on' : ''}" type="button" data-act="taskDone" data-id="${esc(t.id)}" aria-label="${t.done ? 'رجّعها' : 'خلصتها'}">${t.done ? '✓' : ''}</button>
+      <button class="row-body" type="button" data-act="openTask" data-id="${esc(t.id)}" style="background:none;border:0;padding:0;text-align:start;cursor:pointer;font:inherit;color:inherit">
+        <span class="row-title">${esc(t.title)}</span>
+        <span class="row-sub">${esc(sub)}${late ? ' · <b style="color:var(--red)">فات ميعادها</b>' : ''}</span>
+      </button>
+      <span class="row-end tiny">${esc(Tasks.soundLabel(t))}</span>
+    </div>`;
+  };
+
+  const tasks = (S) => {
+    const open = Tasks.open();
+    const now = Date.now();
+    const today = todayISO();
+    const tm = U.addDays(today, 1);
+    const lateL = open.filter((t) => Tasks.late(t, now));
+    const todayL = open.filter((t) => !Tasks.late(t, now) && Tasks.dateOf(t) === today);
+    const tmwL = open.filter((t) => Tasks.dateOf(t) === tm);
+    const laterL = open.filter((t) => { const d = Tasks.dateOf(t); return d !== today && d !== tm && !Tasks.late(t, now); });
+    const doneL = Tasks.doneList().slice(0, 10);
+    const block = (title, list) => `<div class="section">
+      <div class="section-head"><h2>${esc(title)}</h2><span class="tiny">${list.length}</span></div>
+      <div class="card" style="padding:4px 14px"><div class="rows">${list.map(taskRow).join('')}</div></div>
+    </div>`;
+    const empty = !open.length && !doneL.length;
+    return `<div class="section">
+      ${Native ? '' : `<div class="notice notice-info" style="margin-bottom:12px"><div>التنبيه بالصوت بيشتغل في نسخة الأندرويد. هنا في المتصفح المهمة بتتحفظ، بس مفيش نغمة والتطبيق مقفول.</div></div>`}
+      <button class="btn btn-primary btn-block" type="button" data-act="newTask">${icon.plus} مهمة جديدة</button>
+      ${empty ? emptyBlock('مفيش مهام لسه', 'اكتب مهمة ووقتها، والتليفون ينبهك بنغمة في معادها.', `<button class="btn btn-quiet" type="button" data-act="newTask">ضيف أول مهمة</button>`) : ''}
+    </div>
+    ${lateL.length ? block('فات ميعادها', lateL) : ''}
+    ${todayL.length ? block('النهاردة', todayL) : ''}
+    ${tmwL.length ? block('بكرة', tmwL) : ''}
+    ${laterL.length ? block('بعد كده', laterL) : ''}
+    ${doneL.length ? block('خلصت', doneL) : ''}
+    ${Trash.count() ? `<div class="section"><button class="btn btn-quiet btn-block" type="button" data-act="openTrash">${icon.trash} سلة المهملات (${Trash.count()})</button></div>` : ''}`;
+  };
+
+  const taskForm = (S, t) => {
+    const cur = t || {};
+    const d = Tasks.dateOf(cur) || todayISO();
+    const tm = Tasks.timeOf(cur) || '09:00';
+    return `<form id="taskForm" class="newentry" autocomplete="off">
+      ${t ? `<input type="hidden" name="id" value="${esc(t.id)}">` : ''}
+      ${t ? '' : `<div class="saybox">
+        <label class="say-label" for="taskSay">اكتبها بكلامك</label>
+        <div class="say-line">
+          <input class="input" id="taskSay" type="text" placeholder="اشتري خبز بكرة 9 الصبح" autocomplete="off">
+          <button class="btn btn-primary btn-sm" type="button" data-act="taskSayParse">افهمها</button>
+        </div>
+        <p class="hint">المهمة ووقتها في جملة واحدة: «بكرة 9 الصبح»، «السبت 5 العصر».</p>
+      </div>
+      <p class="sayline" id="taskSayLine" hidden></p>`}
+      <div class="field">
+        <label for="t-title">المهمة</label>
+        <input class="input" id="t-title" name="title" value="${esc(cur.title || '')}" placeholder="مثال: اشتري خبز">
+      </div>
+      <div class="field-row">
+        <div class="field" style="margin-top:0"><label for="t-date">اليوم</label>
+          <input class="input num" id="t-date" name="date" type="date" value="${esc(d)}"></div>
+        <div class="field" style="margin-top:0"><label for="t-time">الساعة</label>
+          <input class="input num" id="t-time" name="time" type="time" value="${esc(tm)}"></div>
+      </div>
+      <div class="field">
+        <label for="t-notes">ملاحظات <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
+        <input class="input" id="t-notes" name="notes" value="${esc(cur.notes || '')}">
+      </div>
+      ${Native ? `<div class="field">
+        <label>نغمة التنبيه</label>
+        <div class="chips" style="flex-wrap:wrap">
+          <button class="chip${cur.sound ? '' : ' on'}" type="button" data-act="taskSound" data-id="">نغمة التليفون</button>
+          <button class="chip${cur.sound ? ' on' : ''}" type="button" data-act="taskSoundPick">${cur.sound ? esc(cur.soundName || 'نغمة مختارة') : 'اختار نغمة من جهازك'}</button>
+        </div>
+        <input type="hidden" id="t-sound" name="sound" value="${esc(cur.sound || '')}">
+        <input type="hidden" id="t-soundname" name="soundName" value="${esc(cur.soundName || '')}">
+        <button class="btn btn-sm btn-quiet" type="button" data-act="taskSoundTest" style="margin-top:8px">${icon.bell} جرّب النغمة</button>
+        <p class="hint">التنبيه بيشتغل والتطبيق مقفول، بشرط الإشعارات والمنبهات بالدقيقة مفتوحة، والتطبيق مش متقيّد بتوفير البطارية.</p>
+      </div>` : ''}
+      <div class="formfoot">
+        <button class="btn btn-primary" type="submit">${t ? 'احفظ' : 'ضيف المهمة'}</button>
+        <button class="btn btn-ghost" type="button" data-act="closeSheet">إلغاء</button>
+      </div>
+      ${t ? `<button class="btn btn-sm btn-danger btn-block" type="button" data-act="delTask" data-id="${esc(t.id)}" style="margin-top:10px">${icon.trash} امسح المهمة</button>` : ''}
+    </form>`;
+  };
+
+  /* ---------------- سلة المهملات ---------------- */
+  const trashSheet = () => {
+    const rows = Trash.alive();
+    return `<div class="section">
+      <p class="hint" style="margin-top:0">أي حاجة بتمسحها بتقعد هنا 3 أيام بالظبط، وتقدر ترجّعها في أي وقت قبل كده. بعد الـ3 أيام بتتمسح من على التليفون خلاص.</p>
+      ${rows.length ? `<div class="card" style="padding:4px 14px"><div class="rows">${rows.map((r) => {
+        const left = Trash.daysLeft(r);
+        const when = left >= 1 ? `فاضل ${left} ${left === 1 ? 'يوم' : 'أيام'}` : 'هيتمسح خلال ساعات';
+        return `<div class="row" style="cursor:default">
+          <span class="row-body">
+            <span class="row-title">${esc(r.label || r.kind)}</span>
+            <span class="row-sub">${esc(r.kind)} · ${when}${r.extra ? ' · ' + esc(r.extra) : ''}</span>
+          </span>
+          <span class="row-end"><button class="btn btn-sm" type="button" data-act="trashRestore" data-id="${esc(r.id)}">رجّع</button></span>
+        </div>`;
+      }).join('')}</div></div>
+      <button class="btn btn-sm btn-danger btn-block" type="button" data-act="trashEmpty" style="margin-top:12px">${icon.trash} امسح السلة كلها</button>`
+      : emptyBlock('السلة فاضية', 'أي حاجة تمسحها هتلاقيها هنا 3 أيام قبل ما تتمسح خلاص.')}
+    </div>`;
   };
 
   /* ---------------- archive ---------------- */
@@ -1823,6 +1943,14 @@ const V = (() => {
       </div>
 
       <div class="setting">
+        <h3>سلة المهملات</h3>
+        <p>أي حاجة بتمسحها بتقعد هنا 3 أيام وتقدر ترجّعها، وبعدها بتتمسح من على التليفون خلاص.</p>
+        <div class="setting-row">
+          <button class="btn btn-sm" type="button" data-act="openTrash">${icon.trash} افتح السلة${Trash.count() ? ' (' + Trash.count() + ')' : ''}</button>
+        </div>
+      </div>
+
+      <div class="setting">
         <h3>النسخة الاحتياطية</h3>
         <p>نسخة كاملة على جهازك: السجلات والصور والملفات نفسها.</p>
         <div class="setting-row">
@@ -1879,5 +2007,5 @@ const V = (() => {
       <p class="tiny" style="text-align:center">Ingobia — بياناتك على جهازك، بإثبات كل دفعة.</p>`;
   };
 
-  return { invList, planAuditSheet, catIcon, sectionPreview, SECTIONS, dataBroken, drawerList, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, STORE_CATS, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
+  return { invList, planAuditSheet, catIcon, sectionPreview, SECTIONS, dataBroken, drawerList, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, STORE_CATS, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, tasks, taskForm, trashSheet, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
 })();

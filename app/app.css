@@ -931,3 +931,10 @@ body.drawer-open { overflow: hidden; }
 .saybox .say-line .btn { flex: none; }
 .saybox .hint { margin: 8px 0 0; }
 .sayline { background: rgba(0,0,0,.04); border-radius: 14px; padding: 10px 12px; font-size: 13px; line-height: 1.6; }
+.taskcheck {
+  flex: none; width: 26px; height: 26px; border-radius: 50%;
+  border: 1.5px solid var(--hair); background: none;
+  color: transparent; font-size: 15px; line-height: 1; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.taskcheck.on { background: var(--teal); border-color: var(--teal); color: #fff; }
