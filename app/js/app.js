@@ -407,6 +407,8 @@ function wireIntro() {
     if (btn) btn.textContent = i === pages.length - 1 ? 'يلا نبدأ' : 'التالي';
     const hint = document.getElementById('introAfter');
     if (hint) hint.hidden = i !== pages.length - 1;
+    const cnt = document.getElementById('introCount');
+    if (cnt) cnt.textContent = (i + 1) + ' من ' + pages.length;
   };
   if (!track.dataset.wired) {
     track.dataset.wired = '1';
@@ -438,6 +440,8 @@ function introShow(i, smooth) {
   if (btn) btn.textContent = k === pages.length - 1 ? 'يلا نبدأ' : 'التالي';
   const hint = document.getElementById('introAfter');
   if (hint) hint.hidden = k !== pages.length - 1;
+  const cnt = document.getElementById('introCount');
+  if (cnt) cnt.textContent = (k + 1) + ' من ' + pages.length;
 }
 
 /* خلص أو تخطى: بيتقفل ويتحفظ إنه شافه، فمش هيرجع لوحده تاني */

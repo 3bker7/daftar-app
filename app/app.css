@@ -940,33 +940,33 @@ body.drawer-open { overflow: hidden; }
 .intro-page {
   flex: 0 0 100%; width: 100%; scroll-snap-align: start; scroll-snap-stop: always;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 10px; padding: 6px 16px;
+  gap: 10px; padding: 6px 16px; overflow: hidden;
 }
 .intro-title { font-size: calc(21px * var(--fs)); font-weight: 800; margin: 0; line-height: 1.35; text-align: center; }
-/* الشاشة الحقيقية للقسم، مصغّرة، والأسهم ملزوقة على الحاجة نفسها */
-.intro-shot {
-  position: relative; width: 252px; max-width: 68vw;
-  border-radius: 18px; overflow: hidden;
-  border: 1px solid var(--hair);
-  box-shadow: 0 10px 26px rgba(36, 31, 33, .12);
+/* الشاشة الحقيقية للقسم، مصغّرة، وكلمة السهم بره الصورة عشان ما تغطيش حاجة */
+.intro-shot { position: relative; --w: 210px; width: var(--w); max-width: 54vw; margin: 0 8px; }
+.intro-shot img {
+  display: block; width: 100%; height: auto;
+  border-radius: 16px; border: 1px solid var(--hair);
+  box-shadow: 0 10px 24px rgba(36, 31, 33, .12);
   background: var(--paper);
+  -webkit-user-select: none; user-select: none;
 }
-.intro-shot img { display: block; width: 100%; height: auto; -webkit-user-select: none; user-select: none; }
-.pin { position: absolute; width: 0; height: 0; }
-.pin .dot {
-  position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; border-radius: 50%;
+.pin-dot {
+  position: absolute; width: 10px; height: 10px; border-radius: 50%;
+  transform: translate(-50%, -50%);
   background: var(--teal); border: 2px solid #fff; box-shadow: 0 0 0 3px rgba(79, 142, 126, .28);
 }
-.pin .line { position: absolute; left: 0; top: -15px; width: 1px; height: 15px; background: var(--teal); opacity: .8; }
-.pin .lb {
-  position: absolute; bottom: 17px; white-space: nowrap;
+.pin-lb {
+  position: absolute; transform: translateY(-50%);
+  width: 72px; white-space: normal; text-align: center;
   font-size: calc(11px * var(--fs)); font-weight: 700; color: var(--ink);
-  background: rgba(255, 255, 255, .97); border: 1px solid var(--teal-line);
-  border-radius: 9px; padding: 3px 7px; line-height: 1.25;
-  box-shadow: 0 2px 8px rgba(36, 31, 33, .16);
+  background: #fff; border: 1px solid var(--teal-line);
+  border-radius: 9px; padding: 3px 5px; line-height: 1.25;
+  box-shadow: 0 2px 8px rgba(36, 31, 33, .14);
 }
-.pin.r .lb { left: -2px; }
-.pin.l .lb { right: -2px; }
+.pin-lb.r { left: calc(100% + 9px); }
+.pin-lb.l { right: calc(100% + 9px); }
 .intro-gain { font-size: calc(13.5px * var(--fs)); color: var(--ink-2); line-height: 1.7; margin: 0; text-align: center; max-width: 30ch; }
 .intro-foot { padding: 8px 18px 0; }
 .intro-dots { display: flex; gap: 6px; justify-content: center; margin-bottom: 12px; }

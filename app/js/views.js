@@ -1964,16 +1964,19 @@ const V = (() => {
     return `<div class="intro">
       <div class="intro-head">
         <button class="btn btn-sm btn-quiet" type="button" data-act="introSkip">تخطي</button>
-        <span class="intro-count num">${i + 1} من ${INTRO.length}</span>
+        <span class="intro-count num" id="introCount">${i + 1} من ${INTRO.length}</span>
       </div>
       <div class="intro-track" id="introTrack">
         ${INTRO.map((p, k) => `<section class="intro-page" data-i="${k}">
           <h1 class="intro-title">${esc(p.title)}</h1>
           <div class="intro-shot">
             <img src="${p.img}" alt="" draggable="false">
-            ${(p.points || []).map((q) => `<span class="pin ${q.d}" style="left:${q.x}%;top:${q.y}%">
-              <i class="dot"></i><i class="line"></i><b class="lb">${esc(q.t)}</b>
-            </span>`).join('')}
+            ${(p.points || []).map((q) => {
+              /* النقطة على الحاجة، والكلمة بره الصورة على أقرب جنب، على نفس ارتفاع النقطة */
+              const sd = q.x >= 50 ? 'r' : 'l';
+              return `<i class="pin-dot" style="left:${q.x}%;top:${q.y}%"></i>
+                <b class="pin-lb ${sd}" style="top:${q.y}%">${esc(q.t)}</b>`;
+            }).join('')}
           </div>
           <p class="intro-gain">${esc(p.gain)}</p>
         </section>`).join('')}
