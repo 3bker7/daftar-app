@@ -4,6 +4,9 @@
 const Friends = (() => {
   const list = [];
   let loaded = false;
+  /* قراءة فاشلة مش معناها إن مفيش أصدقاء. لو القراءة فشلت بنقفل الحفظ،
+     عشان أول حفظ ما يكتبش قائمة فاضية فوق اللي عنده. */
+  let broken = false;
 
   const load = async () => {
     if (loaded) return list;
@@ -12,17 +15,25 @@ const Friends = (() => {
       const arr = row && row.v && Array.isArray(row.v.list) ? row.v.list : [];
       list.length = 0;
       arr.forEach((f) => list.push(f));
-    } catch (e) { /* nothing received yet */ }
+      broken = false;
+    } catch (e) {
+      broken = true;
+      loaded = false;
+      return list;
+    }
     loaded = true;
     return list;
   };
 
   const save = async () => {
-    await DB.put('meta', { k: 'friends', v: { list } });
+    if (broken) return false;
+    /* بنكتب نسخة من القائمة، عشان اللي في الذاكرة ما يتلخبطش مع اللي مكتوب */
+    const ok = await DB.put('meta', { k: 'friends', v: { list: list.slice() } });
+    return ok !== false;
   };
 
   /* after a wipe nothing stays in memory to be saved back later */
-  const reset = () => { list.length = 0; loaded = false; };
+  const reset = () => { list.length = 0; loaded = false; broken = false; };
 
   /* one friend, one wallet: everything he sent, kept together and separate */
   /* نفس الملف لو وصل مرتين مابيتضاعفش: كل سجل وكل ملف ليه مفتاح، وبنشوفه قبل
@@ -33,6 +44,10 @@ const Friends = (() => {
 
   const receive = async (share) => {
     await load();
+    if (broken) {
+      return { ok: false, reason: 'مش قادر أقرا قائمة أصدقائك دلوقتي، ومش هكتب فوقها. اقفل البرنامج وافتحه وجرّب تاني' };
+    }
+    const before = JSON.parse(JSON.stringify(list));
     const key = String(share.from || '').trim() || 'صديق';
     let f = list.filter((x) => x.from === key)[0];
     if (!f) {
@@ -60,8 +75,14 @@ const Friends = (() => {
     (share.months || []).forEach((m) => { if (f.months.indexOf(m) < 0) f.months.push(m); });
     f.at = share.at || f.at;
     f.lastAdded = { entries: addedE, files: addedF };
-    await save();
-    return f;
+    if (!(await save())) {
+      /* الحفظ فشل: بنرجّع اللي في الذاكرة زي ما كان، عشان ما يفضلش معلق في النص */
+      list.length = 0;
+      before.forEach((x) => list.push(x));
+      return { ok: false, reason: 'مقدرتش أحفظ قائمة أصدقائك. جرّب تاني، ولو فضل كده اقفل البرنامج وافتحه' };
+    }
+    /* نفس شكل الصديق زي الأول، وزيادة عليه ok، عشان اللي بينده ما يتغيرش */
+    return Object.assign(f, { ok: true });
   };
 
   const byId = (id) => list.filter((f) => f.id === id)[0] || null;
@@ -81,5 +102,5 @@ const Friends = (() => {
     return { count: (f.entries || []).length, out, income, moved, files: (f.files || []).length };
   };
 
-  return { list, load, save, reset, receive, byId, walletName, summary };
+  return { list, load, save, reset, receive, byId, walletName, summary, isBroken: () => broken };
 })();

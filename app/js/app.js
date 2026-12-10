@@ -72,6 +72,18 @@ async function purgeTrashFiles() {
   return gone.length;
 }
 
+/* 1.93: السلة بتتنضف وهي مفتوحة كمان، مش أول ما يفتح البرنامج بس */
+let trashTimer = 0;
+function startTrashTimer() {
+  if (trashTimer) return;
+  trashTimer = setInterval(() => { purgeTrashFiles().catch(() => {}); }, 30 * 60 * 1000);
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) purgeTrashFiles().catch(() => {});
+    });
+  }
+}
+
 /* ---------- «اكتبها بكلامك» في المخزن ---------- */
 function findStockByName(name) {
   const n = Categories.norm(name);
@@ -242,6 +254,7 @@ async function load() {
   await Tasks.load();
   await Trash.load();
   await purgeTrashFiles();
+  startTrashTimer();
   await Profile.load();
   S.onboard = Profile.state.firstRun || !Profile.any();
   /* 1.90: قسم المهام جديد. اللي كان مستخدم التطبيق قبل 10 ديسمبر بيتفتح له مرة
@@ -1500,6 +1513,7 @@ async function saySaveAll() {
 let savingEntry = false;
 let shareSel = new Set();
 let shareMode = 'expenses';
+let shareSending = false;   /* مشاركة واحدة في المرة */
 let shareRange = 'month';
 
 /* things a browser tab cannot do: say so in words, never fail silently */
@@ -2685,6 +2699,7 @@ function pickFriendFile() {
     const out = friendShareRead(text);
     if (!out.ok) { toast(out.reason); return; }
     const got = await Friends.receive(out.share);
+    if (!got || got.ok === false) { toast((got && got.reason) || 'مقدرتش أفتح الملف، جرّب تاني'); return; }
     await load();
     render();
     toast('اتفتح ملف ' + (got.from || 'صديق') + ' · ' + (got.entries || []).length + ' سجل');
@@ -4234,6 +4249,10 @@ const clickAction = async (ev) => {
       break;
     }
     case 'shareSend': {
+      /* ضغطتين بسرعة: التانية بتتجاهل، وإلا المشاركة بتفتح مرتين وواحدة منهم بتضيع */
+      if (shareSending) break;
+      shareSending = true;
+      try {
       await Sharing.load();
       const to = (($('#s-to') || {}).value || '').trim();
       const at = new Date().toISOString();
@@ -4272,6 +4291,7 @@ const clickAction = async (ev) => {
       toast('فتحت مشاركة الموبايل. اختار التطبيق اللي هتبعته منه');
       shareSel = new Set();
       openSheet('حسابك', Sharing.accountSheet(S));
+      } finally { shareSending = false; }
       break;
     }
     case 'onboardToggle': {
@@ -4335,7 +4355,7 @@ const clickAction = async (ev) => {
     }
     case 'tourSkip': await finishTour(); break;
     case 'startTour': closeSheet(); await new Promise((r) => setTimeout(r, 300)); await startTour(); break;
-    case 'openHelp': openSheet('شرح', V.helpSheet(S.tab), 'مساعده'); break;
+    case 'openHelp': openSheet('شرح', V.helpSheet(S.tab), 'مساعدة'); break;
     case 'introNext': {
       const track = document.getElementById('introTrack');
       const pages = track ? track.querySelectorAll('.intro-page') : [];

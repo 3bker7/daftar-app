@@ -275,6 +275,7 @@ const Router = (() => {
       let ok = true;
       if (writeLocal() || (s === 'meta' && LOCAL_ONLY_META.includes(key))) { const r = await LocalDB.put(s, v); if (r === false) ok = false; }
       if (useCloud(s, key)) await CloudStore.put(s, v);
+      if (!ok && typeof window !== 'undefined' && typeof window.daftarSaveFailed === 'function') window.daftarSaveFailed();
       return ok;
     },
     async del(s, k) {

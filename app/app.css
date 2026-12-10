@@ -938,18 +938,27 @@ body.drawer-open { overflow: hidden; }
 .intro-track::-webkit-scrollbar { display: none; }
 .intro-page {
   flex: 0 0 100%; width: 100%; scroll-snap-align: start; scroll-snap-stop: always;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 14px; padding: 8px 26px; text-align: center;
+  display: flex; flex-direction: column; justify-content: center;
+  gap: 11px; padding: 6px 18px;
 }
-.intro-ico {
-  width: 92px; height: 92px; border-radius: 50%;
+.intro-title { font-size: calc(21px * var(--fs)); font-weight: 800; margin: 0 0 3px; line-height: 1.4; text-align: center; }
+.intro-sec {
+  display: flex; gap: 11px; align-items: flex-start;
+  padding: 12px 13px; border-radius: 16px;
+  background: var(--card); border: 1px solid var(--hair);
+}
+.intro-sec-ico {
+  flex: 0 0 38px; width: 38px; height: 38px; border-radius: 50%;
   background: var(--teal-wash); border: 1px solid var(--teal-line);
-  display: flex; align-items: center; justify-content: center;
   color: var(--teal);
+  display: flex; align-items: center; justify-content: center;
 }
-.intro-ico svg { width: 40px; height: 40px; }
-.intro-title { font-size: calc(23px * var(--fs)); font-weight: 800; margin: 2px 0 0; line-height: 1.35; }
-.intro-text { font-size: calc(15px * var(--fs)); color: var(--ink-2); line-height: 1.75; margin: 0; max-width: 30ch; }
+.intro-sec-ico svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.intro-sec-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.intro-sec-name { font-weight: 800; font-size: calc(15.5px * var(--fs)); }
+.intro-sec-does { font-size: calc(13px * var(--fs)); color: var(--ink-2); line-height: 1.65; }
+.intro-sec-good { font-size: calc(12.5px * var(--fs)); color: var(--teal); line-height: 1.6; font-weight: 600; }
+.intro-fit { margin: 0 0 10px; font-size: calc(12.5px * var(--fs)); color: var(--ink-2); text-align: center; line-height: 1.6; }
 .intro-foot { padding: 10px 18px 0; }
 .intro-dots { display: flex; gap: 7px; justify-content: center; margin-bottom: 14px; }
 .intro-dot {
