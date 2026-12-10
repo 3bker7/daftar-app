@@ -198,7 +198,7 @@ const Notes = (() => {
     const sub = n.type === 'check'
       ? `${checked}/${items} خلص`
       : preview(n);
-    const when = n.reminder && n.reminder.at ? `<span class="note-when">${U.esc(U.fmtDate(String(n.reminder.at).slice(0, 10)))} ${n.reminder.time ? U.esc(n.reminder.time) : ''}</span>` : '';
+    const when = (n.reminder && n.reminder.type === 'pinned') ? '<span class="note-when">مثبتة</span>' : (n.reminder && n.reminder.at ? `<span class="note-when">${U.esc(U.fmtDate(String(n.reminder.at).slice(0, 10)))} ${n.reminder.time ? U.esc(n.reminder.time) : ''}</span>` : '');
     const title = highlight(showTitle(n), state.q);
     const body = state.view === 'details' ? `<p class="note-body">${highlight(preview(n), state.q)}</p>` : '';
     return `<button class="notecard ${state.view}" type="button" data-act="openNote" data-id="${U.esc(n.id)}" style="background:${c.bg};color:${c.ink}">
@@ -231,6 +231,7 @@ const Notes = (() => {
 
   /* ---------- المحرر ---------- */
   const reminderLine = (n) => {
+    if (n && n.reminder && n.reminder.type === 'pinned') return 'متعلّق في شريط الحالة';
     if (!n.reminder || !n.reminder.at) return 'مفيش تذكير';
     const d = String(n.reminder.at).slice(0, 10);
     return U.fmtDate(d) + (n.reminder.time ? ' · ' + n.reminder.time : ' · يوم كامل');
@@ -273,14 +274,15 @@ const Notes = (() => {
   };
 
   /* التذكيرات بتمشي مع نفس منبّه المهام، فبترن حتى والتطبيق مقفول */
+  const pinned = () => active().filter((n) => !n.archived && n.reminder && n.reminder.type === 'pinned');
   const reminders = (now) => active()
-    .filter((n) => !n.archived && n.reminder && n.reminder.at)
+    .filter((n) => !n.archived && n.reminder && n.reminder.at && n.reminder.type !== 'pinned')
     .map((n) => ({ id: 'note:' + n.id, at: String(n.reminder.at).length > 10 ? String(n.reminder.at) : String(n.reminder.at) + 'T' + (n.reminder.time || '09:00') + ':00', title: showTitle(n), sound: '' }))
     .filter((r) => { const d = new Date(r.at); return !isNaN(d.getTime()) && d.getTime() > (now || Date.now()); });
 
   return {
     COLORS, SORTS, VIEWS, state, ensure, reload, save, blank, purge, toTrash, restore, hardDelete, byId,
-    view, editor, asText, reminders, colorOf, colorName, showTitle, itemsOf, highlight, matches, visible,
+    view, editor, asText, reminders, pinned, colorOf, colorName, showTitle, itemsOf, highlight, matches, visible,
     setPrefs: async () => { try { await DB.put('meta', { k: 'notePrefs', v: { sort: state.sort, view: state.view } }); } catch (e) { /* مش مشكلة */ } },
     setNames: async (names) => { state.names = names; try { await DB.put('meta', { k: 'noteColors', v: names }); } catch (e) { /* مش مشكلة */ } }
   };

@@ -253,7 +253,7 @@ async function load() {
   await Stock.load();
   await Tasks.load();
   await Trash.load();
-  try { await Notes.ensure(); } catch (e) { /* المفكرة تفضل تشتغل من غيرها */ }
+  try { await Notes.ensure(); repinNotes(); } catch (e) { /* المفكرة تفضل تشتغل من غيرها */ }
   await purgeTrashFiles();
   startTrashTimer();
   await Profile.load();
@@ -770,6 +770,21 @@ async function noteFlush() {
   if (ok === false) toast('النوتة ماحفظتش، جرّب تاني');
   return ok;
 }
+/* النوت المثبتة: إشعار ثابت ما بيتشالش، وبيتنضف لما التذكير يتشال أو النوتة تتمسح */
+function pinNote(n) {
+  if (!n || !hasNative('notePin')) return false;
+  try { return Native.notePin(n.id, Notes.showTitle(n), Notes.itemsOf(n).length ? Notes.itemsOf(n).map((i) => (i.done ? '✓ ' : '• ') + i.t).join('\n') : String(n.body || '').slice(0, 300)) === true; } catch (e) { return false; }
+}
+function unpinNote(n) {
+  if (!n || !hasNative('noteUnpin')) return false;
+  try { return Native.noteUnpin(n.id) === true; } catch (e) { return false; }
+}
+function repinNotes() {
+  if (!hasNative('notePin')) return;
+  try { if (hasNative('noteUnpinAll')) Native.noteUnpinAll(); } catch (e) { /* مش مشكلة */ }
+  Notes.pinned().forEach((n) => pinNote(n));
+}
+
 async function shareNoteText(text) {
   if (hasNative('shareText')) { try { Native.shareText(text); return; } catch (e) { /* نجرب المتصفح */ } }
   if (typeof navigator !== 'undefined' && navigator.share) { try { await navigator.share({ text }); return; } catch (e) { /* المستخدم قفل */ } }
@@ -4206,6 +4221,7 @@ const clickAction = async (ev) => {
         <label class="tiny" style="margin-top:8px">الوقت (سيبه فاضي ليوم كامل)</label>
         <input class="input" id="noteRemTime" type="time" value="${U.esc(r.time || '')}">
         <button class="btn btn-primary btn-block" type="button" data-act="noteRemSave" style="margin-top:12px">احفظ التذكير</button>
+        <button class="btn btn-quiet btn-block" type="button" data-act="noteRemPin" style="margin-top:8px">ثبّتها في شريط الحالة</button>
         ${r.at ? '<button class="btn btn-quiet btn-block" type="button" data-act="noteRemClear" style="margin-top:8px">شيل التذكير</button>' : ''}`, 'النوت');
       break;
     }
@@ -4222,11 +4238,22 @@ const clickAction = async (ev) => {
       toast(time ? 'التذكير اتظبط الساعة ' + time : 'التذكير اتظبط يوم ' + U.fmtDate(day));
       break;
     }
+    case 'noteRemPin': {
+      if (!noteDraft) break;
+      await noteFlush();
+      noteDraft.reminder = { type: 'pinned' };
+      await Notes.save(noteDraft);
+      pinNote(noteDraft);
+      openSheet('نوتة', Notes.editor(noteDraft), 'النوت');
+      toast('النوتة اتثبتت في شريط الحالة');
+      break;
+    }
     case 'noteRemClear': {
       if (!noteDraft) break;
       await noteFlush();
       noteDraft.reminder = null;
       await Notes.save(noteDraft);
+      unpinNote(noteDraft);
       syncReminders();
       openSheet('نوتة', Notes.editor(noteDraft), 'النوت');
       break;
