@@ -503,8 +503,11 @@ function placeTour() {
   bubble.style.bottom = below ? 'auto' : (window.innerHeight - r.top + 16) + 'px';
 }
 
+/* الشيت المفتوح فوق كل حاجة: التجربة بتقف وما بترسمش فوقه، وبترجع بعد ما يتقفل */
+let sheetOpen = false;
 function renderTour() {
   const have = document.getElementById('tour');
+  if (sheetOpen) { if (have) have.remove(); return; }
   if (S.tour == null) {
     if (have) have.remove();
     return;
@@ -741,6 +744,9 @@ function openSheet(title, html, world) {
   });
   Photos.hydrate();
   dateHints(sheetBody);
+  sheetOpen = true;
+  const tourNow = document.getElementById('tour');
+  if (tourNow) tourNow.remove();
 }
 
 function closeSheet() {
@@ -756,6 +762,8 @@ function closeSheet() {
       draftPhotos = [];
       draftDocs = [];
       pendingUpload = null;
+      sheetOpen = false;
+      if (S.tour != null) renderTour();
     }
   }, 260);
 }

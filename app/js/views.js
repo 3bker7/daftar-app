@@ -472,7 +472,16 @@ const V = (() => {
     const cards = Profile.cards();
     /* the backup line comes first: it is the one thing that cannot wait a scroll */
     /* أول حاجة: مين عليه فلوس. تنبيه النسخة الاحتياطية بعده، مش فوقه */
-    let html = cards.nextDue ? owedNow(S, nextOne) : '';
+    /* خانة الكتابة السريعة على الرئيسية: نفس الخانة اللي في شيت الحركة بالحرف */
+    let html = `<div class="section" style="margin-top:0">
+      <label class="say-label" for="sayText">اكتبها بكلامك</label>
+      <div class="say-line">
+        <input class="input" id="sayText" type="text" placeholder="دفعت 100 جنيه أكل" autocomplete="off">
+        <button class="btn btn-primary btn-sm" type="button" data-act="sayParse">افهمها</button>
+      </div>
+      <p class="hint">المبلغ والفئة في جملة واحدة، والتاريخ لو مش النهاردة («امبارح»). مش هيتسجل حاجة غير لما تدوس حفظ.</p>
+    </div>`;
+    html += cards.nextDue ? owedNow(S, nextOne) : '';
     html += backupNotice(S);
     html += cards.summary ? `<section class="summary">
       <p class="eyebrow">ملخص فلوسك · ${esc(Reports.label(monthKey))}</p>
