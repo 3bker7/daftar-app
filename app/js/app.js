@@ -259,6 +259,12 @@ async function load() {
     if (!seen && !S.onboard) await DB.put('meta', { k: 'tasksOnboarded', v: true });
   } catch (e) { /* القسم بيفضل زي ما هو */ }
   /* first run starts from a suggestion he can change with one tap */
+  /* 1.92: أربع صفحات تعريف أول تشغيل بس. بعد كده بقت موجودة في الإعدادات. */
+  try {
+    const introSeen = await DB.get('meta', 'introSeen');
+    S.introSeen = !!introSeen;
+  } catch (e) { S.introSeen = true; }
+  if (S.intro === undefined) S.intro = (!S.introSeen && S.onboard) ? 0 : null;
   S.purposeDraft = Profile.state.chosen.length ? Profile.state.chosen.slice() : (S.onboard ? Profile.SUGGESTED.slice() : []);
   try {
     const est = await Promise.race([
@@ -368,6 +374,65 @@ const HEAD = {
   tasks: ['مهامي', 'كل مهمة ووقتها، والتليفون ينبهك.']
 };
 
+/* 1.92: السحب بين الصفحات هو اللي بيحرّك النقط والزرار، مش العكس */
+function wireIntro() {
+  const track = document.getElementById('introTrack');
+  if (!track) return;
+  const pages = track.querySelectorAll('.intro-page');
+  const sync = () => {
+    const w = track.clientWidth || 1;
+    const i = Math.max(0, Math.min(pages.length - 1, Math.round(Math.abs(track.scrollLeft) / w)));
+    S.intro = i;
+    document.querySelectorAll('.intro-dot').forEach((d, k) => d.classList.toggle('on', k === i));
+    const btn = document.getElementById('introNext');
+    if (btn) btn.textContent = i === pages.length - 1 ? 'يلا نبدأ' : 'التالي';
+  };
+  if (!track.dataset.wired) {
+    track.dataset.wired = '1';
+    track.addEventListener('scroll', () => {
+      clearTimeout(wireIntro.t);
+      wireIntro.t = setTimeout(sync, 70);
+    }, { passive: true });
+  }
+  const i = Math.max(0, Math.min(pages.length - 1, Number(S.intro) || 0));
+  if (i > 0) introShow(i, false);
+  sync();
+}
+
+/* بينقل الشريط لصفحة معيّنة من غير ما يعتمد على scrollIntoView (سحب المندرويد
+   بيتعامل مع RTL بالسالب، فبنحسب الاتجاه من الشريط نفسه) */
+function introShow(i, smooth) {
+  const track = document.getElementById('introTrack');
+  if (!track) return;
+  const pages = track.querySelectorAll('.intro-page');
+  const k = Math.max(0, Math.min(pages.length - 1, Number(i) || 0));
+  const w = track.clientWidth || 1;
+  const dir = track.scrollLeft <= 0 ? -1 : 1;
+  const left = dir * w * k;
+  if (typeof track.scrollTo === 'function') track.scrollTo({ left, behavior: smooth === false ? 'auto' : 'smooth' });
+  else track.scrollLeft = left;
+  S.intro = k;
+  document.querySelectorAll('.intro-dot').forEach((d, n) => d.classList.toggle('on', n === k));
+  const btn = document.getElementById('introNext');
+  if (btn) btn.textContent = k === pages.length - 1 ? 'يلا نبدأ' : 'التالي';
+}
+
+/* خلص أو تخطى: بيتقفل ويتحفظ إنه شافه، فمش هيرجع لوحده تاني */
+async function finishIntro() {
+  S.intro = null;
+  S.introSeen = true;
+  try { await DB.put('meta', { k: 'introSeen', v: true }); } catch (e) { /* مش مشكلة، هييجي تاني */ }
+  render();
+}
+
+function introStep(delta) {
+  const track = document.getElementById('introTrack');
+  if (!track) return;
+  const pages = track.querySelectorAll('.intro-page');
+  const i = Math.max(0, Math.min(pages.length - 1, (Number(S.intro) || 0) + delta));
+  introShow(i);
+}
+
 function render(opts = {}) {
   const bar = document.querySelector('.tabbar');
   if (S.dataBroken) {
@@ -376,6 +441,15 @@ function render(opts = {}) {
     view.innerHTML = V.dataBroken(S);
     if (bar) bar.hidden = true;
     window.scrollTo({ top: 0 });
+    return;
+  }
+  if (S.intro != null) {
+    $('#screenTitle').textContent = 'Ingobia';
+    $('#screenSub').textContent = 'اعرف فلوسك رايحة فين';
+    view.innerHTML = V.intro(S);
+    if (bar) bar.hidden = true;
+    window.scrollTo({ top: 0 });
+    wireIntro();
     return;
   }
   if (S.onboard) {
@@ -4171,6 +4245,22 @@ const clickAction = async (ev) => {
       toast(S.dataBroken ? 'لسه مش قادر أقرا البيانات. جرّب تقفل التطبيق وتفتحه' : 'البيانات اتقرت');
       break;
     }
+    case 'introNext': {
+      const track = document.getElementById('introTrack');
+      const pages = track ? track.querySelectorAll('.intro-page') : [];
+      if (!pages.length || (Number(S.intro) || 0) >= pages.length - 1) { await finishIntro(); break; }
+      introStep(1);
+      break;
+    }
+    case 'introGo': {
+      const track = document.getElementById('introTrack');
+      const pages = track ? track.querySelectorAll('.intro-page') : [];
+      const k = Math.max(0, Math.min(pages.length - 1, Number(t.dataset.id) || 0));
+      if (pages[k]) introShow(k);
+      break;
+    }
+    case 'introSkip': await finishIntro(); break;
+    case 'openIntro': S.intro = 0; render(); break;
     case 'previewSections':
       openSheet('الأقسام قبل ما تبدأ', V.sectionPreview(S.purposeDraft || []), 'الإعدادات');
       break;

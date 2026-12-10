@@ -1890,6 +1890,37 @@ const V = (() => {
   };
 
   /* ---------------- settings ---------------- */
+  /* 1.92: أربع صفحات تعريف في أول تشغيل. كل صفحة فكرة واحدة، وسحب يمين وشمال،
+     وزرار «تخطي وابدأ» فوق على الجنب في كل الصفحات. */
+  const INTRO = [
+    { icon: 'receipt', title: 'كل فلوسك في مكان واحد', text: 'تكتب اللي دخل واللي خرج في ثانية، وتعرف فلوسك رايحة فين الشهر ده. من غير ورق ولا دفتر ولا حسابات على الورق.' },
+    { icon: 'bell', title: 'مش هتنسى قسط ولا ميعاد', text: 'أقساطك وديونك ومواعيدها في مكان واحد. البرنامج بينبهك قبل الميعاد، والتنبيه بيرن حتى لو البرنامج مقفول.' },
+    { icon: 'folder', title: 'المخزن والفاتورة', text: 'تعرف إيه اللي دخل المخزن وإيه اللي خرج، وتعمل فاتورة ببنودها، والصنف اللي قرّب يخلص بيلفت نظرك.' },
+    { icon: 'check', title: 'على تليفونك وبس', text: 'مفيش حساب ومفيش إنترنت. كل حاجة على جهازك، ومحدش بيشوفها غيرك. ولو ماسح حاجة بالغلط، في سلة بترجّعها.' }
+  ];
+
+  const intro = (S) => {
+    const i = Math.max(0, Math.min(INTRO.length - 1, Number(S.intro) || 0));
+    return `<div class="intro">
+      <div class="intro-head">
+        <button class="btn btn-sm btn-quiet" type="button" data-act="introSkip">تخطي وابدأ</button>
+      </div>
+      <div class="intro-track" id="introTrack">
+        ${INTRO.map((p, k) => `<section class="intro-page" data-i="${k}">
+          <div class="intro-ico">${icon[p.icon] || ''}</div>
+          <h1 class="intro-title">${esc(p.title)}</h1>
+          <p class="intro-text">${esc(p.text)}</p>
+        </section>`).join('')}
+      </div>
+      <div class="intro-foot">
+        <div class="intro-dots">
+          ${INTRO.map((p, k) => `<button class="intro-dot${k === i ? ' on' : ''}" type="button" data-act="introGo" data-id="${k}" aria-label="صفحة ${k + 1}"></button>`).join('')}
+        </div>
+        <button class="btn btn-primary btn-block" type="button" data-act="introNext" id="introNext">${i === INTRO.length - 1 ? 'يلا نبدأ' : 'التالي'}</button>
+      </div>
+    </div>`;
+  };
+
   const settings = (S) => {
     const photos = S.entries.reduce((n, e) => n + (e.photos ? e.photos.length : 0), 0);
     const size = S.storage ? `${(S.storage / 1048576).toFixed(1)} ميجا` : '—';
@@ -1903,6 +1934,14 @@ const V = (() => {
           <button class="btn btn-sm" type="button" data-act="openPurposes">غيّر الأقسام</button>
         </div>
         <p class="hint">${(Profile.state.chosen || []).map((id) => (Profile.PURPOSES.filter((x) => x.id === id)[0] || {}).label || '').filter(Boolean).join(' · ') || 'لسه مختارتش'}</p>
+      </div>
+
+      <div class="setting">
+        <h3>تعريف البرنامج</h3>
+        <p>أربع صفحات بيقولوا البرنامج بيعمل إيه، بنفس الترتيب اللي بتشوفه أول مرة.</p>
+        <div class="setting-row">
+          <button class="btn btn-sm" type="button" data-act="openIntro">شوف التعريف تاني</button>
+        </div>
       </div>
 
       <div class="setting">
@@ -2007,5 +2046,5 @@ const V = (() => {
       <p class="tiny" style="text-align:center">Ingobia — بياناتك على جهازك، بإثبات كل دفعة.</p>`;
   };
 
-  return { invList, planAuditSheet, catIcon, sectionPreview, SECTIONS, dataBroken, drawerList, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, STORE_CATS, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, tasks, taskForm, trashSheet, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
+  return { invList, planAuditSheet, catIcon, sectionPreview, SECTIONS, dataBroken, drawerList, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, STORE_CATS, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, intro, tasks, taskForm, trashSheet, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
 })();
