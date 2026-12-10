@@ -798,7 +798,8 @@ async function resolveFolder(name) {
   const same = S.folders.find((f) => bare(f.name) === bare(clean));
   if (same) return same.id;
   const f = { id: U.uid(), name: clean, createdAt: new Date().toISOString() };
-  await DB.put('folders', f);
+  /* الفئة متتحطش في الذاكرة لو مااتحفظتش: فئة ظاهرة وضايعة أسوأ من رسالة فشل */
+  if (await DB.put('folders', f) === false) return null;
   S.folders.push(f);
   S.folders.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
   return f.id;
@@ -1471,24 +1472,35 @@ async function sayCreateCat() {
     it.catName = name;
     it.folderId = folderId;
   });
+  await finishSayOne(res, name);
+}
+
+/* حركة واحدة فهمها كاملة: بتتسجل على طول. لو المبلغ ناقص، ساعتها بس بنفتح التفاصيل
+   عشان هو اللي يكتبه — مش عشان الفئة تضيع. */
+async function finishSayOne(res, catName) {
+  if (!res) return;
   if (res.items.length > 1) { openSayConfirm(res); return; }
-  await openParsedOne(res.items[0], res);
+  const one = res.items[0];
+  if (!one || !one.amount) { await openParsedOne(one || {}, res); return; }
+  const ok = await saveSayOne(one, res);
+  sayCtx = null;
+  closeSheet();
+  if (!ok) { toast('الحركة ماحفظتش. جرّب تاني'); return; }
+  await load();
+  render();
+  toast(catName ? 'اتسجلت على فئة «' + catName + '»' : 'اتسجلت الحركة');
 }
 
 async function saySkipCat() {
   const res = sayCtx;
   if (!res) return;
-  if (res.items.length > 1) { openSayConfirm(res); return; }
-  await openParsedOne(res.items[0], res);
+  await finishSayOne(res, '');
 }
 
-async function saySaveAll() {
-  const res = sayCtx;
-  if (!res) return;
-  let n = 0;
-  for (const it of res.items) {
-    const folderId = it.folderId || (it.catName ? await resolveFolder(it.catName) : null);
-    const entry = {
+/* حركة واحدة من الجملة: نفس الشكل ونفس القواعد في كل المسارات */
+async function saveSayOne(it, res) {
+  const folderId = it.folderId || (it.catName ? await resolveFolder(it.catName) : null);
+  const entry = {
       id: U.uid(),
       title: it.catName || it.unknownWord || U.fmtDate(res.date),
       amount: it.amount,
@@ -1507,8 +1519,16 @@ async function saySaveAll() {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       opId: U.uid()
-    };
-    if (await DB.put('entries', entry) !== false) n += 1;
+  };
+  return (await DB.put('entries', entry)) !== false;
+}
+
+async function saySaveAll() {
+  const res = sayCtx;
+  if (!res) return;
+  let n = 0;
+  for (const it of res.items) {
+    if (await saveSayOne(it, res)) n += 1;
   }
   const total = res.items.length;
   sayCtx = null;
