@@ -894,6 +894,34 @@ body.drawer-open { overflow: hidden; }
 .world-line.bad { color: var(--red); }
 
 /* ---------------- first run ---------------- */
+/* 1.92: الجولة التعليمية — ضوء على العنصر وفقاعة شرح جنبه */
+.tour { position: fixed; inset: 0; z-index: 80; }
+.tour-hole {
+  position: fixed; border-radius: 14px; pointer-events: none;
+  box-shadow: 0 0 0 9999px rgba(20, 17, 18, .62), 0 0 0 2px rgba(255, 255, 255, .85) inset;
+  transition: top .22s, left .22s, width .22s, height .22s;
+}
+.tour-bubble {
+  position: fixed; left: 16px; right: 16px;
+  background: var(--card); border-radius: var(--radius);
+  padding: 14px 16px 12px; box-shadow: 0 18px 40px -18px rgba(0,0,0,.45);
+  border: 1px solid var(--hair);
+}
+.tour-step { font-size: calc(12px * var(--fs)); color: var(--ink-3); margin: 0 0 4px; }
+.tour-title { font-size: calc(17px * var(--fs)); font-weight: 800; margin: 0 0 6px; }
+.tour-text { font-size: calc(14px * var(--fs)); color: var(--ink-2); line-height: 1.7; margin: 0 0 12px; }
+.tour-btns { display: flex; gap: 8px; align-items: center; }
+.tour-btns .btn { flex: 1; }
+
+/* 1.92: علامة «؟» فوق — شرح القسم في أي وقت */
+.helpbtn {
+  width: 34px; height: 34px; border-radius: 50%; flex: none;
+  border: 1px solid var(--hair); background: var(--card); color: var(--ink-2);
+  font-family: inherit; font-size: 15px; font-weight: 700; line-height: 1;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.helpbtn:active { background: var(--paper-2); }
+
 /* 1.92: أربع صفحات تعريف أول تشغيل — سحب يمين وشمال، وكل صفحة فكرة واحدة */
 .intro {
   position: fixed; inset: 0; z-index: 70;

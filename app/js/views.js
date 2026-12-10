@@ -1890,6 +1890,51 @@ const V = (() => {
   };
 
   /* ---------------- settings ---------------- */
+  /* 1.92: شرح قصير لكل قسم — بيوصل من علامة «؟» اللي فوق */
+  const HELP = {
+    home: { title: 'الرئيسية', text: 'أول حاجة بتشوفها: فلوس الشهر، اللي عليك، وآخر الحركات. من هنا تعرف فلوسك رايحة فين من غير ما تدور.' },
+    archive: { title: 'فواتيري وملفاتي', text: 'كل حركة في فولدرها، والفاتورة ببنودها، وصور الإيصالات وملفات PDF بتبقى مع الحركة نفسها.' },
+    plans: { title: 'الأقساط', text: 'كل قسط بمعاده، والبرنامج بينبهك قبل الميعاد. ولو فات قسط، بيفضل ظاهر إنه متأخر لحد ما تدفعه.' },
+    store: { title: 'المخزن', text: 'إيه اللي دخل المخزن وإيه اللي خرج، والكمية الفاضلة، والصنف اللي قرّب يخلص. وتقدر تكتب الحركة بكلامك.' },
+    tasks: { title: 'مهامي', text: 'مهمة بوقت، والتنبيه بيرن حتى لو البرنامج مقفول. وتقدر تختار النغمة من جهازك.' },
+    company: { title: 'الشركة', text: 'عملاء الشركة وأقساطهم ودفعاتهم. ده حساب الشركة، مش محفظتك.' },
+    friends: { title: 'أصدقائي', text: 'محفظة صديق للعرض بس — بتشوف اللي عليه واللي ليه، ومابتتحسبش في حسابك.' },
+    settings: { title: 'الإعدادات', text: 'الأقسام اللي تظهرلك، وحجم الخط، ومبلغ الشهر، والنسخة الاحتياطية، وسلة المهملات، وتعريف البرنامج.' },
+    more: { title: 'القائمة', text: 'كل الأقسام اللي اختارتها في مكان واحد. دوس على أي قسم يوديك له.' }
+  };
+  const helpSheet = (key) => {
+    const h = HELP[key] || { title: 'شرح', text: 'اختار قسم من الشريط اللي تحت، وكل قسم فيه شرحه تحت علامة «؟» اللي فوق.' };
+    return `<div class="section">
+      <h2 style="font-size:17px;font-weight:700;margin:0 0 6px">${esc(h.title)}</h2>
+      <p class="hint" style="margin-top:0">${esc(h.text)}</p>
+      <div class="rows" style="margin-top:12px">
+        <div class="row" style="cursor:default"><span class="row-body"><span class="row-title">عايز تشوف البرنامج كله؟</span><span class="row-sub">من الإعدادات: «جولة تعريفية» بتمشي معاك خطوة خطوة.</span></span></div>
+      </div>
+      <button class="btn btn-primary btn-block" type="button" data-act="startTour" style="margin-top:12px">ابدأ الجولة</button>
+      <button class="btn btn-ghost btn-block" type="button" data-act="closeSheet" style="margin-top:8px">تمام</button>
+    </div>`;
+  };
+
+  /* 1.92: الجولة التعليمية — فقاعة شرح على العنصر نفسه، وزرار تخطي ظاهر في كل خطوة */
+  const tour = (S) => {
+    const steps = (S.tourSteps || []);
+    const i = Math.max(0, Math.min(steps.length - 1, Number(S.tour) || 0));
+    const st = steps[i] || { title: '', text: '' };
+    const last = i >= steps.length - 1;
+    return `<div class="tour" id="tour">
+      <div class="tour-hole" id="tourHole"></div>
+      <div class="tour-bubble" id="tourBubble" role="dialog" aria-live="polite">
+        <p class="tour-step">خطوة ${i + 1} من ${steps.length}</p>
+        <h2 class="tour-title">${esc(st.title)}</h2>
+        <p class="tour-text">${esc(st.text)}</p>
+        <div class="tour-btns">
+          <button class="btn btn-primary btn-sm" type="button" data-act="tourNext">${last ? 'تمام، فهمت' : 'التالي'}</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-act="tourSkip">تخطي التجربة</button>
+        </div>
+      </div>
+    </div>`;
+  };
+
   /* 1.92: أربع صفحات تعريف في أول تشغيل. كل صفحة فكرة واحدة، وسحب يمين وشمال،
      وزرار «تخطي وابدأ» فوق على الجنب في كل الصفحات. */
   const INTRO = [
@@ -1938,9 +1983,10 @@ const V = (() => {
 
       <div class="setting">
         <h3>تعريف البرنامج</h3>
-        <p>أربع صفحات بيقولوا البرنامج بيعمل إيه، بنفس الترتيب اللي بتشوفه أول مرة.</p>
+        <p>أربع صفحات بتقول البرنامج بيعمل إيه، وجولة خطوة خطوة على الأقسام المهمة.</p>
         <div class="setting-row">
-          <button class="btn btn-sm" type="button" data-act="openIntro">شوف التعريف تاني</button>
+          <button class="btn btn-sm" type="button" data-act="openIntro">شوف الصفحات</button>
+          <button class="btn btn-sm" type="button" data-act="startTour">جولة على الأقسام</button>
         </div>
       </div>
 
@@ -2046,5 +2092,5 @@ const V = (() => {
       <p class="tiny" style="text-align:center">Ingobia — بياناتك على جهازك، بإثبات كل دفعة.</p>`;
   };
 
-  return { invList, planAuditSheet, catIcon, sectionPreview, SECTIONS, dataBroken, drawerList, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, STORE_CATS, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, intro, tasks, taskForm, trashSheet, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
+  return { invList, planAuditSheet, catIcon, sectionPreview, SECTIONS, dataBroken, drawerList, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, STORE_CATS, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, intro, tour, helpSheet, HELP, tasks, taskForm, trashSheet, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
 })();

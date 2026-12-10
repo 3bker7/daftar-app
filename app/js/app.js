@@ -265,6 +265,10 @@ async function load() {
     S.introSeen = !!introSeen;
   } catch (e) { S.introSeen = true; }
   if (S.intro === undefined) S.intro = (!S.introSeen && S.onboard) ? 0 : null;
+  try {
+    const tourSeen = await DB.get('meta', 'tourSeen');
+    S.tourSeen = !!tourSeen;
+  } catch (e) { S.tourSeen = true; }
   S.purposeDraft = Profile.state.chosen.length ? Profile.state.chosen.slice() : (S.onboard ? Profile.SUGGESTED.slice() : []);
   try {
     const est = await Promise.race([
@@ -380,6 +384,8 @@ function wireIntro() {
   if (!track) return;
   const pages = track.querySelectorAll('.intro-page');
   const sync = () => {
+    /* الشريط ممكن يكون اتشال (خلص أو تخطى) والمؤقت لسه شغال — مينفعش يرجّع الصفحات */
+    if (!document.body.contains(track)) return;
     const w = track.clientWidth || 1;
     const i = Math.max(0, Math.min(pages.length - 1, Math.round(Math.abs(track.scrollLeft) / w)));
     S.intro = i;
@@ -419,6 +425,7 @@ function introShow(i, smooth) {
 
 /* خلص أو تخطى: بيتقفل ويتحفظ إنه شافه، فمش هيرجع لوحده تاني */
 async function finishIntro() {
+  clearTimeout(wireIntro.t);
   S.intro = null;
   S.introSeen = true;
   try { await DB.put('meta', { k: 'introSeen', v: true }); } catch (e) { /* مش مشكلة، هييجي تاني */ }
@@ -431,6 +438,77 @@ function introStep(delta) {
   const pages = track.querySelectorAll('.intro-page');
   const i = Math.max(0, Math.min(pages.length - 1, (Number(S.intro) || 0) + delta));
   introShow(i);
+}
+
+/* 1.92: خطوات الجولة — بس اللي ظاهر فعلًا من الأقسام اللي اختارها */
+function tourSteps() {
+  const vis = (sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return false;
+    if (el.hidden) return false;
+    const st = window.getComputedStyle(el);
+    return st.display !== 'none' && st.visibility !== 'hidden' && el.getBoundingClientRect().width > 0;
+  };
+  const all = [
+    { sel: '.tab[data-tab="home"]', title: 'الرئيسية', text: 'أول ما تفتح بتلاقي ملخص الشهر، واللي عليك، وآخر الحركات. من هنا تعرف فلوسك رايحة فين.' },
+    { sel: '.tab-add', title: 'سجّل حركة', text: 'الزرار اللي في النص: تكتب اللي دخل واللي خرج في ثانية، وتقدر تكتبها بكلامك زي «دفعت 20 مواصلات».' },
+    { sel: '.tab[data-tab="archive"]', title: 'فواتيري', text: 'كل حركة في فولدرها، والفاتورة ببنودها، وصور الإيصالات بتبقى مع الحركة.' },
+    { sel: '.tab[data-tab="plans"]', title: 'الأقساط', text: 'أقساطك ومواعيدها، والتنبيه يجيلك قبل الميعاد. اللي فات بيفضل ظاهر إنه متأخر.' },
+    { sel: '.tab[data-tab="store"]', title: 'المخزن', text: 'إيه اللي دخل المخزن وإيه اللي خرج، والكمية الفاضلة، والصنف اللي قرّب يخلص.' },
+    { sel: '.tab[data-tab="tasks"]', title: 'مهامي', text: 'مهمة بوقت، والتنبيه بيرن حتى لو البرنامج مقفول.' },
+    { sel: '#menuBtn', title: 'القائمة والإعدادات', text: 'الأقساط والمخزن وباقي الأقسام كلهم هنا لو مش لاقيهم تحت. ومن الإعدادات تختار الأقسام اللي تظهرلك وحجم الخط والنسخة الاحتياطية.' }
+  ];
+  return all.filter((st) => vis(st.sel));
+}
+
+/* الفقاعة بتتحط جنب العنصر نفسه، والضوء حواليه هو اللي بيشاور عليه */
+function placeTour() {
+  const tour = document.getElementById('tour');
+  if (!tour) return;
+  const steps = S.tourSteps || [];
+  const st = steps[Math.max(0, Math.min(steps.length - 1, Number(S.tour) || 0))];
+  const hole = document.getElementById('tourHole');
+  const bubble = document.getElementById('tourBubble');
+  const el = st ? document.querySelector(st.sel) : null;
+  if (!hole || !bubble || !el) return;
+  const r = el.getBoundingClientRect();
+  const pad = 6;
+  hole.style.top = Math.max(0, r.top - pad) + 'px';
+  hole.style.left = Math.max(0, r.left - pad) + 'px';
+  hole.style.width = (r.width + pad * 2) + 'px';
+  hole.style.height = (r.height + pad * 2) + 'px';
+  const below = r.top < window.innerHeight / 2;
+  bubble.style.top = below ? (r.bottom + 16) + 'px' : 'auto';
+  bubble.style.bottom = below ? 'auto' : (window.innerHeight - r.top + 16) + 'px';
+}
+
+function renderTour() {
+  const have = document.getElementById('tour');
+  if (S.tour == null) {
+    if (have) have.remove();
+    return;
+  }
+  S.tourSteps = tourSteps();
+  if (!S.tourSteps.length) { S.tour = null; if (have) have.remove(); return; }
+  if (Number(S.tour) > S.tourSteps.length - 1) S.tour = S.tourSteps.length - 1;
+  const html = V.tour(S);
+  if (have) have.outerHTML = html;
+  else document.body.insertAdjacentHTML('beforeend', html);
+  placeTour();
+}
+
+/* بداية الجولة: بتظهر لوحده أول تشغيل بعد اختيار الأقسام، وبكلمته من الإعدادات */
+async function startTour() {
+  S.tour = 0;
+  if (S.tab !== 'home' && Profile.tabs().indexOf('home') > -1) S.tab = 'home';
+  render();
+}
+
+async function finishTour() {
+  S.tour = null;
+  S.tourSeen = true;
+  try { await DB.put('meta', { k: 'tourSeen', v: true }); } catch (e) { /* هييجي تاني، مش مشكلة */ }
+  render();
 }
 
 function render(opts = {}) {
@@ -471,6 +549,7 @@ function render(opts = {}) {
   $('#screenSub').textContent = sub;
   view.innerHTML = V[S.tab](S);
   view.dataset.section = S.tab;
+  renderTour();
   {
     const AD = { wallet: ['حركة', '#241f21'], archive: ['فاتورة', '#3f5f8a'], plans: ['قسط', '#8a5f1e'], company: ['عميل', '#1f6f66'], store: ['مخزن', '#6a4c93'], tasks: ['مهمة', '#4f8e7e'], friends: ['مشاركة', '#241f21'] };
     const a = AD[Profile.addFor(S.tab)] || AD[S.tab] || AD.wallet;
@@ -4231,6 +4310,8 @@ const clickAction = async (ev) => {
       S.tab = S.onboardFrom || 'home';
       S.onboardFrom = null;
       if (Profile.tabs().indexOf(S.tab) < 0) S.tab = 'home';
+      /* أول تشغيل: بعد ما يختار الأقسام، الجولة التعليمية بتبدأ لوحدها */
+      if (!S.tourSeen) S.tour = 0;
       render();
       toast('تمام، الأقسام جاهزة');
       break;
@@ -4245,6 +4326,16 @@ const clickAction = async (ev) => {
       toast(S.dataBroken ? 'لسه مش قادر أقرا البيانات. جرّب تقفل التطبيق وتفتحه' : 'البيانات اتقرت');
       break;
     }
+    case 'tourNext': {
+      const n = (S.tourSteps || tourSteps()).length;
+      if ((Number(S.tour) || 0) >= n - 1) { await finishTour(); break; }
+      S.tour = (Number(S.tour) || 0) + 1;
+      render();
+      break;
+    }
+    case 'tourSkip': await finishTour(); break;
+    case 'startTour': closeSheet(); await new Promise((r) => setTimeout(r, 300)); await startTour(); break;
+    case 'openHelp': openSheet('شرح', V.helpSheet(S.tab), 'مساعده'); break;
     case 'introNext': {
       const track = document.getElementById('introTrack');
       const pages = track ? track.querySelectorAll('.intro-page') : [];
