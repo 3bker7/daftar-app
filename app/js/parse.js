@@ -54,6 +54,13 @@ const Parse = (() => {
   const THOUSAND_PLURAL = keyed({ 'الاف': 1, 'آلاف': 1, 'الافا': 1 });
   const FRACTIONS = keyed({ 'نص': 0.5, 'نصين': 1, 'ربع': 0.25, 'تلات تربع': 0.75, 'تلاتتربع': 0.75 });
 
+  /* وحدات الكمية: «2 كيلو» مش مبلغ، ده عدد */
+  const QTY_UNIT = keyed({
+    'كيلو': 1, 'كيلوجرام': 1, 'كجم': 1, 'جرام': 1, 'لتر': 1, 'علبة': 1, 'علبه': 1,
+    'كيس': 1, 'كرتونة': 1, 'كرتونه': 1, 'متر': 1, 'عبوة': 1, 'عبوه': 1, 'زجاجة': 1,
+    'زجاجه': 1, 'شيكارة': 1, 'شكارة': 1, 'قطعة': 1, 'قطعه': 1, 'رغيف': 1, 'دستة': 1, 'دسته': 1
+  });
+
   /* الكلمات اللي بتقول إن الرقم ده فلوس */
   const MONEY = keyed({
     'جنيه': 1, 'جنيهات': 1, 'جنية': 1, 'ج': 1, 'م': 1, 'ريال': 1, 'دولار': 1, 'يورو': 1, 'قرش': 1
@@ -112,6 +119,20 @@ const Parse = (() => {
   });
 
   /* ---------- التواريخ ---------- */
+  /* تاريخ مكتوب بالأرقام: 5/12 أو 12-5 أو 2026/12/5 (يوم/شهر/سنة، والسنة لوحدها في الأول) */
+  const numDate = (text, today) => {
+    const m = String(text || '').match(/(\d{1,4})\s*[\/\-.]\s*(\d{1,2})(?:\s*[\/\-.]\s*(\d{1,4}))?/);
+    if (!m) return null;
+    let y; let mo; let dd;
+    if (m[1].length === 4) { y = Number(m[1]); mo = Number(m[2]); dd = m[3] ? Number(m[3]) : 1; }
+    else { dd = Number(m[1]); mo = Number(m[2]); y = m[3] ? Number(m[3]) : Number(today.slice(0, 4)); }
+    if (y < 100) y += 2000;
+    if (mo < 1 || mo > 12 || dd < 1 || dd > 31) return null;
+    const pad = (n) => (n < 10 ? '0' + n : '' + n);
+    const iso = y + '-' + pad(mo) + '-' + pad(dd);
+    return { date: iso, label: pad(dd) + '/' + pad(mo), matched: m[0] };
+  };
+
   const dateWords = (text, today) => {
     /* المقارنة على الجملة كلها مش على كلمة واحدة، عشان «اول الشهر» كلمتين */
     const joined = ' ' + norm(text) + ' ';
@@ -211,11 +232,13 @@ const Parse = (() => {
   const parse = (text, today0) => {
     const today = today0 || U.todayISO();
     const raw = String(text || '');
-    const ws = words(raw);
+    const nd = numDate(raw, today);
+    const d = nd ? { date: nd.date, label: nd.label } : dateWords(raw, today);
+    /* التاريخ بالأرقام بيتشال قبل قراءة المبالغ، عشان 5/12 مايبقوش مبلغين */
+    const amountText = nd ? raw.split(nd.matched).join(' ') : raw;
+    const ws = words(amountText);
     const t = ws.map((w) => Categories.norm(w));
     if (!t.length) return { ok: false, reason: 'اكتب الجملة الأول. مثال: دفعت 100 جنيه أكل' };
-
-    const d = dateWords(raw, today);
     const kind = (() => {
       const any = (tbl) => t.some((w) => tbl[w] || tbl[bare(w)]);
       if (any(IN_VERBS)) return 'income';
@@ -235,6 +258,9 @@ const Parse = (() => {
     };
     t.forEach((w0, i) => {
       const w = bare(w0);
+      /* «ب60» ملزوقة = السعر («2 كيلو بـ60») */
+      const glued = /^ب\d/.test(w0) ? w0.slice(1) : '';
+      if (glued && isDigit(glued)) { flush(i); cur.push(glued); return; }
       /* «و200» بعد رقم = مبلغ تاني، مش تكملة للرقم اللي قبله.
          «وتلاتين» بعد «خمسة» = تكملة (خمسة وتلاتين = 35). */
       if (w0 !== w && isDigit(w)) { flush(i); cur.push(w); return; }
@@ -247,7 +273,24 @@ const Parse = (() => {
       return { ok: false, reason: 'مش لاقي مبلغ في الجملة. اكتب مثلاً: دفعت 100 جنيه أكل' };
     }
 
-    const amounts = runs.map((r) => ({ amount: sumRun(r.words), at: r.at, len: r.words.length })).filter((x) => x.amount > 0);
+    let amounts = runs.map((r) => ({
+      amount: sumRun(r.words),
+      at: r.at,
+      len: r.words.length,
+      /* «2 كيلو» = عدد، و«بـ60» = السعر */
+      qty: !!QTY_UNIT[t[r.at + r.words.length] || ''],
+      price: t[r.at - 1] === 'ب' || t[r.at - 1] === 'بـ' || /^ب\d/.test(ws[r.at] || '')
+    })).filter((x) => x.amount > 0);
+    /* لو فيه رقم بيقول السعر صريح، الباقي أعداد؛ ولو فيه وحدات كمية، بنشيلها
+       ما دام فيه مبلغ تاني في الجملة */
+    if (amounts.length > 1) {
+      const priced = amounts.filter((x) => x.price);
+      if (priced.length) amounts = priced;
+      else {
+        const kept = amounts.filter((x) => !x.qty);
+        if (kept.length) amounts = kept;
+      }
+    }
     if (!amounts.length) {
       return { ok: false, reason: 'مش لاقي مبلغ صالح في الجملة. اكتب مثلاً: دفعت 100 جنيه أكل' };
     }
