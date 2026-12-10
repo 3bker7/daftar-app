@@ -193,7 +193,7 @@ function toast(msg) {
 const HINT_TEXT = {
   invoice: 'لو معاك فاتورة، ارفعها هنا وهتتحفظ مع الحركة وتظهر في «فواتيري وملفاتي». سيبها فاضية عادي، مش لازم.',
   share: 'بتفتح مشاركة الموبايل، وانت تختار تبعت لمين وعلى أي تطبيق.',
-  salary: 'اكتب مبلغ الشهر، وIngobia يحسب اللي صرفه ويوريك فاضل كام.',
+  salary: 'اكتب مبلغ الشهر، والبرنامج يحسب اللي صرفه ويوريك فاضل كام.',
   backup: 'نسخة كاملة على جهازك: السجلات والصور والملفات نفسها.',
   proof: 'صورة الفاتورة أو الإيصال بتتحفظ مع الحركة، وتفتحها من السجل في أي وقت.',
   recurring: 'الإيجار والنت والاشتراك الشهري: سجّلها مرة واحدة، وهي هتتسجل لوحدها في نفس اليوم كل شهر. وتقدر توقفها في أي وقت.',
@@ -405,6 +405,8 @@ function wireIntro() {
     document.querySelectorAll('.intro-dot').forEach((d, k) => d.classList.toggle('on', k === i));
     const btn = document.getElementById('introNext');
     if (btn) btn.textContent = i === pages.length - 1 ? 'يلا نبدأ' : 'التالي';
+    const hint = document.getElementById('introAfter');
+    if (hint) hint.hidden = i !== pages.length - 1;
   };
   if (!track.dataset.wired) {
     track.dataset.wired = '1';
@@ -434,6 +436,8 @@ function introShow(i, smooth) {
   document.querySelectorAll('.intro-dot').forEach((d, n) => d.classList.toggle('on', n === k));
   const btn = document.getElementById('introNext');
   if (btn) btn.textContent = k === pages.length - 1 ? 'يلا نبدأ' : 'التالي';
+  const hint = document.getElementById('introAfter');
+  if (hint) hint.hidden = k !== pages.length - 1;
 }
 
 /* خلص أو تخطى: بيتقفل ويتحفظ إنه شافه، فمش هيرجع لوحده تاني */
@@ -2579,7 +2583,7 @@ function planFormHTML(p) {
         <input class="input num" id="p-grace" name="graceDays" type="number" inputmode="numeric" min="0" placeholder="0" value="${p && p.graceDays ? U.esc(p.graceDays) : ''}">
       </div>
     </div>
-    <p class="hint" style="margin-top:-4px">السماح هو المهلة اللي بعد آخر ميعاد قبل ما تبدأ الغرامة. Ingobia ينبهك قبلها.</p>
+    <p class="hint" style="margin-top:-4px">السماح هو المهلة اللي بعد آخر ميعاد قبل ما تبدأ الغرامة. والبرنامج ينبهك قبلها.</p>
     <div class="field">
       <label for="p-fee">غرامة التأخير <span style="font-weight:400;color:var(--ink-3)">(اختياري)</span></label>
       <input class="input num" id="p-fee" name="lateFee" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0" value="${p && p.lateFee ? U.esc(p.lateFee) : ''}">

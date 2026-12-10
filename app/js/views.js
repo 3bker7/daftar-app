@@ -1938,52 +1938,52 @@ const V = (() => {
 
   /* 1.92: أربع صفحات تعريف في أول تشغيل. كل صفحة فكرة واحدة، وسحب يمين وشمال،
      وزرار «تخطي وابدأ» فوق على الجنب في كل الصفحات. */
-  /* 1.93: أربع صفحات، وكل صفحة بتشرح قسمين حقيقيين من أقسام البرنامج:
-     اسم القسم، بيعمل إيه، والفايدة اللي ترجع له. من غير أي كلام تقني. */
+  /* 1.94: صفحة لكل قسم، وعليها صورة شاشته الحقيقية وأسهم بتشاور على اللي يهمه.
+     الكلام من غير مصطلحات، والسهم ملزوق على الحاجة نفسها. */
   const INTRO = [
-    { title: 'فلوسك اليومية والأقساط', sections: [
-      { icon: 'home', name: 'الرئيسية', does: 'أول ما تفتح البرنامج تلاقي ملخص الشهر: قبضت كام، صرفت كام، وفاضل إيه، وكارت لكل قسم عندك.', good: 'تعرف موقفك في ثانية من غير ما تفتح حاجة.' },
-      { icon: 'cal', name: 'الأقساط', does: 'تكتب القسط وموعده، والبرنامج بيحسب فاضل كام وعليك إمتى.', good: 'ينبهك قبل الميعاد، والتنبيه بيرن حتى لو البرنامج مقفول.' }
-    ] },
-    { title: 'فواتيرك وأقساط الشركة', sections: [
-      { icon: 'receipt', name: 'فواتيري وملفاتي', does: 'كل دفعة بتسجّلها ومعاها صورتها أو ملفها، وتدوّر فيها بالاسم أو التاريخ.', good: 'مفيش ورق يضيع، وأي فاتورة تلاقيها في ثانية.' },
-      { icon: 'card', name: 'أقساط الشركة', does: 'تسجّل عملاء الشركة: كل عميل دفع كام، وفاضل عليه كام، وإمتى.', good: 'تعرف مين متأخر ومين منتظم من غير دفتر ولا متابعة بالكلام.' }
-    ] },
-    { title: 'المخزن وشغلك اليومي', sections: [
-      { icon: 'folder', name: 'المخزن', does: 'تسجّل اللي دخل المخزن واللي خرج، وتعرف فاضل كام من كل صنف.', good: 'الصنف اللي قرّب يخلص بيلفت نظرك قبل ما تخلص منه.' },
-      { icon: 'bell', name: 'المهام', does: 'تكتب المهمة ووقتها وتختار نغمة التنبيه اللي تعجبك.', good: 'التليفون ينبهك في الميعاد حتى والبرنامج مقفول.' }
-    ] },
-    { title: 'الناس والظبط', sections: [
-      { icon: 'users', name: 'أصدقائي', does: 'اللي صاحبك بيشاركك إياه بيوصلك في محفظة لوحده باسمه.', good: 'تشوف حسابه جانبك من غير ما يتلخبط مع فلوسك.' },
-      { icon: 'wrench', name: 'الإعدادات', does: 'النسخة الاحتياطية، حجم الخط، التنبيهات، وتغيير الأقسام اللي تظهرلك.', good: 'البرنامج يبقى على مقاسك، وبياناتك ترجع لو التليفون اتغير.' }
-    ] }
+    { tab: 'home', title: 'فاضل معاك كام؟', img: './assets/intro/home.webp', gain: 'أول ما تفتح، تلاقي فلوسك قدامك: فاضل كام، وراحت فين.',
+      points: [{ x: 50.0, y: 75.7, d: 'r', t: 'فاضل كام' }, { x: 71.0, y: 59.0, d: 'l', t: 'راحت فين' }] },
+    { tab: 'plans', title: 'قسطك جاي إمتى؟', img: './assets/intro/plans.webp', gain: 'تعرف فاضل عليك كام، وقسطك الجاي إمتى، وما تتفاجئش بغرامة.',
+      points: [{ x: 78.2, y: 52.0, d: 'l', t: 'فاضل عليك' }, { x: 21.8, y: 52.0, d: 'r', t: 'اللي فات' }, { x: 77.9, y: 82.5, d: 'l', t: 'ادفع القسط' }] },
+    { tab: 'archive', title: 'كل دفعة ومعاها إثباتها', img: './assets/intro/archive.webp', gain: 'لو حد قال «دفعت»، تلاقي الإيصال وتبعته.',
+      points: [{ x: 50.0, y: 13.5, d: 'r', t: 'دوّر بالاسم' }, { x: 73.3, y: 30.3, d: 'l', t: 'صوّر الإيصال' }, { x: 87.9, y: 44.9, d: 'l', t: 'نظّمها فولدرات' }] },
+    { tab: 'company', title: 'تعرف مين متأخر قبل ما يسألك', img: './assets/intro/company.webp', gain: 'حساب الشركة لوحده، وتعرف مين متأخر قبل ما يسألك.',
+      points: [{ x: 21.8, y: 23.7, d: 'r', t: 'فاضل عند العملاء' }, { x: 14.6, y: 59.7, d: 'r', t: 'مين متأخر' }, { x: 73.3, y: 76.5, d: 'l', t: 'ضيف عميل' }] },
+    { tab: 'store', title: 'بضاعتك فاضل منها كام؟', img: './assets/intro/store.webp', gain: 'تعرف اللي قرّب يخلص قبل ما يخلص، فتشتري في وقته.',
+      points: [{ x: 29.0, y: 30.5, d: 'r', t: 'قرّب يخلص' }, { x: 73.3, y: 42.1, d: 'l', t: 'امسح الباركود' }, { x: 50.0, y: 62.7, d: 'l', t: 'كام باقي' }] },
+    { tab: 'tasks', title: 'مش هتنسى شغلة', img: './assets/intro/tasks.webp', gain: 'تكتبها مرة، والتليفون يفكّرك في ميعادها.',
+      points: [{ x: 50.0, y: 25.9, d: 'r', t: 'اكتب وخلاص' }, { x: 89.7, y: 33.3, d: 'l', t: 'مرتّبة باليوم' }, { x: 54.6, y: 42.2, d: 'l', t: 'ميعادها' }] },
+    { tab: 'friends', title: 'حساب صاحبك جانبك', img: './assets/intro/friends.webp', gain: 'تعرف هو عليه كام من غير ما تسأله وتحرجه.',
+      points: [{ x: 82.8, y: 41.6, d: 'l', t: 'كل صاحب لوحده' }, { x: 47.9, y: 50.4, d: 'r', t: 'قراءة بس' }] },
+    { tab: 'settings', title: 'البرنامج على مقاسك', img: './assets/intro/settings.webp', gain: 'تختار اللي يظهرلك، وتاخد نسخة لو التليفون ضاع.',
+      points: [{ x: 50.0, y: 26.1, d: 'r', t: 'اختار أقسامك' }, { x: 50.0, y: 61.4, d: 'r', t: 'كبّر الخط' }, { x: 50.0, y: 82.3, d: 'r', t: 'مبلغ الشهر' }] }
   ];
 
   const intro = (S) => {
     const i = Math.max(0, Math.min(INTRO.length - 1, Number(S.intro) || 0));
     return `<div class="intro">
       <div class="intro-head">
-        <button class="btn btn-sm btn-quiet" type="button" data-act="introSkip">تخطي وابدأ</button>
+        <button class="btn btn-sm btn-quiet" type="button" data-act="introSkip">تخطي</button>
+        <span class="intro-count num">${i + 1} من ${INTRO.length}</span>
       </div>
       <div class="intro-track" id="introTrack">
         ${INTRO.map((p, k) => `<section class="intro-page" data-i="${k}">
           <h1 class="intro-title">${esc(p.title)}</h1>
-          ${p.sections.map((x) => `<div class="intro-sec">
-            <span class="intro-sec-ico">${catIcon(x.icon)}</span>
-            <span class="intro-sec-body">
-              <span class="intro-sec-name">${esc(x.name)}</span>
-              <span class="intro-sec-does">${esc(x.does)}</span>
-              <span class="intro-sec-good">${esc(x.good)}</span>
-            </span>
-          </div>`).join('')}
+          <div class="intro-shot">
+            <img src="${p.img}" alt="" draggable="false">
+            ${(p.points || []).map((q) => `<span class="pin ${q.d}" style="left:${q.x}%;top:${q.y}%">
+              <i class="dot"></i><i class="line"></i><b class="lb">${esc(q.t)}</b>
+            </span>`).join('')}
+          </div>
+          <p class="intro-gain">${esc(p.gain)}</p>
         </section>`).join('')}
       </div>
       <div class="intro-foot">
-        <p class="intro-fit">البرنامج بيتشكّل على استخدامك: تختار الأقسام اللي محتاجها بس، وأي قسم تاني تضيفه في أي وقت من الإعدادات ← غيّر الأقسام.</p>
         <div class="intro-dots">
           ${INTRO.map((p, k) => `<button class="intro-dot${k === i ? ' on' : ''}" type="button" data-act="introGo" data-id="${k}" aria-label="صفحة ${k + 1}"></button>`).join('')}
         </div>
         <button class="btn btn-primary btn-block" type="button" data-act="introNext" id="introNext">${i === INTRO.length - 1 ? 'يلا نبدأ' : 'التالي'}</button>
+        <p class="intro-after" id="introAfter"${i === INTRO.length - 1 ? '' : ' hidden'}>أي حاجة تغيّرها بعدين من الإعدادات.</p>
       </div>
     </div>`;
   };
@@ -2005,7 +2005,7 @@ const V = (() => {
 
       <div class="setting">
         <h3>تعريف البرنامج</h3>
-        <p>أربع صفحات بتقول البرنامج بيعمل إيه، وجولة خطوة خطوة على الأقسام المهمة.</p>
+        <p>صفحة لكل قسم، بصورة شاشته وأسهم بتقول اللي يهمك فيه، وجولة خطوة خطوة على الأقسام المهمة.</p>
         <div class="setting-row">
           <button class="btn btn-sm" type="button" data-act="openIntro">شوف الصفحات</button>
           <button class="btn btn-sm" type="button" data-act="startTour">جولة على الأقسام</button>
@@ -2023,7 +2023,7 @@ const V = (() => {
 
       ${Profile.has('daily') ? `<div class="setting">
         <h3>مصاريف الشهر</h3>
-        <p>حدّد مبلغ الشهر ويوم التصفير، وIngobia يحسب اللي صرفته ويسألك قبل ما يصفّر.</p>
+        <p>حدّد مبلغ الشهر ويوم التصفير، والبرنامج يحسب اللي صرفته ويسألك قبل ما يصفّر.</p>
         <div class="setting-row">
           <button class="btn btn-sm" type="button" data-act="editSalary">${icon.edit} ${Number(sal.amount) ? 'تعديل مبلغ الشهر' : 'حدّد مبلغ الشهر'}</button>
           <button class="btn btn-sm" type="button" data-act="resetSalary">${icon.trash} تصفير المصاريف</button>
