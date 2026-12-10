@@ -1956,30 +1956,41 @@ const V = (() => {
     { tab: 'friends', title: 'حساب صاحبك جانبك', img: './assets/intro/friends.webp', gain: 'تعرف هو عليه كام من غير ما تسأله وتحرجه.',
       points: [{ x: 82.8, y: 41.6, d: 'l', t: 'كل صاحب لوحده' }, { x: 47.9, y: 50.4, d: 'r', t: 'قراءة بس' }] },
     { tab: 'settings', title: 'البرنامج على مقاسك', img: './assets/intro/settings.webp', gain: 'تختار اللي يظهرلك، وتاخد نسخة لو التليفون ضاع.',
-      points: [{ x: 50.0, y: 26.1, d: 'r', t: 'اختار أقسامك' }, { x: 50.0, y: 61.4, d: 'r', t: 'كبّر الخط' }, { x: 50.0, y: 82.3, d: 'r', t: 'مبلغ الشهر' }] }
+      points: [{ x: 50.0, y: 26.1, d: 'r', t: 'اختار أقسامك' }, { x: 50.0, y: 61.4, d: 'r', t: 'كبّر الخط' }, { x: 50.0, y: 82.3, d: 'r', t: 'مبلغ الشهر' }] },
+    /* آخر صفحة: أول 3 خطوات محددة عشان يسجل أول حركة */
+    { start: true, title: 'ابدأ من هنا', steps: [
+      'دوس الزرار اللي في النص تحت.',
+      'اكتب الحركة زي ما بتتكلم: «دفعت 20 مواصلات».',
+      'دوس حفظ، وهتلاقيها في الرئيسية.'
+    ] }
   ];
 
   const intro = (S) => {
     const i = Math.max(0, Math.min(INTRO.length - 1, Number(S.intro) || 0));
+    /* ترتيب واحد ثابت في كل الصفحات: عنوان ← الفايدة بخط كبير ← صورة الشاشة والأسهم ← التالي */
+    const page = (p, k) => `<section class="intro-page" data-i="${k}">
+      ${p.start
+        ? `<h1 class="intro-title">${esc(p.title)}</h1>
+           <ol class="intro-steps">${p.steps.map((t, n) => `<li><span class="step-n num">${n + 1}</span><span class="step-t">${esc(t)}</span></li>`).join('')}</ol>`
+        : `<h1 class="intro-title">${esc(p.title)}</h1>
+           <p class="intro-gain">${esc(p.gain)}</p>
+           <div class="intro-shot">
+             <img src="${p.img}" alt="" draggable="false">
+             ${(p.points || []).map((q) => {
+               /* النقطة على الحاجة، والكلمة بره الصورة على أقرب جنب، على نفس ارتفاع النقطة */
+               const sd = q.x >= 50 ? 'r' : 'l';
+               return `<i class="pin-dot" style="left:${q.x}%;top:${q.y}%"></i>
+                 <b class="pin-lb ${sd}" style="top:${q.y}%">${esc(q.t)}</b>`;
+             }).join('')}
+           </div>`}
+    </section>`;
     return `<div class="intro">
       <div class="intro-head">
         <button class="btn btn-sm btn-quiet" type="button" data-act="introSkip">تخطي</button>
         <span class="intro-count num" id="introCount">${i + 1} من ${INTRO.length}</span>
       </div>
       <div class="intro-track" id="introTrack">
-        ${INTRO.map((p, k) => `<section class="intro-page" data-i="${k}">
-          <h1 class="intro-title">${esc(p.title)}</h1>
-          <div class="intro-shot">
-            <img src="${p.img}" alt="" draggable="false">
-            ${(p.points || []).map((q) => {
-              /* النقطة على الحاجة، والكلمة بره الصورة على أقرب جنب، على نفس ارتفاع النقطة */
-              const sd = q.x >= 50 ? 'r' : 'l';
-              return `<i class="pin-dot" style="left:${q.x}%;top:${q.y}%"></i>
-                <b class="pin-lb ${sd}" style="top:${q.y}%">${esc(q.t)}</b>`;
-            }).join('')}
-          </div>
-          <p class="intro-gain">${esc(p.gain)}</p>
-        </section>`).join('')}
+        ${INTRO.map((p, k) => page(p, k)).join('')}
       </div>
       <div class="intro-foot">
         <div class="intro-dots">
