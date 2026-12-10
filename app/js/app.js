@@ -381,7 +381,7 @@ function applyFont() {
 
 /* ---------- render ---------- */
 const HEAD = {
-  home: ['Ingobia', 'اعرف فلوسك رايحة فين'],
+  home: ['إنجوبيا', 'اعرف فلوسك رايحة فين'],
   archive: ['فواتيري وملفاتي', 'كل دفعة بصورتها وتاريخها.'],
   friends: ['أصدقائي', 'فلوس حد تاني، للعرض بس'],
   plans: ['الأقساط', 'مواعيدها قدامك على طول.'],
@@ -535,7 +535,7 @@ async function finishTour() {
 function render(opts = {}) {
   const bar = document.querySelector('.tabbar');
   if (S.dataBroken) {
-    $('#screenTitle').textContent = 'Ingobia';
+    $('#screenTitle').textContent = 'إنجوبيا';
     $('#screenSub').textContent = 'اعرف فلوسك رايحة فين';
     view.innerHTML = V.dataBroken(S);
     if (bar) bar.hidden = true;
@@ -543,7 +543,7 @@ function render(opts = {}) {
     return;
   }
   if (S.intro != null) {
-    $('#screenTitle').textContent = 'Ingobia';
+    $('#screenTitle').textContent = 'إنجوبيا';
     $('#screenSub').textContent = 'اعرف فلوسك رايحة فين';
     view.innerHTML = V.intro(S);
     if (bar) bar.hidden = true;
@@ -552,7 +552,7 @@ function render(opts = {}) {
     return;
   }
   if (S.onboard) {
-    $('#screenTitle').textContent = 'Ingobia';
+    $('#screenTitle').textContent = 'إنجوبيا';
     $('#screenSub').textContent = 'اعرف فلوسك رايحة فين';
     view.innerHTML = V.onboarding(S);
     if (bar) bar.hidden = true;

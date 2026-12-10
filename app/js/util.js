@@ -131,7 +131,16 @@ const LocalDB = (() => {
           }
           if (!data) { guard.state = 'failed'; res(); return; }
           const bad = Array.isArray(data._bad) ? data._bad.filter((k) => typeof k === 'string') : [];
-          Object.keys(mem).forEach((k) => { if (Array.isArray(data[k])) mem[k] = data[k]; });
+          /* Java بترجّع نص كل ملف زي ما هو، والفك بيحصل هنا مرة واحدة */
+          Object.keys(mem).forEach((k) => {
+            const v = data[k];
+            if (typeof v === 'string') {
+              try {
+                const arr = JSON.parse(v);
+                if (Array.isArray(arr)) { mem[k] = arr; lastJson[k] = v; } else bad.push(k);
+              } catch (e) { bad.push(k); }
+            } else if (Array.isArray(v)) { mem[k] = v; }
+          });
           guard.state = bad.length ? 'failed' : 'ok';
           guard.bad = bad;
           guard.restored = Array.isArray(data._restored) ? data._restored : [];
