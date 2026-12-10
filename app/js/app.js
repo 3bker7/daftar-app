@@ -132,6 +132,8 @@ async function taskSayParse() {
   if (ti && res.title) ti.value = res.title;
   if (da && res.date) da.value = res.date;
   if (tm && res.time) tm.value = res.time;
+  /* الخانات بتتغير من الكود، فالسطر العربي اللي تحتها لازم يتحدّث معاها */
+  [da, tm].forEach((el) => { if (el) el.dispatchEvent(new Event('input', { bubbles: true })); });
   const line = document.getElementById('taskSayLine');
   if (line) {
     line.hidden = false;
