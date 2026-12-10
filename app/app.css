@@ -957,18 +957,16 @@ body.drawer-open { overflow: hidden; }
   position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; border-radius: 50%;
   background: var(--teal); border: 2px solid #fff; box-shadow: 0 0 0 3px rgba(79, 142, 126, .28);
 }
-.pin .line { position: absolute; top: 0; height: 1px; width: 13px; background: var(--teal); opacity: .75; }
-.pin.r .line { left: 5px; }
-.pin.l .line { right: 5px; }
+.pin .line { position: absolute; left: 0; top: -15px; width: 1px; height: 15px; background: var(--teal); opacity: .8; }
 .pin .lb {
-  position: absolute; top: -13px; white-space: nowrap;
+  position: absolute; bottom: 17px; white-space: nowrap;
   font-size: calc(11px * var(--fs)); font-weight: 700; color: var(--ink);
   background: rgba(255, 255, 255, .97); border: 1px solid var(--teal-line);
   border-radius: 9px; padding: 3px 7px; line-height: 1.25;
-  box-shadow: 0 2px 8px rgba(36, 31, 33, .14);
+  box-shadow: 0 2px 8px rgba(36, 31, 33, .16);
 }
-.pin.r .lb { left: 18px; }
-.pin.l .lb { right: 18px; }
+.pin.r .lb { left: -2px; }
+.pin.l .lb { right: -2px; }
 .intro-gain { font-size: calc(13.5px * var(--fs)); color: var(--ink-2); line-height: 1.7; margin: 0; text-align: center; max-width: 30ch; }
 .intro-foot { padding: 8px 18px 0; }
 .intro-dots { display: flex; gap: 6px; justify-content: center; margin-bottom: 12px; }
