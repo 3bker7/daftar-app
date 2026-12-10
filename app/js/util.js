@@ -115,6 +115,9 @@ const LocalDB = (() => {
        and the next save then put that emptiness on the phone. Now a failed read
        stops every write until it is read properly. */
     const guard = { state: 'new' };
+    /* what the phone already has, per store: a save that would write the same
+       bytes is not a save at all (no file write, no backup copy, no fsync) */
+    const lastJson = {};
     const loadAll = () => {
       if (!ready) {
         ready = new Promise((res) => {
@@ -142,12 +145,16 @@ const LocalDB = (() => {
         if (typeof window !== 'undefined' && window.daftarSaveFailed) window.daftarSaveFailed();
         return false;
       }
+      let json = '';
+      try { json = JSON.stringify(mem[store] || []); } catch (e) { json = ''; }
+      if (json && lastJson[store] === json) return true;
       let ok = false;
-      try { ok = Native.dataSave(store, JSON.stringify(mem[store] || [])) !== false; } catch (e) { ok = false; }
-      if (!ok && typeof window !== 'undefined' && window.daftarSaveFailed) window.daftarSaveFailed();
+      try { ok = Native.dataSave(store, json) !== false; } catch (e) { ok = false; }
+      if (ok) lastJson[store] = json;
+      else if (typeof window !== 'undefined' && window.daftarSaveFailed) window.daftarSaveFailed();
       return ok;
     };
-    const retry = () => { ready = null; guard.state = 'new'; guard.bad = []; guard.restored = []; };
+    const retry = () => { ready = null; guard.state = 'new'; guard.bad = []; guard.restored = []; Object.keys(lastJson).forEach((k) => { delete lastJson[k]; }); };
     return {
       native: true,
       guard,
