@@ -2137,5 +2137,5 @@ const V = (() => {
       <p class="tiny" style="text-align:center">Ingobia — بياناتك على جهازك، بإثبات كل دفعة.</p>`;
   };
 
-  return { invList, planAuditSheet, catIcon, sectionPreview, SECTIONS, dataBroken, drawerList, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, STORE_CATS, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, intro, tour, helpSheet, HELP, tasks, taskForm, trashSheet, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
+  return { notes: (S) => Notes.view(S), invList, planAuditSheet, catIcon, sectionPreview, SECTIONS, dataBroken, drawerList, home, onboarding, company, customerSheet, companyCustomerForm, companyPlanForm, companyPayForm, moreSheet, store, stockItemSheet, stockItemForm, stockMoveForm, stockReturnForm, stockSheets, stockMoveStart, STORE_CATS, companyAdd, stockImportResult, friends, friendWallet, archive, plans, settings, intro, tour, helpSheet, HELP, tasks, taskForm, trashSheet, folderOf, sortedEntries, visibleEntries, icon, salarySheet, salaryForm, reportSheet, movesSheet, cyclesSheet, cycleDetail, budgetForm, payCountSheet };
 })();

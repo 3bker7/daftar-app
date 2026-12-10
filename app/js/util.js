@@ -107,7 +107,7 @@ const Lim = (() => {
 const LocalDB = (() => {
   /* --- inside the Android app: files owned by the app, through the bridge --- */
   if (Native) {
-    const mem = { entries: [], folders: [], plans: [], meta: [], customers: [], companyPlans: [], items: [], stockMoves: [], returns: [], priceHistory: [], imports: [], tasks: [], trash: [] };
+    const mem = { entries: [], folders: [], plans: [], meta: [], customers: [], companyPlans: [], items: [], stockMoves: [], returns: [], priceHistory: [], imports: [], tasks: [], trash: [], notes: [] };
     let ready = null;
     const keyOf = (store) => (store === 'meta' ? 'k' : 'id');
     /* One rule, and it is the one that keeps his money safe: the app never writes
@@ -225,6 +225,7 @@ const LocalDB = (() => {
         if (!db.objectStoreNames.contains('invoices')) db.createObjectStore('invoices', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('tasks')) db.createObjectStore('tasks', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('trash')) db.createObjectStore('trash', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('notes')) db.createObjectStore('notes', { keyPath: 'id' });
       };
       req.onsuccess = () => res(req.result);
       req.onerror = () => rej(req.error);

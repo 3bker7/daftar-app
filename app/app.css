@@ -1035,3 +1035,36 @@ body.drawer-open { overflow: hidden; }
   display: inline-flex; align-items: center; justify-content: center;
 }
 .taskcheck.on { background: var(--teal); border-color: var(--teal); color: #fff; }
+
+/* ---------------- النوت ---------------- */
+.notes { padding-bottom: 8px; }
+.notesearch { position: sticky; top: 0; z-index: 3; background: var(--bg); padding: 6px 0 8px; }
+.notefilters { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 10px; -webkit-overflow-scrolling: touch; }
+.notefilters::-webkit-scrollbar { display: none; }
+.chip.notecolor { flex: 0 0 auto; border: 1px solid rgba(0,0,0,.08); border-radius: 999px; padding: 7px 12px; font-size: calc(13px * var(--fs)); font-weight: 600; }
+.chip.notecolor.on { box-shadow: 0 0 0 2px var(--ink) inset; }
+.chip.notecolor b { font-weight: 800; opacity: .7; }
+.notebar { display: flex; gap: 8px; margin-bottom: 10px; }
+.notelist { display: grid; gap: 10px; }
+.notelist.grid, .notelist.big { grid-template-columns: 1fr 1fr; }
+.notelist.list, .notelist.details { grid-template-columns: 1fr; }
+.notecard { display: flex; flex-direction: column; gap: 4px; text-align: right; border: 1px solid rgba(0,0,0,.06); border-radius: 16px; padding: 12px 14px; min-height: 62px; font: inherit; }
+.notelist.big .notecard { min-height: 132px; }
+.note-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.note-title { font-size: calc(15px * var(--fs)); font-weight: 800; }
+.note-sub { font-size: calc(13px * var(--fs)); opacity: .78; }
+.note-body { font-size: calc(13px * var(--fs)); opacity: .9; margin: 2px 0 0; }
+.note-when { font-size: calc(11px * var(--fs)); opacity: .7; white-space: nowrap; }
+.notecard mark, .note-body mark { background: #ffe98a; color: inherit; border-radius: 4px; padding: 0 2px; }
+.noteedit { display: flex; flex-direction: column; gap: 10px; }
+.note-title-input { font-size: calc(18px * var(--fs)); font-weight: 700; }
+.note-body-input { min-height: 170px; line-height: 1.6; resize: vertical; }
+.notetypes { display: flex; gap: 8px; }
+.notecolors { display: flex; gap: 8px; flex-wrap: wrap; }
+.swatch { width: 40px; height: 40px; border-radius: 12px; border: 1px solid rgba(0,0,0,.1); font-size: 16px; font-weight: 800; }
+.swatch.on { box-shadow: 0 0 0 2px var(--ink); }
+.checklist { display: flex; flex-direction: column; gap: 8px; }
+.checkrow { display: flex; align-items: center; gap: 8px; }
+.checkrow .input { flex: 1; }
+.checkdot { width: 30px; height: 30px; border-radius: 50%; border: 1.5px solid rgba(0,0,0,.25); background: transparent; font-size: 15px; font-weight: 800; flex: 0 0 auto; }
+.checkdot.on { background: var(--ink); color: #fff; border-color: var(--ink); }

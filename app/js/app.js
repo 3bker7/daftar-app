@@ -253,6 +253,7 @@ async function load() {
   await Stock.load();
   await Tasks.load();
   await Trash.load();
+  try { await Notes.ensure(); } catch (e) { /* المفكرة تفضل تشتغل من غيرها */ }
   await purgeTrashFiles();
   startTrashTimer();
   await Profile.load();
@@ -270,6 +271,19 @@ async function load() {
       if (added) Profile.state.chosen = added;
     }
     if (!seen && !S.onboard) await DB.put('meta', { k: 'tasksOnboarded', v: true });
+  } catch (e) { /* القسم بيفضل زي ما هو */ }
+  /* 2.07: قسم النوت جديد. اللي كان مستخدم التطبيق قبله بيتفتح له مرة واحدة،
+     وبعدها لو قفله بنفسه مابيتفتحش تاني. */
+  try {
+    const NOTES_SINCE = '2026-12-10';
+    const seen = await DB.get('meta', 'notesOnboarded');
+    const row = await DB.get('meta', 'purposes');
+    const madeAt = String((row && row.v && row.v.at) || '').slice(0, 10);
+    if (!seen && !S.onboard && Profile.state.chosen.indexOf('notes') < 0 && madeAt && madeAt < NOTES_SINCE) {
+      const added = await Profile.save(Profile.state.chosen.concat(['notes']));
+      if (added) Profile.state.chosen = added;
+    }
+    if (!seen && !S.onboard) await DB.put('meta', { k: 'notesOnboarded', v: true });
   } catch (e) { /* القسم بيفضل زي ما هو */ }
   /* first run starts from a suggestion he can change with one tap */
   /* 1.92: أربع صفحات تعريف أول تشغيل بس. بعد كده بقت موجودة في الإعدادات. */
@@ -355,7 +369,7 @@ function syncReminders() {
     }
     const today = U.todayISO();
     const daily = { on: S.daily.on !== false, time: S.daily.time || '21:00', loggedDate: S.entries.some((e) => e.date === today) ? today : '' };
-    Native.scheduleReminders(JSON.stringify({ plans, salary, daily, tasks: Tasks.reminders() }));
+    Native.scheduleReminders(JSON.stringify({ plans, salary, daily, tasks: Tasks.reminders().concat(Notes.reminders()) }));
   } catch (e) { /* the app still works without alarms */ }
 }
 
@@ -382,6 +396,7 @@ function applyFont() {
 /* ---------- render ---------- */
 const HEAD = {
   home: ['إنجوبيا', 'اعرف فلوسك رايحة فين'],
+  notes: ['النوت', 'كل اللي في دماغك مكتوب ومترتب.'],
   archive: ['فواتيري وملفاتي', 'كل دفعة بصورتها وتاريخها.'],
   friends: ['أصدقائي', 'فلوس حد تاني، للعرض بس'],
   plans: ['الأقساط', 'مواعيدها قدامك على طول.'],
@@ -729,6 +744,39 @@ function dateHints(root) {
   }
 }
 
+/* ---------- النوت: الحفظ تلقائي ---------- */
+let noteDraft = null;
+let noteTimer = 0;
+function noteFocus() {
+  setTimeout(() => { const t = document.getElementById('noteTitle'); if (t) t.focus(); }, 120);
+}
+function noteTouch() {
+  if (!noteDraft) return;
+  const t = document.getElementById('noteTitle');
+  const b = document.getElementById('noteBody');
+  if (t) noteDraft.title = t.value;
+  if (b) noteDraft.body = b.value;
+  document.querySelectorAll('[data-noteitem]').forEach((el) => {
+    const i = Number(el.getAttribute('data-noteitem'));
+    if (noteDraft.items && noteDraft.items[i]) noteDraft.items[i].t = el.value;
+  });
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => { const d = noteDraft; if (d) Notes.save(d).catch(() => {}); }, 350);
+}
+async function noteFlush() {
+  clearTimeout(noteTimer);
+  if (!noteDraft) return true;
+  const ok = await Notes.save(noteDraft);
+  if (ok === false) toast('النوتة ماحفظتش، جرّب تاني');
+  return ok;
+}
+async function shareNoteText(text) {
+  if (hasNative('shareText')) { try { Native.shareText(text); return; } catch (e) { /* نجرب المتصفح */ } }
+  if (typeof navigator !== 'undefined' && navigator.share) { try { await navigator.share({ text }); return; } catch (e) { /* المستخدم قفل */ } }
+  const ok = await Sharing.copyText(text);
+  toast(ok ? 'النص اتنسخ' : 'مقدرتش أشارك النص');
+}
+
 function openSheet(title, html, world) {
   if (sheetCloseTimer) { clearTimeout(sheetCloseTimer); sheetCloseTimer = 0; }
   sheetTitle.textContent = title;
@@ -774,6 +822,7 @@ function closeSheet() {
       draftPhotos = [];
       draftDocs = [];
       pendingUpload = null;
+      if (noteDraft) { const d = noteDraft; noteDraft = null; clearTimeout(noteTimer); Notes.save(d).catch(() => {}); }
       sheetOpen = false;
       if (S.tour != null) renderTour();
     }
@@ -4061,6 +4110,194 @@ const clickAction = async (ev) => {
       toast(moved ? `اتمسح الفولدر، و${moved} حركة اتنقلت لـ«حاجة تانية»` : 'اتمسح الفولدر');
       break;
     }
+    /* ---------- النوت ---------- */
+    case 'newNote': {
+      await Notes.ensure();
+      const n = Notes.blank();
+      n.color = Notes.state.color == null ? 0 : Notes.state.color;
+      noteDraft = n;
+      openSheet('نوتة جديدة', Notes.editor(n), 'النوت');
+      noteFocus();
+      break;
+    }
+    case 'openNote': {
+      await Notes.ensure();
+      const n = Notes.byId(id);
+      if (!n) { toast('النوتة دي مش موجودة'); break; }
+      noteDraft = Object.assign({}, n, { items: Notes.itemsOf(n).map((i) => Object.assign({}, i)) });
+      openSheet(n.inTrash ? 'نوتة في السلة' : 'نوتة', Notes.editor(noteDraft), 'النوت');
+      break;
+    }
+    case 'noteType': {
+      if (!noteDraft) break;
+      await noteFlush();
+      noteDraft.type = id === 'check' ? 'check' : 'text';
+      if (noteDraft.type === 'check' && !Notes.itemsOf(noteDraft).length) noteDraft.items = [{ t: '', done: false }];
+      await Notes.save(noteDraft);
+      openSheet('نوتة', Notes.editor(noteDraft), 'النوت');
+      break;
+    }
+    case 'noteItemAdd': {
+      if (!noteDraft) break;
+      noteDraft.items = Notes.itemsOf(noteDraft).concat([{ t: '', done: false }]);
+      await Notes.save(noteDraft);
+      openSheet('نوتة', Notes.editor(noteDraft), 'النوت');
+      const rows = document.querySelectorAll('[data-noteitem]');
+      const last = rows[rows.length - 1];
+      if (last) last.focus();
+      break;
+    }
+    case 'noteItemDel': {
+      if (!noteDraft) break;
+      await noteFlush();
+      noteDraft.items = Notes.itemsOf(noteDraft).filter((x, i) => i !== Number(id));
+      await Notes.save(noteDraft);
+      openSheet('نوتة', Notes.editor(noteDraft), 'النوت');
+      break;
+    }
+    case 'noteCheck': {
+      if (!noteDraft) break;
+      const it = Notes.itemsOf(noteDraft)[Number(id)];
+      if (!it) break;
+      it.done = !it.done;
+      await Notes.save(noteDraft);
+      openSheet('نوتة', Notes.editor(noteDraft), 'النوت');
+      break;
+    }
+    case 'notePickColor': {
+      if (!noteDraft) break;
+      await noteFlush();
+      noteDraft.color = Number(id) || 0;
+      await Notes.save(noteDraft);
+      openSheet('نوتة', Notes.editor(noteDraft), 'النوت');
+      break;
+    }
+    case 'noteColorName': {
+      if (!noteDraft) break;
+      const cid = String(Number(noteDraft.color) || 0);
+      const cur = Notes.state.names[cid] || Notes.colorOf(noteDraft).name;
+      openSheet('اسم اللون', `<p class="hint" style="margin-top:0">الاسم ده بيظهر في الفلاتر وبيتحفظ على الجهاز.</p>
+        <input class="input" id="colorNameInput" value="${U.esc(cur)}" placeholder="بيت، شغل، فلوس">
+        <button class="btn btn-primary btn-block" type="button" data-act="noteColorNameSave" style="margin-top:12px">احفظ الاسم</button>`, 'النوت');
+      const inp = document.getElementById('colorNameInput');
+      if (inp) inp.focus();
+      break;
+    }
+    case 'noteColorNameSave': {
+      const inp = document.getElementById('colorNameInput');
+      const val = inp ? String(inp.value || '').trim() : '';
+      if (!noteDraft || !val) { toast('اكتب اسم للون الأول'); break; }
+      const cid = String(Number(noteDraft.color) || 0);
+      const names = Object.assign({}, Notes.state.names);
+      names[cid] = val;
+      await Notes.setNames(names);
+      openSheet('نوتة', Notes.editor(noteDraft), 'النوت');
+      await load(); render();
+      toast('اسم اللون اتغير');
+      break;
+    }
+    case 'noteReminder': {
+      if (!noteDraft) break;
+      const r = noteDraft.reminder || {};
+      const day = String(r.at || '').slice(0, 10) || U.todayISO();
+      openSheet('تذكير النوتة', `<p class="hint" style="margin-top:0">يوم كامل، أو وقت محدد. المنبه بيرن حتى والتطبيق مقفول.</p>
+        <label class="tiny">اليوم</label>
+        <input class="input" id="noteRemDay" type="date" value="${U.esc(day)}">
+        <label class="tiny" style="margin-top:8px">الوقت (سيبه فاضي ليوم كامل)</label>
+        <input class="input" id="noteRemTime" type="time" value="${U.esc(r.time || '')}">
+        <button class="btn btn-primary btn-block" type="button" data-act="noteRemSave" style="margin-top:12px">احفظ التذكير</button>
+        ${r.at ? '<button class="btn btn-quiet btn-block" type="button" data-act="noteRemClear" style="margin-top:8px">شيل التذكير</button>' : ''}`, 'النوت');
+      break;
+    }
+    case 'noteRemSave': {
+      if (!noteDraft) break;
+      const day = (document.getElementById('noteRemDay') || {}).value || '';
+      const time = (document.getElementById('noteRemTime') || {}).value || '';
+      if (!day) { toast('اختار اليوم'); break; }
+      await noteFlush();
+      noteDraft.reminder = { at: day, time: time || '' };
+      await Notes.save(noteDraft);
+      syncReminders();
+      openSheet('نوتة', Notes.editor(noteDraft), 'النوت');
+      toast(time ? 'التذكير اتظبط الساعة ' + time : 'التذكير اتظبط يوم ' + U.fmtDate(day));
+      break;
+    }
+    case 'noteRemClear': {
+      if (!noteDraft) break;
+      await noteFlush();
+      noteDraft.reminder = null;
+      await Notes.save(noteDraft);
+      syncReminders();
+      openSheet('نوتة', Notes.editor(noteDraft), 'النوت');
+      break;
+    }
+    case 'noteArchive': {
+      const n = Notes.byId(id) || noteDraft;
+      if (!n) break;
+      if (noteDraft && noteDraft.id === n.id) await noteFlush();
+      const fresh = Notes.byId(n.id) || n;
+      fresh.archived = !fresh.archived;
+      await Notes.save(fresh);
+      if (noteDraft && noteDraft.id === fresh.id) noteDraft.archived = fresh.archived;
+      closeSheet();
+      await load(); render();
+      toast(fresh.archived ? 'النوتة راحت الأرشيف' : 'النوتة رجعت للقايمة');
+      break;
+    }
+    case 'noteDelete': {
+      const n = Notes.byId(id);
+      if (!n) break;
+      if (n.inTrash) {
+        await Notes.hardDelete(n.id);
+        closeSheet();
+        await load(); render();
+        toast('النوتة اتمسحت خلاص');
+      } else {
+        await Notes.toTrash(n.id);
+        closeSheet();
+        await load(); render();
+        toast('النوتة راحت السلة، وهتتنضف بعد 3 أيام');
+      }
+      break;
+    }
+    case 'noteRestore': {
+      await Notes.restore(id);
+      await load(); render();
+      toast('النوتة رجعت');
+      break;
+    }
+    case 'noteShare': {
+      const n = Notes.byId(id) || noteDraft;
+      if (!n) break;
+      try {
+        await shareNoteText(Notes.asText(n));
+      } catch (e) { toast('مقدرتش أفتح المشاركة، جرّب تاني'); }
+      break;
+    }
+    case 'noteColor': {
+      Notes.state.color = id === '' ? null : Number(id);
+      render();
+      break;
+    }
+    case 'noteSort': {
+      const ids = Notes.SORTS.map((x) => x.id);
+      Notes.state.sort = ids[(ids.indexOf(Notes.state.sort) + 1) % ids.length];
+      await Notes.setPrefs();
+      render();
+      break;
+    }
+    case 'noteView': {
+      const ids = Notes.VIEWS.map((x) => x.id);
+      Notes.state.view = ids[(ids.indexOf(Notes.state.view) + 1) % ids.length];
+      await Notes.setPrefs();
+      render();
+      break;
+    }
+    case 'noteTrash': {
+      Notes.state.trash = !Notes.state.trash;
+      render();
+      break;
+    }
     case 'newPlan': openPlanForm(); break;
     case 'editPlan': { const p = S.plans.find((x) => x.id === id); if (p) openPlanForm(p); break; }
     case 'payPlan': {
@@ -4711,6 +4948,20 @@ const clickAction = async (ev) => {
 /* an action that throws still answers him: silence reads as a dead button */
 document.addEventListener('click', (ev) => {
   clickAction(ev).catch(() => toast('مش قادر أكمّل. جرّب تاني'));
+});
+
+document.addEventListener('input', (ev) => {
+  const t = ev.target;
+  if (!t) return;
+  if (t.id === 'noteSearch') {
+    Notes.state.q = t.value;
+    render();
+    const again = document.getElementById('noteSearch');
+    if (again) { again.focus(); const n = again.value.length; try { again.setSelectionRange(n, n); } catch (e) { /* مش مشكلة */ } }
+    return;
+  }
+  if (!noteDraft) return;
+  if (t.id === 'noteTitle' || t.id === 'noteBody' || (t.hasAttribute && t.hasAttribute('data-noteitem'))) noteTouch();
 });
 
 document.addEventListener('submit', async (ev) => {
