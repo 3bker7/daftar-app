@@ -328,7 +328,7 @@ const Parse = (() => {
       for (let i = 0; i < t.length; i += 1) {
         if (used.has(i)) continue;
         const w = t[i];
-        if (STOP[w] || MONEY[w] || numOf(w) != null || w.length < 2) continue;
+        if (STOP[w] || MONEY[w] || QTY_UNIT[w] || numOf(w) != null || w.length < 2) continue;
         word = ws[i] || w;
         break;
       }
