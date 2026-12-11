@@ -214,6 +214,12 @@ const Notes = (() => {
     </button>`;
   };
 
+  /* ملاحظات التجربة: 5 اللي بيتستوردوا الأول، وبيتمسحوا بدوسة */
+  const trialBar = () => {
+    const n = state.list.filter((x) => x.trial && !x.inTrash).length;
+    if (!n) return '';
+    return `<div class="notetrial"><span>${n === 1 ? 'ملاحظة تجربة استيراد' : n + ' ملاحظات تجربة استيراد'}</span><button class="btn btn-quiet btn-sm" type="button" data-act="cnClearTrial">امسحهم</button></div>`;
+  };
   const view = () => {
     const list = visible();
     const body = list.length
@@ -228,7 +234,9 @@ const Notes = (() => {
         <button class="chip${state.trash ? ' on' : ''}" type="button" data-act="noteTrash">السلة</button>
         <button class="chip" type="button" data-act="noteSort">${U.esc((SORTS.find((s) => s.id === state.sort) || SORTS[0]).label)}</button>
         <button class="chip" type="button" data-act="noteView">${U.esc((VIEWS.find((v) => v.id === state.view) || VIEWS[0]).label)}</button>
+        ${state.trash ? '' : '<button class="chip" type="button" data-act="noteImport">استيراد</button>'}
       </div>
+      ${trialBar()}
       ${body}
       <div class="newbar"><button class="btn btn-primary btn-save" type="button" data-act="newNote">نوتة جديدة</button></div>
     </div>`;

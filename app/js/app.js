@@ -841,6 +841,100 @@ async function suggDone(c) {
   toast(c.kind === 'expense' ? 'اتسجلت الحركة' : 'اتعمل المنبه في المهام');
 }
 
+/* ---------- استيراد ColorNote ----------
+   الملف بيتقري على الجهاز: مفيش أي نداء شبكة من لحظة اختيار الملف للحفظ.
+   المقفولة بتتخطى افتراضيًا وبتتعدّ بس، والمكرر بالـuuid بيتخطى.
+   المستورد بيدخل بـsuggestions مقفولة، وبيتعلم «تجربة استيراد» لحد ما يقرر. */
+let cnCtx = null;      /* {rows: [...], report: {...}} */
+
+function cnReport(res) {
+  const bits = ['اتقرأ ' + res.read + ' ملاحظة', 'هيتستورد ' + res.notes.length];
+  if (res.locked) bits.push('اتخطى ' + res.locked + ' مقفولة');
+  if (res.dup) bits.push(res.dup + ' موجودين قبل كده');
+  if (res.bad) bits.push(res.bad + ' فيهم خطأ');
+  return bits.join(' · ');
+}
+
+function cnRow(n) {
+  const kind = n.type === 'check' ? 'تشيك ليست · ' + n.items.length + ' بند' : 'نص';
+  const extra = [kind, n.inTrash ? 'في السلة' : '', n.locked ? 'مقفولة' : ''].filter(Boolean).join(' · ');
+  return `<div class="card" style="padding:11px 13px;margin-top:8px"><b>${U.esc(n.title || 'بدون عنوان')}</b><p class="tiny" style="margin:4px 0 0">${U.esc(extra)}</p></div>`;
+}
+
+async function cnImport(rows, trial) {
+  const take = trial ? rows.slice(0, 5) : rows;
+  let made = 0;
+  for (const r of take) {
+    const n = Object.assign(Notes.blank(), {
+      title: r.title,
+      body: r.body,
+      type: r.type,
+      items: r.items.map((i) => ({ t: i.t, done: !!i.done })),
+      color: r.color,
+      created: r.created ? r.created + 'T09:00:00.000Z' : new Date().toISOString(),
+      inTrash: !!r.inTrash,
+      trashedAt: r.inTrash ? new Date().toISOString() : '',
+      reminder: r.reminder || null,
+      cnUuid: r.cnUuid || '',
+      imported: true,
+      sync: false,
+      trial: !!trial,
+      active: false                        /* المستورد بيدخل مقفول: مفيش اقتراحات غير بتفعيل صريح */
+    });
+    if (await Notes.save(n) !== false) made += 1;
+  }
+  cnCtx = null;
+  await load();
+  render();
+  closeSheet();
+  toast(trial ? 'اتستورد ' + made + ' ملاحظة تجربة' : 'اتستورد ' + made + ' ملاحظة');
+}
+
+/* الملف نفسه: بيتفك ويتحول ويتعرض التقرير. منفصل عن المنتقي عشان يتجرّب لوحده */
+async function cnHandleBuffer(buf, password) {
+  const opened = await ColorNote.open(buf, password);
+  if (!opened.ok) { toast(opened.reason); return null; }
+  const have = {};
+  Notes.state.list.forEach((n) => { if (n.cnUuid) have[n.cnUuid] = true; });
+  const res = ColorNote.convert(opened.records, { have });
+  if (!res.notes.length) {
+    toast(res.read ? 'مفيش ملاحظات جديدة: ' + cnReport(res) : 'الملف مفيهوش ملاحظات');
+    return res;
+  }
+  cnCtx = { rows: res.notes, report: res };
+  const preview = res.notes.slice(0, 5).map(cnRow).join('');
+  openSheet('استيراد من ColorNote', `<p class="hint" style="margin-top:0">${U.esc(cnReport(res))}</p>
+    <p class="tiny">أول ٥ ملاحظات بتتستورد الأول وتتعلم «تجربة استيراد» عشان تشوفها قبل الباقي. المستورد بيدخل من غير اقتراحات.</p>
+    ${preview}
+    <button class="btn btn-primary btn-block" type="button" data-act="cnTrial" style="margin-top:14px">جرّب ٥ الأول</button>
+    <button class="btn btn-quiet btn-block" type="button" data-act="cnAll" style="margin-top:8px">استورد الكل (${res.notes.length})</button>`, 'النوت');
+  return res;
+}
+
+function pickColorNoteFile() {
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = '.doc,.backup,application/msword,application/octet-stream';
+  inp.style.display = 'none';
+  document.body.appendChild(inp);
+  inp.addEventListener('change', async () => {
+    const f = inp.files && inp.files[0];
+    if (!f) { inp.remove(); return; }
+    if (f.size > 20 * 1024 * 1024) { toast('الملف كبير أوي (أكبر من ٢٠ ميجا)'); inp.remove(); return; }
+    const buf = await new Promise((res) => {
+      const fr = new FileReader();
+      fr.onload = () => res(fr.result);
+      fr.onerror = () => res(null);
+      fr.readAsArrayBuffer(f);
+    });
+    inp.remove();
+    if (!buf) { toast('مش قادر أقرا الملف'); return; }
+    const password = (document.getElementById('cnPassword') || {}).value || '';
+    await cnHandleBuffer(buf, password);
+  });
+  inp.click();
+}
+
 function openSheet(title, html, world) {
   if (sheetCloseTimer) { clearTimeout(sheetCloseTimer); sheetCloseTimer = 0; }
   sheetTitle.textContent = title;
@@ -4305,6 +4399,27 @@ const clickAction = async (ev) => {
       unpinNote(noteDraft);
       syncReminders();
       openSheet('نوتة', Notes.editor(noteDraft), 'النوت');
+      break;
+    }
+    case 'noteImport': {
+      await Notes.ensure();
+      openSheet('استيراد من ColorNote', `<p class="hint" style="margin-top:0">اختار ملف النسخة الاحتياطية بتاع ColorNote والباسورد بتاعه. الملف بيتقري على تليفونك: مفيش أي حاجة بتطلع منه على النت.</p>
+        <label class="tiny">باسورد النسخة الاحتياطية</label>
+        <input class="input" id="cnPassword" type="text" inputmode="numeric" placeholder="0000" autocomplete="off">
+        <p class="tiny">لو مسيبه فاضي، بنجرب 0000 اللي ColorNote بيحطها لوحده.</p>
+        <button class="btn btn-primary btn-block" type="button" data-act="cnPick" style="margin-top:12px">اختار الملف</button>
+        <p class="tiny" style="margin-top:10px">الملاحظات المقفولة بتتخطى، والتقرير بيقول عددها بس من غير أي محتوى.</p>`, 'النوت');
+      break;
+    }
+    case 'cnPick': { pickColorNoteFile(); break; }
+    case 'cnTrial': { if (cnCtx) await cnImport(cnCtx.rows, true); break; }
+    case 'cnAll': { if (cnCtx) await cnImport(cnCtx.rows, false); break; }
+    case 'cnClearTrial': {
+      const trial = Notes.state.list.filter((n) => n.trial);
+      for (const n of trial) await Notes.hardDelete(n.id);
+      await load();
+      render();
+      toast(trial.length ? 'اتمسحت ' + trial.length + ' ملاحظة تجربة' : 'مفيش ملاحظات تجربة');
       break;
     }
     case 'noteActive': {
