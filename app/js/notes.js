@@ -89,7 +89,11 @@ const Notes = (() => {
     archived: false,
     inTrash: false,
     trashedAt: '',
-    reminder: null
+    reminder: null,
+    /* الأقسام: مقفولة افتراضيًا. وهي اللي بتشغّل قراءة النوتة والاقتراحات */
+    active: false,
+    sugg: {},
+    suggSig: ''
   });
 
   /* السلة بتتنضف لوحدها بعد 3 أيام، زي باقي البرنامج */
@@ -201,8 +205,9 @@ const Notes = (() => {
     const when = (n.reminder && n.reminder.type === 'pinned') ? '<span class="note-when">مثبتة</span>' : (n.reminder && n.reminder.at ? `<span class="note-when">${U.esc(U.fmtDate(String(n.reminder.at).slice(0, 10)))} ${n.reminder.time ? U.esc(n.reminder.time) : ''}</span>` : '');
     const title = highlight(showTitle(n), state.q);
     const body = state.view === 'details' ? `<p class="note-body">${highlight(preview(n), state.q)}</p>` : '';
+    const sug = n.active ? suggest(n).cards.length : 0;
     return `<button class="notecard ${state.view}" type="button" data-act="openNote" data-id="${U.esc(n.id)}" style="background:${c.bg};color:${c.ink}">
-      <span class="note-top"><b class="note-title">${title}</b>${when}</span>
+      <span class="note-top"><b class="note-title">${title}</b>${when}${sug ? `<span class="note-when">${U.esc(sugWord(sug))}</span>` : ''}</span>
       ${body}
       <span class="note-sub">${highlight(sub, state.q)}</span>
       ${n.archived ? '<span class="note-sub">في الأرشيف</span>' : ''}
@@ -256,6 +261,7 @@ const Notes = (() => {
       <div class="notecolors">${COLORS.map((c) => `<button class="swatch${(Number(n.color) || 0) === c.id ? ' on' : ''}" type="button" data-act="notePickColor" data-id="${c.id}" style="background:${c.bg};color:${c.ink}" aria-label="${U.esc(state.names[String(c.id)] || c.name)}">${(Number(n.color) || 0) === c.id ? '✓' : ''}</button>`).join('')}</div>
       <button class="btn btn-quiet btn-sm btn-block" type="button" data-act="noteColorName">اسم اللون: ${U.esc(colorName(n))}</button>
       <button class="btn btn-quiet btn-sm btn-block" type="button" data-act="noteReminder">${U.esc(reminderLine(n))}</button>
+      ${suggestBox(n)}
       <div class="btnrow" style="margin-top:10px">
         <button class="btn btn-quiet btn-sm" type="button" data-act="noteShare" data-id="${U.esc(n.id)}">شارك كنص</button>
         <button class="btn btn-quiet btn-sm" type="button" data-act="noteArchive" data-id="${U.esc(n.id)}">${n.archived ? 'رجّع من الأرشيف' : 'أرشيف'}</button>
@@ -280,9 +286,146 @@ const Notes = (() => {
     .map((n) => ({ id: 'note:' + n.id, at: String(n.reminder.at).length > 10 ? String(n.reminder.at) : String(n.reminder.at) + 'T' + (n.reminder.time || '09:00') + ':00', title: showTitle(n), sound: '' }))
     .filter((r) => { const d = new Date(r.at); return !isNaN(d.getTime()) && d.getTime() > (now || Date.now()); });
 
+  /* ---------- الاقتراحات: النوتة بتتقري سطر سطر ----------
+     مفيش حاجة بتتعمل لوحدها. كل سطر بيطلع منه اقتراح واحد أو اتنين، والاقتراح
+     واقف على دوسة «أضف» وبعدها تأكيد. اللي مش واضح بيتسأل عنه بدل ما يتخمن. */
+  const H = (s) => {
+    let h = 5381;
+    const t = String(s || '');
+    for (let i = 0; i < t.length; i += 1) h = ((h << 5) + h + t.charCodeAt(i)) >>> 0;
+    return h.toString(36);
+  };
+  const sigOf = (n) => H(titleOf(n) + '|' + (n && n.type === 'check' ? itemsOf(n).map((i) => i.t).join('|') : String((n && n.body) || '')));
+  const linesOf = (n) => {
+    const raw = n && n.type === 'check'
+      ? itemsOf(n).filter((i) => !i.done).map((i) => i.t)
+      : String((n && n.body) || '').split('\n');
+    return raw.map((t) => String(t || '').trim()).filter(Boolean);
+  };
+  const timeText = (t) => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || ''));
+    if (!m) return '';
+    const h = Number(m[1]);
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return h12 + (m[2] === '00' ? '' : ':' + m[2]) + ' ' + (h >= 12 ? 'مساءً' : 'صباحًا');
+  };
+  const dayText = (iso, today0) => {
+    const today = today0 || U.todayISO();
+    if (iso === today) return 'النهاردة';
+    if (iso === U.addDays(today, 1)) return 'بكرة';
+    return U.fmtWeek(iso).replace('،', '');
+  };
+  /* تاريخ السطر: الأرقام الأول (5/12)، وبعدها الكلام (بكرة، السبت الجاي) */
+  const dateOfLine = (line, today) => {
+    const nd = Parse.numDate(line, today);
+    if (nd) {
+      /* التاريخ بيتشال من اسم المنبه، وأيام الأسبوع كمان */
+      const rest = line.split(nd.matched).join(' ').replace(/\s+/g, ' ').trim();
+      const w2 = Parse.when(rest || line, today);
+      return { date: nd.date, explicit: true, time: '', hasTime: false, title: (w2 && w2.title) || rest || line };
+    }
+    const w = Parse.when(line, today);
+    /* when() بترجع label زي «بكرة · 9 الصبح»، والنهاردة معناها إن مفيش تاريخ مكتوب */
+    const lab = String((w && w.label) || '').split(' · ')[0];
+    const ex = !!(w && w.ok && (w.hasTime || (lab && lab !== 'النهاردة')));
+    return { date: ex ? w.date : today, explicit: ex, time: ex ? (w.time || '') : '', hasTime: !!(ex && w.hasTime), title: (w && w.title) || line };
+  };
+  const suggest = (n, today0) => {
+    const today = today0 || U.todayISO();
+    if (!n || !n.active) return { on: false, cards: [] };
+    const sig = sigOf(n);
+    const decided = (n.suggSig === sig && n.sugg) ? n.sugg : {};
+    const seen = {};
+    const cards = [];
+    let decidedCount = 0;
+    const name = showTitle(n);
+    const push = (c) => {
+      const base = c.kind + ':' + H(c.line);
+      seen[base] = (seen[base] || 0) + 1;
+      c.key = base + (seen[base] > 1 ? '#' + seen[base] : '');
+      c.noteId = n.id;
+      if (decided[c.key]) { decidedCount += 1; return; }
+      cards.push(c);
+    };
+    linesOf(n).forEach((line) => {
+      const occ = Parse.occasionIn(line);
+      const d = dateOfLine(line, today);
+      const p = Parse.parse(line, today);
+      const first = (p && p.ok && p.items && p.items.length) ? p.items[0] : null;
+      const intent = Parse.isIntent(line);
+      /* تاريخ السطر: اللي مكتوب صريح (بكرة، السبت الجاي، 5/12) الأول،
+         وبعده اللي المحلّل فاهمه (امبارح، أول الشهر) */
+      const date = d.explicit ? d.date : ((p && p.ok && p.date) || d.date);
+      const future = date > today;
+      const title = String(d.title || line).replace(/\s+/g, ' ').trim().slice(0, 70);
+      if (occ) {
+        if (!d.explicit) {
+          push({ kind: 'ask', line, text: '«' + line + '» مناسبة من غير تاريخ. اكتب يوم إيه في السطر، وأنا أعملك منبه.' });
+        } else {
+          const time = d.time || occ.time || '09:00';
+          push({
+            kind: 'reminder', line, occ: occ.type, title: title || occ.label, date, time,
+            text: 'منبه · ' + dayText(date, today) + ' · ' + timeText(time) + ' · من نوتة «' + name + '»'
+          });
+        }
+      }
+      if (!first) return;
+      /* نية شراء أو يوم لسه جاي: عمرها ما بتتسجل مصروف */
+      if (intent || future) {
+        if (occ) return;                       /* المنبه اللي فوق كفاية للسطر ده */
+        if (!d.explicit) {
+          push({ kind: 'ask', line, text: '«' + line + '» نية شراء من غير يوم. اكتب اليوم في السطر، وأنا أفكّرك بدل ما أسجّلها مصروف.' });
+          return;
+        }
+        const time = d.time || '09:00';
+        /* اسم المنبه من غير المبلغ: «هجيب هدية 800» تبقى «هجيب هدية» */
+        const clean = String(title || line).replace(/\b\d+([.,]\d+)?\b/g, ' ').replace(/\s+/g, ' ').trim();
+        push({
+          kind: 'reminder', line, intent: true, title: clean || title || line, date, time,
+          text: 'مهمة · ' + dayText(date, today) + ' · ' + timeText(time) + ' · من نوتة «' + name + '»'
+        });
+        return;
+      }
+      push({
+        kind: 'expense', line, amount: first.amount, catName: first.catName || '', date,
+        text: 'حركة · ' + U.money(first.amount) + ' · ' + (first.catName || 'من غير فئة') + ' · ' + dayText(date, today) + ' · من نوتة «' + name + '»'
+      });
+    });
+    return { on: true, cards, sig, decided: decidedCount };
+  };
+  /* القرار بيتخزن مع النوتة. لو النوتة اتغيرت، القرارات القديمة بتتشال
+     عشان الاقتراح اللي اتغير يرجع يتشاف من جديد */
+  const decide = (n, key, what) => {
+    if (!n) return null;
+    const sig = sigOf(n);
+    const base = (n.suggSig === sig && n.sugg) ? n.sugg : {};
+    n.sugg = Object.assign({}, base, { [key]: what === 'added' ? 'added' : 'ignored' });
+    n.suggSig = sig;
+    return n;
+  };
+  const sugWord = (k) => (k === 1 ? 'اقتراح' : k === 2 ? 'اقتراحين' : k + ' اقتراحات');
+  const suggestBox = (n) => {
+    const s = suggest(n);
+    const cards = s.cards.map((c) => {
+      const buttons = c.kind === 'ask'
+        ? `<button class="btn btn-quiet btn-sm" type="button" data-act="suggIgnore" data-id="${U.esc(c.key)}">تمام</button>`
+        : `<button class="btn btn-primary btn-sm" type="button" data-act="suggAdd" data-id="${U.esc(c.key)}">أضف</button><button class="btn btn-quiet btn-sm" type="button" data-act="suggEdit" data-id="${U.esc(c.key)}">عدّل</button><button class="btn btn-quiet btn-sm" type="button" data-act="suggIgnore" data-id="${U.esc(c.key)}">تجاهل</button>`;
+      return `<div class="suggcard ${c.kind}"><div class="sugg-text">${U.esc(c.text)}</div><div class="btnrow">${buttons}</div></div>`;
+    }).join('');
+    const hint = n.active
+      ? 'إنجوبيا بتقرا النوتة وتقترح منبه في المهام أو حركة في الفلوس. مفيش حاجة بتتعمل غير لما تدوس «أضف».'
+      : 'لما تفتحها، إنجوبيا تقرا النوتة وتقترح منبه أو حركة — وإنت اللي توافق.';
+    return `<div class="notesugg">
+      <button class="notetoggle${n.active ? ' on' : ''}" type="button" data-act="noteActive" aria-pressed="${n.active ? 'true' : 'false'}"><span>فعّالة على الأقسام</span><span class="knob" aria-hidden="true"></span></button>
+      <p class="tiny">${hint}</p>
+      ${n.active ? (cards || `<p class="tiny">${s.decided ? 'تمام، كل الاقتراحات اتعملت أو اتشالت. لو عدّلت النوتة هرجع أشوفها من جديد.' : 'مفيش حاجة واضحة في النوتة دي. اكتب سطر فيه مناسبة أو مبلغ.'}</p>`) : ''}
+    </div>`;
+  };
+
   return {
     COLORS, SORTS, VIEWS, state, ensure, reload, save, blank, purge, toTrash, restore, hardDelete, byId,
     view, editor, asText, reminders, pinned, colorOf, colorName, showTitle, itemsOf, highlight, matches, visible,
+    suggest, sigOf, linesOf, decide, timeText, dayText, suggestBox, sugWord,
     setPrefs: async () => { try { await DB.put('meta', { k: 'notePrefs', v: { sort: state.sort, view: state.view } }); } catch (e) { /* مش مشكلة */ } },
     setNames: async (names) => { state.names = names; try { await DB.put('meta', { k: 'noteColors', v: names }); } catch (e) { /* مش مشكلة */ } }
   };

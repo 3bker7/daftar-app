@@ -792,6 +792,55 @@ async function shareNoteText(text) {
   toast(ok ? 'النص اتنسخ' : 'مقدرتش أشارك النص');
 }
 
+/* ---------- اقتراحات النوتة ----------
+   كل اقتراح واقف لوحده: دوسة «أضف» بتفتح تأكيد باللي هيتعمل بالظبط،
+   وبعد الموافقة بس بيتعمل. مفيش حاجة بتتعمل وهي مخبية. */
+let suggCtx = null;   /* {key, card} */
+
+function suggCard(key) {
+  if (!noteDraft) return null;
+  return Notes.suggest(noteDraft).cards.filter((c) => c.key === key)[0] || null;
+}
+
+function suggWhat(c) {
+  if (!c) return '';
+  if (c.kind === 'expense') {
+    return U.money(c.amount) + ' · ' + (c.catName || 'من غير فئة') + ' · ' + Notes.dayText(c.date);
+  }
+  return c.title + ' · ' + Notes.dayText(c.date) + ' · ' + Notes.timeText(c.time || '09:00');
+}
+
+async function suggMake(c) {
+  if (!c) return false;
+  if (c.kind === 'expense') {
+    const folderId = c.catName ? await resolveFolder(c.catName) : null;
+    const now = new Date().toISOString();
+    const entry = {
+      id: U.uid(), title: c.catName || Notes.showTitle(noteDraft), amount: c.amount, date: c.date,
+      folderId, fromFolderId: null, toFolderId: null, ref: '',
+      notes: 'من نوتة «' + Notes.showTitle(noteDraft) + '»: ' + c.line,
+      photos: [], docs: [], type: 'payment', planId: null, invoiceId: null, src: 'wallet',
+      createdAt: now, updatedAt: now, opId: U.uid()
+    };
+    return (await DB.put('entries', entry)) !== false;
+  }
+  try {
+    await Tasks.add({ title: c.title, at: Tasks.stamp(c.date, c.time || '09:00') });
+  } catch (e) { return false; }
+  syncReminders();
+  return true;
+}
+
+async function suggDone(c) {
+  if (!noteDraft || !c) return;
+  Notes.decide(noteDraft, c.key, 'added');
+  await noteFlush();
+  await load();
+  render();
+  openSheet('نوتة', Notes.editor(noteDraft), 'النوت');
+  toast(c.kind === 'expense' ? 'اتسجلت الحركة' : 'اتعمل المنبه في المهام');
+}
+
 function openSheet(title, html, world) {
   if (sheetCloseTimer) { clearTimeout(sheetCloseTimer); sheetCloseTimer = 0; }
   sheetTitle.textContent = title;
@@ -4256,6 +4305,95 @@ const clickAction = async (ev) => {
       unpinNote(noteDraft);
       syncReminders();
       openSheet('نوتة', Notes.editor(noteDraft), 'النوت');
+      break;
+    }
+    case 'noteActive': {
+      if (!noteDraft) break;
+      await noteFlush();
+      noteDraft.active = !noteDraft.active;
+      await Notes.save(noteDraft);
+      openSheet('نوتة', Notes.editor(noteDraft), 'النوت');
+      toast(noteDraft.active ? 'تمام، هقرا النوتة وأقترح' : 'الاقتراحات اتقفلت للنوتة دي');
+      break;
+    }
+    case 'suggAdd': {
+      const c = suggCard(id);
+      if (!c) { toast('الاقتراح ده اتغير، شوف النوتة تاني'); break; }
+      suggCtx = { key: c.key, card: c };
+      openSheet(c.kind === 'expense' ? 'قبل ما تتسجل' : 'قبل ما يتعمل', `<p class="hint" style="margin-top:0">${c.kind === 'expense' ? 'دي حركة في الفلوس. مش هتتسجل غير لما توافق.' : 'ده منبه في المهام. مش هيتعمل غير لما توافق.'}</p>
+        <div class="card" style="padding:14px 16px"><b>${U.esc(suggWhat(c))}</b></div>
+        <button class="btn btn-primary btn-block" type="button" data-act="suggYes" style="margin-top:12px">${c.kind === 'expense' ? 'أيوه، سجّلها' : 'أيوه، اعمله'}</button>
+        <button class="btn btn-quiet btn-block" type="button" data-act="suggEdit" data-id="${U.esc(c.key)}" style="margin-top:8px">عدّل الأول</button>
+        <button class="btn btn-quiet btn-block" type="button" data-act="suggBack" style="margin-top:8px">رجوع للنوتة</button>`, 'النوت');
+      break;
+    }
+    case 'suggYes': {
+      const c = suggCtx && suggCtx.card;
+      if (!c) { toast('مفيش اقتراح مفتوح'); break; }
+      if (!await suggMake(c)) { toast('ماحصلش، جرّب تاني'); break; }
+      await suggDone(c);
+      break;
+    }
+    case 'suggBack': {
+      if (!noteDraft) break;
+      openSheet('نوتة', Notes.editor(noteDraft), 'النوت');
+      break;
+    }
+    case 'suggIgnore': {
+      const c = suggCard(id);
+      if (!c) { toast('الاقتراح ده اتغير، شوف النوتة تاني'); break; }
+      Notes.decide(noteDraft, c.key, 'ignored');
+      await noteFlush();
+      openSheet('نوتة', Notes.editor(noteDraft), 'النوت');
+      toast(c.kind === 'ask' ? 'تمام' : 'الاقتراح اتشال');
+      break;
+    }
+    case 'suggEdit': {
+      const c = suggCard(id) || (suggCtx && suggCtx.card);
+      if (!c) { toast('الاقتراح ده اتغير، شوف النوتة تاني'); break; }
+      suggCtx = { key: c.key, card: c };
+      if (c.kind === 'expense') {
+        openSheet('عدّل الحركة', `<label class="tiny">المبلغ</label>
+          <input class="input" id="suggAmount" type="number" inputmode="decimal" value="${U.esc(U.plainNum(c.amount))}">
+          <label class="tiny" style="margin-top:8px">الفئة</label>
+          <select class="input" id="suggCat"><option value="">من غير فئة</option>${S.folders.map((f) => `<option value="${U.esc(f.name)}"${f.name === c.catName ? ' selected' : ''}>${U.esc(f.name)}</option>`).join('')}</select>
+          <label class="tiny" style="margin-top:8px">اليوم</label>
+          <input class="input" id="suggDay" type="date" value="${U.esc(c.date)}">
+          <button class="btn btn-primary btn-block" type="button" data-act="suggSave" style="margin-top:12px">سجّلها</button>
+          <button class="btn btn-quiet btn-block" type="button" data-act="suggBack" style="margin-top:8px">رجوع</button>`, 'النوت');
+      } else {
+        openSheet('عدّل المنبه', `<label class="tiny">اسم المنبه</label>
+          <input class="input" id="suggTitle" value="${U.esc(c.title || '')}">
+          <label class="tiny" style="margin-top:8px">اليوم</label>
+          <input class="input" id="suggDay" type="date" value="${U.esc(c.date)}">
+          <label class="tiny" style="margin-top:8px">الوقت</label>
+          <input class="input" id="suggTime" type="time" value="${U.esc(c.time || '09:00')}">
+          <button class="btn btn-primary btn-block" type="button" data-act="suggSave" style="margin-top:12px">اعمل المنبه</button>
+          <button class="btn btn-quiet btn-block" type="button" data-act="suggBack" style="margin-top:8px">رجوع</button>`, 'النوت');
+      }
+      break;
+    }
+    case 'suggSave': {
+      const c = suggCtx && suggCtx.card;
+      if (!c) { toast('مفيش اقتراح مفتوح'); break; }
+      const day = (document.getElementById('suggDay') || {}).value || '';
+      if (!day) { toast('اختار اليوم'); break; }
+      const next = Object.assign({}, c, { date: day });
+      if (c.kind === 'expense') {
+        const amt = Number((document.getElementById('suggAmount') || {}).value);
+        if (!amt || amt <= 0) { toast('اكتب المبلغ'); break; }
+        next.amount = amt;
+        const sel = document.getElementById('suggCat');
+        next.catName = sel ? String(sel.value || '') : c.catName;
+      } else {
+        const ti = document.getElementById('suggTitle');
+        const tm = document.getElementById('suggTime');
+        next.title = String((ti && ti.value) || c.title || '').trim() || c.title;
+        next.time = String((tm && tm.value) || c.time || '09:00');
+      }
+      suggCtx = { key: c.key, card: next };
+      if (!await suggMake(next)) { toast('ماحصلش، جرّب تاني'); break; }
+      await suggDone(c);
       break;
     }
     case 'noteArchive': {

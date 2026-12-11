@@ -54,6 +54,44 @@ const Parse = (() => {
   const THOUSAND_PLURAL = keyed({ 'الاف': 1, 'آلاف': 1, 'الافا': 1 });
   const FRACTIONS = keyed({ 'نص': 0.5, 'نصين': 1, 'ربع': 0.25, 'تلات تربع': 0.75, 'تلاتتربع': 0.75 });
 
+  /* ---------- المناسبات: نوع + وقت افتراضي ----------
+     المناسبة مش فئة: «فرح» مش مصروف هدايا، دي مناسبة ليها تاريخ ووقت. */
+  const OCCASIONS = keyed({
+    'فرح': { type: 'wedding', time: '19:00', label: 'فرح' },
+    'فرحه': { type: 'wedding', time: '19:00', label: 'فرح' },
+    'جواز': { type: 'wedding', time: '19:00', label: 'فرح' },
+    'حنة': { type: 'henna', time: '19:00', label: 'حنة' },
+    'حنه': { type: 'henna', time: '19:00', label: 'حنة' },
+    'خطوبة': { type: 'engagement', time: '19:00', label: 'خطوبة' },
+    'خطوبه': { type: 'engagement', time: '19:00', label: 'خطوبة' },
+    'غدا': { type: 'lunch', time: '14:00', label: 'غدا' },
+    'غداء': { type: 'lunch', time: '14:00', label: 'غدا' },
+    'عزومة': { type: 'lunch', time: '14:00', label: 'عزومة' },
+    'فطار': { type: 'breakfast', time: '10:00', label: 'فطار' },
+    'افطار': { type: 'breakfast', time: '10:00', label: 'فطار' },
+    'دكتور': { type: 'doctor', time: '10:00', label: 'دكتور' },
+    'تحاليل': { type: 'doctor', time: '10:00', label: 'تحاليل' },
+    'اشعة': { type: 'doctor', time: '10:00', label: 'أشعة' },
+    'مدرسة': { type: 'school', time: '08:00', label: 'مدرسة' },
+    'مدرسه': { type: 'school', time: '08:00', label: 'مدرسة' },
+    'امتحان': { type: 'school', time: '08:00', label: 'امتحان' },
+    'شغل': { type: 'work', time: '09:00', label: 'شغل' },
+    'انترفيو': { type: 'work', time: '09:00', label: 'انترفيو' },
+    'مقابلة': { type: 'work', time: '09:00', label: 'مقابلة' },
+    'سفر': { type: 'travel', time: '07:00', label: 'سفر' },
+    'رحلة': { type: 'travel', time: '07:00', label: 'رحلة' },
+    'قسط': { type: 'due', time: '10:00', label: 'قسط' },
+    'فاتورة': { type: 'due', time: '10:00', label: 'فاتورة' },
+    'فاتوره': { type: 'due', time: '10:00', label: 'فاتورة' },
+    'تسليم': { type: 'due', time: '10:00', label: 'تسليم' }
+  });
+
+  /* أفعال النية: «هجيب/هشتري/عايز/محتاج/ناوي» دي نية، مش فلوس اتصرفت */
+  const INTENT_VERBS = keyed({
+    'هجيب': 1, 'هشتري': 1, 'هحجز': 1, 'هطلب': 1, 'هسدد': 1, 'هصرف': 1, 'هخرج': 1,
+    'عايز': 1, 'عاوز': 1, 'محتاج': 1, 'ناوي': 1, 'نفسي': 1, 'لازم': 1, 'مفروض': 1
+  });
+
   /* وحدات الكمية: «2 كيلو» مش مبلغ، ده عدد */
   const QTY_UNIT = keyed({
     'كيلو': 1, 'كيلوجرام': 1, 'كجم': 1, 'جرام': 1, 'لتر': 1, 'علبة': 1, 'علبه': 1,
@@ -87,7 +125,7 @@ const Parse = (() => {
     education: ['تعليم', 'مدرسة', 'مدرسه', 'دروس', 'درس', 'كورس', 'جامعة', 'جامعه', 'كتب', 'كتاب', 'مصاريف مدرسة', 'سنتريشن'],
     clothes: ['لبس', 'ملابس', 'هدوم', 'هدومي', 'جزمة', 'جزوه', 'تيشيرت', 'بنطلون', 'قميص', 'فستان', 'كوتشي', 'شوز'],
     fun: ['ترفيه', 'خروجة', 'خرجة', 'خروجات', 'سينما', 'لعبة', 'العاب', 'ألعاب', 'بلايستيشن', 'ملاهي', 'فسحة', 'رحلة'],
-    gifts: ['هدية', 'هديه', 'هدايا', 'مناسبة', 'سبوع', 'فرح'],
+    gifts: ['هدية', 'هديه', 'هدايا', 'مناسبة', 'سبوع'],
     gameya: ['جمعية', 'جمعيه', 'جمعيات', 'قسط الجمعية'],
     installment: ['قسط', 'اقساط', 'أقساط', 'قسط الشهر', 'دفعة قسط'],
     repairs: ['اصلاح', 'إصلاح', 'صيانة', 'صيانه', 'تصليح', 'تصلح'],
@@ -345,6 +383,7 @@ const Parse = (() => {
       dateLabel: d.label,
       kind,
       unknown: unknown.slice(0, 3),
+      intent: t.some((w) => INTENT_VERBS[w] || INTENT_VERBS[bare(w)]),
       missing: missing.length > 0,
       text: raw.trim()
     };
@@ -391,7 +430,10 @@ const Parse = (() => {
       Object.keys(WEEK).forEach((w) => { if (has(w)) hit = w; });
       if (hit) {
         const dow = new Date(today + 'T12:00:00').getDay();
-        const delta = (WEEK[hit] - dow + 7) % 7;
+        let delta = (WEEK[hit] - dow + 7) % 7;
+        /* «السبت الجاي» يوم السبت = السبت اللي بعده، مش النهاردة */
+        const nextish = has('الجاي') || has('الجاى') || has('الجاية') || has('القادم') || has('القادمة') || has('اللى جاي');
+        if (delta === 0 && nextish) delta = 7;
         date = U.addDays(today, delta);
         dateLabel = delta === 0 ? 'النهاردة' : 'يوم ' + hit.replace(/^ال/, '');
         use(hit);
@@ -482,5 +524,17 @@ const Parse = (() => {
   /* سطر واحد بيتقال له قبل أي حفظ */
   const line = (item, dateLabel) => `${U.money(item.amount)} · ${item.catName || (item.unknownWord ? '«' + item.unknownWord + '»' : 'بدون فئة')} · ${dateLabel || 'النهاردة'}`;
 
-  return { norm, parse, line, when, stockLine, findCats, words, SYNONYMS, sumRun, numOf };
+  const occasionOf = (word) => OCCASIONS[norm(word)] || null;
+  const occasionIn = (text) => {
+    const tt = tokens(text);
+    const ww = words(text);
+    for (let i = 0; i < tt.length; i += 1) {
+      const o = OCCASIONS[tt[i]];
+      if (o) return Object.assign({ word: ww[i] || tt[i] }, o);
+    }
+    return null;
+  };
+  const isIntent = (text) => tokens(text).some((w) => INTENT_VERBS[w] || INTENT_VERBS[bare(w)]);
+
+  return { norm, parse, line, when, stockLine, findCats, words, SYNONYMS, sumRun, numOf, numDate, occasionOf, occasionIn, isIntent, OCCASIONS, INTENT_VERBS };
 })();

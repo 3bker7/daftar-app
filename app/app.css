@@ -1068,3 +1068,15 @@ body.drawer-open { overflow: hidden; }
 .checkrow .input { flex: 1; }
 .checkdot { width: 30px; height: 30px; border-radius: 50%; border: 1.5px solid rgba(0,0,0,.25); background: transparent; font-size: 15px; font-weight: 800; flex: 0 0 auto; }
 .checkdot.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+/* الاقتراحات: مفتاح «فعّالة على الأقسام» وكارت لكل بند */
+.notesugg { display: flex; flex-direction: column; gap: 9px; }
+.notetoggle { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; border: 1px solid rgba(0,0,0,.12); background: transparent; border-radius: 14px; padding: 11px 13px; font: inherit; font-weight: 700; font-size: calc(14px * var(--fs)); color: inherit; text-align: right; }
+.notetoggle .knob { position: relative; width: 44px; height: 26px; border-radius: 999px; background: rgba(0,0,0,.18); flex: 0 0 auto; transition: background .15s; }
+.notetoggle .knob::after { content: ''; position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: right .15s; }
+.notetoggle.on { border-color: var(--teal); }
+.notetoggle.on .knob { background: var(--teal); }
+.notetoggle.on .knob::after { right: 21px; }
+.suggcard { display: flex; flex-direction: column; gap: 9px; border: 1px solid rgba(0,0,0,.1); border-radius: 14px; padding: 11px 13px; background: rgba(0,0,0,.025); }
+.suggcard.ask { border-style: dashed; }
+.sugg-text { font-size: calc(13.5px * var(--fs)); line-height: 1.6; }
