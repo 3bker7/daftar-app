@@ -171,6 +171,63 @@ const Parse = (() => {
     return { date: iso, label: pad(dd) + '/' + pad(mo), matched: m[0] };
   };
 
+  /* أسماء الشهور بالعربي اللي بتتكتب في مصر: «12 ديسمبر» */
+  const MONTHS = keyed({
+    'يناير': 1, 'فبراير': 2, 'مارس': 3, 'ابريل': 4, 'أبريل': 4, 'مايو': 5, 'ماي': 5,
+    'يونيو': 6, 'يونيه': 6, 'يوليو': 7, 'يوليه': 7, 'اغسطس': 8, 'أغسطس': 8,
+    'سبتمبر': 9, 'اكتوبر': 10, 'أكتوبر': 10, 'نوفمبر': 11, 'ديسمبر': 12
+  });
+  const lastDay = (y, m) => new Date(y, m, 0).getDate();
+
+  /* «12 ديسمبر» أو «ديسمبر 12» أو «12 ديسمبر 2026». اليوم اللي جنب الشهر هو اليوم،
+     والسنة اللي جنبه 4 أرقام هي السنة. من غير سنة: بناخد السنة الحالية، ولو التاريخ
+     بقى قديم أكتر من شهرين بنفترض إنه السنة الجاية («فرح محمود 12 يناير» في ديسمبر). */
+  const monthDate = (text, today) => {
+    const ws = words(text);
+    const t = ws.map((w) => Categories.norm(w));
+    for (let i = 0; i < t.length; i += 1) {
+      const mo = MONTHS[t[i]] || MONTHS[t[i].replace(/^ال/, '')];
+      if (!mo) continue;
+      let dayIdx = null;
+      let day = 1;
+      if (i > 0 && /^\d{1,2}$/.test(t[i - 1]) && Number(t[i - 1]) >= 1 && Number(t[i - 1]) <= 31) { dayIdx = i - 1; day = Number(t[i - 1]); }
+      else if (i + 1 < t.length && /^\d{1,2}$/.test(t[i + 1]) && Number(t[i + 1]) >= 1 && Number(t[i + 1]) <= 31) { dayIdx = i + 1; day = Number(t[i + 1]); }
+      let yearIdx = null;
+      let year = Number(today.slice(0, 4));
+      const cands = [i - 1, i + 1, i + 2, i - 2];
+      for (const k of cands) {
+        if (k >= 0 && k < t.length && /^\d{4}$/.test(t[k]) && k !== dayIdx) { yearIdx = k; year = Number(t[k]); break; }
+      }
+      if (day > lastDay(year, mo)) day = lastDay(year, mo);
+      const pad = (n) => (n < 10 ? '0' + n : '' + n);
+      let iso = year + '-' + pad(mo) + '-' + pad(day);
+      if (yearIdx == null && iso < today) {
+        const diff = (U.parseISO(today) - U.parseISO(iso)) / 86400000;
+        if (diff > 60) { year += 1; iso = year + '-' + pad(mo) + '-' + pad(day); }
+      }
+      const matched = [dayIdx, i, yearIdx].filter((k) => k != null).map((k) => ws[k]).join(' ');
+      return { date: iso, label: pad(day) + ' ' + ws[i], matched, dayIdx, monthIdx: i, yearIdx };
+    }
+    return null;
+  };
+
+  /* فترات مش يوم محدد: «الأسبوع الجاي» و«الشهر الجاي» — دول مش تاريخ،
+     وبنعملهم سؤال بدل ما نخمن يوم */
+  const periodIn = (text) => {
+    const joined = ' ' + norm(text) + ' ';
+    const has = (w) => joined.indexOf(' ' + norm(w) + ' ') > -1;
+    const nextish = has('الجاي') || has('الجاى') || has('الجاية') || has('القادم') || has('القادمة') || has('اللى جاي');
+    if (has('اسبوع') || has('الاسبوع')) {
+      if (nextish) return { kind: 'week', label: 'الأسبوع الجاي' };
+      if (has('ده') || has('الحالي') || has('دا')) return { kind: 'week', label: 'الأسبوع ده' };
+    }
+    if (has('شهر') || has('الشهر')) {
+      if (nextish) return { kind: 'month', label: 'الشهر الجاي' };
+      if (has('ده') || has('الحالي') || has('دا')) return { kind: 'month', label: 'الشهر ده' };
+    }
+    return null;
+  };
+
   const dateWords = (text, today) => {
     /* المقارنة على الجملة كلها مش على كلمة واحدة، عشان «اول الشهر» كلمتين */
     const joined = ' ' + norm(text) + ' ';
@@ -180,6 +237,12 @@ const Parse = (() => {
     if (has('امبارح') || has('امبارحه')) return { date: U.addDays(today, -1), label: 'امبارح' };
     if (has('قبل يومين')) return { date: U.addDays(today, -2), label: 'قبل يومين' };
     if (has('اول الشهر') || has('أول الشهر')) return { date: today.slice(0, 8) + '01', label: 'أول الشهر' };
+    if (has('اخر الشهر') || has('آخر الشهر') || has('اخر الشهر ده')) {
+      const y = Number(today.slice(0, 4));
+      const m = Number(today.slice(5, 7));
+      const pad = (n) => (n < 10 ? '0' + n : '' + n);
+      return { date: y + '-' + pad(m) + '-' + pad(lastDay(y, m)), label: 'آخر الشهر' };
+    }
     if (has('النهاردة') || has('النهارده') || has('اليوم')) return { date: iso(today), label: 'النهاردة' };
     return { date: iso(today), label: 'النهاردة' };
   };
@@ -270,7 +333,7 @@ const Parse = (() => {
   const parse = (text, today0) => {
     const today = today0 || U.todayISO();
     const raw = String(text || '');
-    const nd = numDate(raw, today);
+    const nd = numDate(raw, today) || monthDate(raw, today);
     const d = nd ? { date: nd.date, label: nd.label } : dateWords(raw, today);
     /* التاريخ بالأرقام بيتشال قبل قراءة المبالغ، عشان 5/12 مايبقوش مبلغين */
     const amountText = nd ? raw.split(nd.matched).join(' ') : raw;
@@ -422,7 +485,19 @@ const Parse = (() => {
     const use = (w) => { const n = Categories.norm(w); t.forEach((x, i) => { if (x === n) used.add(i); }); };
     let date = today;
     let dateLabel = 'النهاردة';
-    if (has('بعد بكرة') || has('بعد بكره')) { date = U.addDays(today, 2); dateLabel = 'بعد بكرة'; use('بعد'); use('بكرة'); use('بكره'); }
+    const md = monthDate(raw, today);
+    if (md) {
+      date = md.date;
+      dateLabel = md.label;
+      [md.dayIdx, md.monthIdx, md.yearIdx].forEach((k) => { if (k != null) used.add(k); });
+    } else if (has('اخر الشهر') || has('آخر الشهر')) {
+      const y0 = Number(today.slice(0, 4));
+      const m0 = Number(today.slice(5, 7));
+      date = y0 + '-' + pad2(m0) + '-' + pad2(lastDay(y0, m0));
+      dateLabel = 'آخر الشهر';
+      use('اخر');
+      use('الشهر');
+    } else if (has('بعد بكرة') || has('بعد بكره')) { date = U.addDays(today, 2); dateLabel = 'بعد بكرة'; use('بعد'); use('بكرة'); use('بكره'); }
     else if (has('بكرة') || has('بكره') || has('غدا')) { date = U.addDays(today, 1); dateLabel = 'بكرة'; use('بكرة'); use('بكره'); use('غدا'); }
     else if (has('النهاردة') || has('النهارده') || has('اليوم')) { dateLabel = 'النهاردة'; use('النهاردة'); use('النهارده'); use('اليوم'); }
     else {
@@ -442,6 +517,7 @@ const Parse = (() => {
     let time = '';
     let found = false;
     for (let i = 0; i < t.length && !found; i += 1) {
+      if (used.has(i)) continue;                 /* رقم اليوم مش ساعة */
       const v = numOf(bare(t[i]));
       if (v == null || v > 24) continue;
       const near = t.slice(Math.max(0, i - 2), Math.min(t.length, i + 3));
@@ -536,5 +612,5 @@ const Parse = (() => {
   };
   const isIntent = (text) => tokens(text).some((w) => INTENT_VERBS[w] || INTENT_VERBS[bare(w)]);
 
-  return { norm, parse, line, when, stockLine, findCats, words, SYNONYMS, sumRun, numOf, numDate, occasionOf, occasionIn, isIntent, OCCASIONS, INTENT_VERBS };
+  return { norm, parse, line, when, stockLine, findCats, words, SYNONYMS, sumRun, numOf, numDate, monthDate, periodIn, occasionOf, occasionIn, isIntent, OCCASIONS, INTENT_VERBS, MONTHS };
 })();

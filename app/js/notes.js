@@ -330,6 +330,12 @@ const Notes = (() => {
     const ex = !!(w && w.ok && (w.hasTime || (lab && lab !== 'النهاردة')));
     return { date: ex ? w.date : today, explicit: ex, time: ex ? (w.time || '') : '', hasTime: !!(ex && w.hasTime), title: (w && w.title) || line };
   };
+  /* «الأسبوع الجاي» و«الشهر الجاي» بيتشالوا من اسم المنبه: مش اسم، ده وقت */
+  const stripPeriod = (t) => String(t || '')
+    .replace(/ال(?:أ|ا)سبوع\s*(?:الجاي|الجاى|الجاية|القادم|القادمة|ده|دا|الحالي)/g, ' ')
+    .replace(/الشهر\s*(?:الجاي|الجاى|الجاية|القادم|القادمة|ده|دا|الحالي)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   const suggest = (n, today0) => {
     const today = today0 || U.todayISO();
     if (!n || !n.active) return { on: false, cards: [] };
@@ -347,37 +353,67 @@ const Notes = (() => {
       if (decided[c.key]) { decidedCount += 1; return; }
       cards.push(c);
     };
-    linesOf(n).forEach((line) => {
+
+    /* كل سطر بيتقري لوحده الأول */
+    const info = linesOf(n).map((line) => {
       const occ = Parse.occasionIn(line);
       const d = dateOfLine(line, today);
       const p = Parse.parse(line, today);
       const first = (p && p.ok && p.items && p.items.length) ? p.items[0] : null;
       const intent = Parse.isIntent(line);
-      /* تاريخ السطر: اللي مكتوب صريح (بكرة، السبت الجاي، 5/12) الأول،
-         وبعده اللي المحلّل فاهمه (امبارح، أول الشهر) */
+      const period = Parse.periodIn(line);
       const date = d.explicit ? d.date : ((p && p.ok && p.date) || d.date);
-      const future = date > today;
-      const title = String(d.title || line).replace(/\s+/g, ' ').trim().slice(0, 70);
+      return { line, occ, d, p, first, intent, period, date, future: date > today, time: d.time || '' };
+    });
+
+    /* سطر من غير تاريخ بياخد تاريخ السطر اللي جنبه اللي فيه تاريخ ومفيهوش مبلغ:
+       «فرح محمود السبت 5/12» / «هجيب هدية 800» = مهمة يوم الفرح */
+    info.forEach((it, i) => {
+      if (it.d.explicit || it.period) return;
+      if (!it.first && !it.intent) return;
+      const near = [info[i - 1], info[i + 1]].filter(Boolean);
+      const donor = near.filter((x) => x.d.explicit && !x.first)[0] || near.filter((x) => x.d.explicit)[0];
+      if (!donor) return;
+      it.borrowed = true;
+      it.date = donor.date;
+      it.future = it.date > today;
+      if (!it.time) it.time = donor.time || '';
+    });
+
+    info.forEach((it) => {
+      const { line, occ, d, p, first, intent, period } = it;
+      const date = it.date;
+      const future = it.future || (period && !d.explicit);
+      const title = stripPeriod(String(d.title || line).replace(/\s+/g, ' ')).slice(0, 70);
+      const askPick = (why) => push({
+        kind: 'ask', line, title: title || line, date, time: d.time || (occ ? occ.time : '') || '09:00', pick: true,
+        text: '«' + line + '» ' + why
+      });
       if (occ) {
         if (!d.explicit) {
-          push({ kind: 'ask', line, text: '«' + line + '» مناسبة من غير تاريخ. اكتب يوم إيه في السطر، وأنا أعملك منبه.' });
+          if (period) askPick(period.label + ' مش يوم محدد. اختار اليوم وأنا أعملك منبه.');
+          else push({ kind: 'ask', line, text: '«' + line + '» مناسبة من غير تاريخ. اكتب يوم إيه في السطر، وأنا أعملك منبه.' });
         } else {
-          const time = d.time || occ.time || '09:00';
+          const time = d.time || it.time || occ.time || '09:00';
           push({
             kind: 'reminder', line, occ: occ.type, title: title || occ.label, date, time,
             text: 'منبه · ' + dayText(date, today) + ' · ' + timeText(time) + ' · من نوتة «' + name + '»'
           });
         }
       }
-      if (!first) return;
+      if (!first && !intent) {
+        if (!occ && period) askPick(period.label + ' مش يوم محدد. اختار اليوم وأنا أفكّرك.');
+        return;
+      }
       /* نية شراء أو يوم لسه جاي: عمرها ما بتتسجل مصروف */
       if (intent || future) {
         if (occ) return;                       /* المنبه اللي فوق كفاية للسطر ده */
-        if (!d.explicit) {
-          push({ kind: 'ask', line, text: '«' + line + '» نية شراء من غير يوم. اكتب اليوم في السطر، وأنا أفكّرك بدل ما أسجّلها مصروف.' });
+        if (!d.explicit && !it.borrowed) {
+          if (period) askPick(period.label + ' مش يوم محدد. اختار اليوم وأنا أفكّرك بدل ما أسجّلها مصروف.');
+          else push({ kind: 'ask', line, text: '«' + line + '» نية شراء من غير يوم. اكتب اليوم في السطر، وأنا أفكّرك بدل ما أسجّلها مصروف.' });
           return;
         }
-        const time = d.time || '09:00';
+        const time = d.time || it.time || '09:00';
         /* اسم المنبه من غير المبلغ: «هجيب هدية 800» تبقى «هجيب هدية» */
         const clean = String(title || line).replace(/\b\d+([.,]\d+)?\b/g, ' ').replace(/\s+/g, ' ').trim();
         push({
@@ -386,6 +422,7 @@ const Notes = (() => {
         });
         return;
       }
+      if (!first) return;
       push({
         kind: 'expense', line, amount: first.amount, catName: first.catName || '', date,
         text: 'حركة · ' + U.money(first.amount) + ' · ' + (first.catName || 'من غير فئة') + ' · ' + dayText(date, today) + ' · من نوتة «' + name + '»'
@@ -408,7 +445,7 @@ const Notes = (() => {
     const s = suggest(n);
     const cards = s.cards.map((c) => {
       const buttons = c.kind === 'ask'
-        ? `<button class="btn btn-quiet btn-sm" type="button" data-act="suggIgnore" data-id="${U.esc(c.key)}">تمام</button>`
+        ? `${c.pick ? `<button class="btn btn-primary btn-sm" type="button" data-act="suggEdit" data-id="${U.esc(c.key)}">اختار اليوم</button>` : ''}<button class="btn btn-quiet btn-sm" type="button" data-act="suggIgnore" data-id="${U.esc(c.key)}">تمام</button>`
         : `<button class="btn btn-primary btn-sm" type="button" data-act="suggAdd" data-id="${U.esc(c.key)}">أضف</button><button class="btn btn-quiet btn-sm" type="button" data-act="suggEdit" data-id="${U.esc(c.key)}">عدّل</button><button class="btn btn-quiet btn-sm" type="button" data-act="suggIgnore" data-id="${U.esc(c.key)}">تجاهل</button>`;
       return `<div class="suggcard ${c.kind}"><div class="sugg-text">${U.esc(c.text)}</div><div class="btnrow">${buttons}</div></div>`;
     }).join('');
