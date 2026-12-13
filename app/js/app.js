@@ -922,22 +922,32 @@ function aiRow(e) {
   return `<div class="card" style="padding:11px 13px;margin-top:8px"><b>${U.esc(e.title)}</b><p class="tiny" style="margin:4px 0 0">${U.esc(bits)}</p></div>`;
 }
 
-async function aiImport(entries) {
-  let made = 0;
-  for (const e of entries) {
+async function aiImport(keep) {
+  if (!aiCtx) return;
+  /* دمج مش كتابة فوق: ImportAI.decide هي اللي بتقرر لكل صف، والمرفقات بتتضم دايمًا.
+     اللي بيتكتب فعلاً بيتعدّ، واللي مافيش بيتقال بالاسم بدل ما يبان كأنه اتكتب. */
+  const out = await ImportAI.apply(aiCtx.rows, async (row) => {
     /* الفولدر بيتحل بنفس دالة الحفظ اليدوي: كلمته هي اسم الفئة، ولو مفيش فئة بالاسم ده بتتعمل */
-    let folderId = e.folderId;
-    if (!folderId && e.category) {
-      try { folderId = await resolveFolder(e.category); } catch (err) { folderId = null; }
+    let folderId = row.folderId;
+    if (!folderId && row.category) {
+      try { folderId = await resolveFolder(row.category); } catch (err) { folderId = null; }
     }
-    const row = Object.assign({}, e, { folderId: folderId || null });
-    if (await DB.put('entries', row) !== false) made += 1;
-  }
+    const saved = Object.assign({}, row, { folderId: folderId || null, aiImportedAt: new Date().toISOString() });
+    return await DB.put('entries', saved) !== false;
+  }, { keep: keep || {} });
   aiCtx = null;
   await load();
   render();
+  if (out.failed.length) {
+    /* في حاجة ماتكتبتش: الشاشة تفضل مفتوحة وبتقول إيه اللي حصل بالظبط */
+    openSheet('الاستيراد ماكملش', `<p class="hint" style="margin-top:0">${U.esc(ImportAI.report(out))}</p>
+      <p class="tiny">اللي مكتوب فوق اتكتب فعلًا. جرّب تاني للباقي، ومفيش حاجة اتكتبت مرتين.</p>
+      <button class="btn btn-primary btn-block" type="button" data-act="aiRetry" style="margin-top:14px">اقفل</button>`, 'المحفظة');
+    return out;
+  }
   closeSheet();
-  toast(made === 1 ? 'اتضافت حركة' : 'اتضافت ' + made + ' حركات');
+  toast(ImportAI.report(out));
+  return out;
 }
 
 /* الملف نفسه: يتقري ويتحول ويتعرض قبل أي كتابة. منفصل عن المنتقي عشان يتجرّب لوحده */
@@ -946,13 +956,29 @@ async function aiHandleText(text) {
   if (!parsed.ok) { toast(parsed.error); return null; }
   const res = ImportAI.toEntries(parsed.doc);
   if (!res.entries.length) { toast(ImportAI.summary(res)); return res; }
-  aiCtx = { entries: res.entries, res };
+  /* المعاينة بتحسب الأول: إيه الجديد، وإيه اللي موجود، وإيه اللي هو عدّله فيتعارض */
+  const existing = {};
+  for (const e of res.entries) {
+    try { const old = await DB.get('entries', e.id); if (old) existing[e.id] = old; } catch (err) { }
+  }
+  const planned = ImportAI.plan(res.entries, existing);
+  aiCtx = { entries: res.entries, rows: planned.rows, res };
   const preview = res.entries.slice(0, 5).map(aiRow).join('');
   const why = res.problems.length
     ? '<p class="tiny">' + res.problems.map((p) => U.esc(p.why)).slice(0, 5).join(' · ') + '</p>' : '';
+  const conflicts = planned.conflicts.length
+    ? `<p class="tiny" style="margin-top:12px"><b>${planned.conflicts.length}</b> حركة انت عدّلتها هنا. اللي عليه علامة هيفضل بتاعك، وشيل العلامة لو عايز نسخة الملف — والإيصالات والمستندات بتفضل في الحالتين.</p>`
+      + planned.conflicts.slice(0, 20).map((c) => `<label class="card" style="display:flex;gap:9px;align-items:center;padding:10px 12px;margin-top:8px">
+          <input type="checkbox" data-ai-keep="${U.esc(c.id)}" checked>
+          <span class="tiny" style="margin:0"><b>${U.esc(c.title)}</b> — عندك ${U.money(c.existing.amount)} · الملف بيقول ${U.money(c.amount)}</span>
+        </label>`).join('')
+    : '';
+  const repeats = planned.rows.filter((r) => r.action === 'same').length;
+  const note = repeats
+    ? `<p class="tiny">${repeats} حركة موجودة زي ما هي، مش هتتغير.</p>` : '';
   openSheet('استيراد من إنجوبيا AI', `<p class="hint" style="margin-top:0">${U.esc(ImportAI.summary(res))}</p>
-    <p class="tiny">الملف بيتقري على تليفونك، ومفيش حاجة بتطلع منه على النت. الحركات اللي معرّفها موجود قبل كده بتتكتب فوقه مش تتكرر.</p>
-    ${preview}${why}
+    <p class="tiny">الملف بيتقري على تليفونك، ومفيش حاجة بتطلع منه على النت. الحركات اللي موجودة قبل كده بتتدمج: تعديلك والإيصالات اللي عندك ماب يتشالش.</p>
+    ${preview}${why}${conflicts}${note}
     <button class="btn btn-primary btn-block" type="button" data-act="aiAll" style="margin-top:14px">استورد (${res.entries.length})</button>`, 'المحفظة');
   return res;
 }
@@ -5285,7 +5311,15 @@ const clickAction = async (ev) => {
     }
     case 'export': await doExport(); break;
     case 'importAi': pickAiFile(); break;
-    case 'aiAll': if (aiCtx) await aiImport(aiCtx.entries); break;
+    case 'aiAll': {
+      const keep = {};
+      document.querySelectorAll('[data-ai-keep]').forEach((el) => {
+        if (el.checked) keep[el.getAttribute('data-ai-keep')] = true;
+      });
+      await aiImport(keep);
+      break;
+    }
+    case 'aiRetry': closeSheet(); break;
     case 'import': if (Native) Native.importBackup(); else $('#importInput').click(); break;
     case 'wipe': {
       if (t.dataset.armed === '1') { await wipeAll(); }
