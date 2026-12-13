@@ -2036,6 +2036,14 @@ const V = (() => {
       </div>
 
       <div class="setting">
+        <h3>استيراد من إنجوبيا AI</h3>
+        <p>لو سجلت حركات في إنجوبيا AI على نفس التليفون، اختار ملف التصدير وهتدخل هنا في قسمها. الملف بيتقري على التليفون، ومفيش حاجة بتطلع على النت.</p>
+        <div class="setting-row">
+          <button class="btn btn-sm" type="button" data-act="importAi">اختار ملف الاستيراد</button>
+        </div>
+      </div>
+
+      <div class="setting">
         <h3>حجم الخط</h3>
         <p>كبّر الخط لو الكتابة صغيرة عليك، أو صغّره لو كبيرة. الاختيار بيفضل محفوظ.</p>
         <div class="setting-row">

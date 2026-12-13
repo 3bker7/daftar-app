@@ -911,6 +911,68 @@ async function cnHandleBuffer(buf, password) {
   return res;
 }
 
+/* ---------- استيراد من إنجوبيا AI ----------
+   الملف اللي التطبيق التاني بيكتبه بيتقري على التليفون، والحركات بتدخل في قسمها زي أي حركة.
+   الشكل هو العقد بين التطبيقين (format/version)، والمعرّف مشتق من معرّف الحركة في الملف،
+   فالاستيراد التاني بيكتب فوق الأول بدل ما يكرر. */
+let aiCtx = null;
+
+function aiRow(e) {
+  const bits = [e.section, U.money(e.amount), e.date].filter(Boolean).join(' · ');
+  return `<div class="card" style="padding:11px 13px;margin-top:8px"><b>${U.esc(e.title)}</b><p class="tiny" style="margin:4px 0 0">${U.esc(bits)}</p></div>`;
+}
+
+async function aiImport(entries) {
+  let made = 0;
+  for (const e of entries) {
+    if (await DB.put('entries', e) !== false) made += 1;
+  }
+  aiCtx = null;
+  await load();
+  render();
+  closeSheet();
+  toast(made === 1 ? 'اتضافت حركة' : 'اتضافت ' + made + ' حركات');
+}
+
+/* الملف نفسه: يتقري ويتحول ويتعرض قبل أي كتابة. منفصل عن المنتقي عشان يتجرّب لوحده */
+async function aiHandleText(text) {
+  const parsed = ImportAI.parse(text);
+  if (!parsed.ok) { toast(parsed.error); return null; }
+  const res = ImportAI.toEntries(parsed.doc);
+  if (!res.entries.length) { toast(ImportAI.summary(res)); return res; }
+  aiCtx = { entries: res.entries, res };
+  const preview = res.entries.slice(0, 5).map(aiRow).join('');
+  const why = res.problems.length
+    ? '<p class="tiny">' + res.problems.map((p) => U.esc(p.why)).slice(0, 5).join(' · ') + '</p>' : '';
+  openSheet('استيراد من إنجوبيا AI', `<p class="hint" style="margin-top:0">${U.esc(ImportAI.summary(res))}</p>
+    <p class="tiny">الملف بيتقري على تليفونك، ومفيش حاجة بتطلع منه على النت. الحركات اللي معرّفها موجود قبل كده بتتكتب فوقه مش تتكرر.</p>
+    ${preview}${why}
+    <button class="btn btn-primary btn-block" type="button" data-act="aiAll" style="margin-top:14px">استورد (${res.entries.length})</button>`, 'المحفظة');
+  return res;
+}
+
+function pickAiFile() {
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = '.json,application/json';
+  inp.style.display = 'none';
+  document.body.appendChild(inp);
+  inp.addEventListener('change', async () => {
+    const f = inp.files && inp.files[0];
+    if (!f) { inp.remove(); return; }
+    if (f.size > 5 * 1024 * 1024) { toast('الملف كبير أوي (أكبر من ٥ ميجا)'); inp.remove(); return; }
+    const text = await new Promise((res) => {
+      const fr = new FileReader();
+      fr.onload = () => res(String(fr.result || ''));
+      fr.onerror = () => res('');
+      fr.readAsText(f);
+    });
+    inp.remove();
+    await aiHandleText(text);
+  });
+  inp.click();
+}
+
 function pickColorNoteFile() {
   const inp = document.createElement('input');
   inp.type = 'file';
@@ -5216,6 +5278,8 @@ const clickAction = async (ev) => {
       break;
     }
     case 'export': await doExport(); break;
+    case 'importAi': pickAiFile(); break;
+    case 'aiAll': if (aiCtx) await aiImport(aiCtx.entries); break;
     case 'import': if (Native) Native.importBackup(); else $('#importInput').click(); break;
     case 'wipe': {
       if (t.dataset.armed === '1') { await wipeAll(); }
