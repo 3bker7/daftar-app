@@ -925,7 +925,13 @@ function aiRow(e) {
 async function aiImport(entries) {
   let made = 0;
   for (const e of entries) {
-    if (await DB.put('entries', e) !== false) made += 1;
+    /* الفولدر بيتحل بنفس دالة الحفظ اليدوي: كلمته هي اسم الفئة، ولو مفيش فئة بالاسم ده بتتعمل */
+    let folderId = e.folderId;
+    if (!folderId && e.category) {
+      try { folderId = await resolveFolder(e.category); } catch (err) { folderId = null; }
+    }
+    const row = Object.assign({}, e, { folderId: folderId || null });
+    if (await DB.put('entries', row) !== false) made += 1;
   }
   aiCtx = null;
   await load();

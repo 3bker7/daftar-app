@@ -1,0 +1,13 @@
+{
+  "format":"ingobia-records",
+  "version":1,
+  "from":"ingobia-ai",
+  "exported_at":1765584180000,
+  "count":3,
+  "skipped":0,
+  "records":[
+    {"id":"664e1997be847058","section":"محفظتي","kind":"EXPENSE","amount_piastres":2000,"category":"مواصلات","when":"","edited":false,"source":"انا دفعت 20 مواصلات","saved_at":1765584000000},
+    {"id":"1ea0d450a2471a16","section":"فواتيري","kind":"BILL","amount_piastres":24050,"category":"كهربا","when":"٢٥/١٢","edited":false,"source":"فاتورة كهربا","saved_at":1765584060000},
+    {"id":"d32026a53fd0a09a","section":"أقساطي","kind":"INSTALLMENT","amount_piastres":50000,"category":"قسط","when":"بكرة","edited":true,"source":"قسط العربية","saved_at":1765584120000}
+  ]
+}
